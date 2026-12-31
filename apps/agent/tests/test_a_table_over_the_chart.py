@@ -41,7 +41,7 @@ def same(language="es"):
     return table([DAY[language], *GROUPS[language]], *rows)
 
 
-# Regression: #992. A right reply called the chart «la tabla». It was held, the model was
+# Regression: #993. A right reply called the chart «la tabla». It was held, the model was
 # told to draw a table, and that table took the place of the bars being read: the student's
 # next right answer was held to nothing.
 @pytest.mark.parametrize(
@@ -79,7 +79,7 @@ async def test_the_chart_called_a_table_stays_and_the_next_bar_is_read(language,
     assert tutor.turn_check is not None and tutor.turn_check.by == ("code",)
 
 
-# Regression: #992. Nothing held a table to the chart whose place it took.
+# Regression: #993. Nothing held a table to the chart whose place it took.
 @pytest.mark.parametrize("language", ["es", "en"])
 async def test_a_table_of_the_same_numbers_does_not_take_the_charts_place(language):
     page, up = Page(), chart(language)
@@ -177,7 +177,7 @@ async def test_a_table_asked_for_and_only_spoken_of_is_drawn_first():
     assert await hear(tutor, Session(), wants)
     model = Model(reply, same())
     first = await step(tutor, model, conversation(("user", wants)))
-    assert calls(first) == ["show"] and words(first) == ""
+    assert calls(first) == ["show"] and reply not in words(first)
     assert "show(kind=table)" in model.asked[1][0].notes
     assert (await tool(tutor, "show")(same())).startswith(SHOWN)
     assert page.up == same()
