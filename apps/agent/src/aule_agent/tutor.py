@@ -1887,7 +1887,7 @@ class Tutor(Agent):
                     if view is not None:
                         self._open_answer = board_answers.Open(dict(raw_arguments), view.revision)
                 if shown and (seen := depiction.bars(raw_arguments)):
-                    return f"{told} {seen}"
+                    return f"{told} {seen} {depiction.one_pair(raw_arguments)}".rstrip()
                 return told
 
             tools.append(show_tool)

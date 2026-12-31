@@ -689,12 +689,19 @@ async def test_after_a_chart_is_drawn_the_model_reads_how_its_bars_are_told_apar
         return await tool(tutor, "show")(visual)
 
     assert await told(SERIES) == f"{SHOWN} {SEEN}"
+    # One pair of bars is drawn as asked, and the next chart can have more.
+    one_pair = {**SERIES, "bars": SERIES["bars"][:1]}
+    assert await told(one_pair) == (
+        f"{SHOWN} {SEEN} It has one pair of bars: if you invented the numbers, the next chart "
+        "for practice can have 3 to 5 days or months."
+    )
     by_name = (
         f"{SHOWN} The student sees each bar in one solid colour with its name by it: call it by "
         "its name, never by a pattern or shade."
     )
     at_its_end = "Each bar's number is written at its end; there is no scale or grid."
     assert await told({"kind": "bar_chart", "bars": SHIRTS}) == f"{by_name} {at_its_end}"
+    assert await told({"kind": "bar_chart", "bars": SHIRTS[:1]}) == f"{by_name} {at_its_end}"
     # A plot is read on its scale, with the lines the screen gives it.
     on_a_scale = "No bar has its number on it: the scale on the left has a line every"
     assert await told(PLOT) == f"{by_name} {on_a_scale} 1."

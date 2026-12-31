@@ -254,6 +254,20 @@ def bars(drawn: Mapping[str, object] | None) -> str:
     )
 
 
+def one_pair(drawn: Mapping[str, object]) -> str:
+    """What a chart of two series with one name under its bars may have next: a
+    student who practises comparing needs more than one pair. Only a
+    possibility, as one day may be all their own problem gives. "" for any
+    other drawing."""
+    named = drawn.get("bars")
+    if "series" not in drawn or not isinstance(named, list) or len(named) != 1:
+        return ""
+    return (
+        "It has one pair of bars: if you invented the numbers, the next chart for practice can "
+        "have 3 to 5 days or months."
+    )
+
+
 def rows(drawn: Mapping[str, object] | None) -> tuple[tuple[int, int], ...]:
     """The fractions a drawing shows, as drawn (2/6 stays 2 over 6): a
     visual's fractions or a board's rows. Nothing for any other drawing."""
