@@ -362,8 +362,8 @@ class _Chart:
         self.colours = {
             word: frozenset(at for at, bar in enumerate(bars) if bar.colour == colour)
             for colour in dict.fromkeys(bar.colour for bar in bars if bar.colour)
-            if taken.isdisjoint(colours.WORDS[colour])
-            for word in colours.WORDS[colour]
+            if taken.isdisjoint(words := colours.WORDS.get(colour, frozenset()))
+            for word in words
         }
 
     def find(self, words: list[str], written: list[str]) -> list[_Name]:

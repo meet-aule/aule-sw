@@ -218,7 +218,8 @@ export function plotDrawing(v: Plot, values: readonly number[], frame: Frame) {
   values.forEach((value, i) => {
     if (v.chart === "bar") {
       const width = slot * 0.7;
-      out += `<rect x="${at(i) - width / 2}" y="${y(value)}" width="${width}" height="${base - y(value)}" fill="${inkOf(colours[i])}"${tone(colours[i])}/>`;
+      const fill = inkOf(colours[i]);
+      out += `<rect x="${at(i) - width / 2}" y="${y(value)}" width="${width}" height="${base - y(value)}" fill="${fill}"${fill === "none" ? ` stroke="${INK}" stroke-width="2"` : ""}${tone(colours[i])}/>`;
     } else if (v.chart === "histogram") {
       out += `<rect x="${at(i)}" y="${y(value)}" width="${slot}" height="${base - y(value)}" fill="${INK}" stroke="#fff" stroke-width="2"/>`;
     } else if (tiled) {

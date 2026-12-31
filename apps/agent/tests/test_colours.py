@@ -9,6 +9,7 @@ from itertools import pairwise
 import pytest
 
 from aule_agent import bars, colours, depiction
+from aule_agent.backing import State, unbacked
 from aule_agent.events import contracts_dir
 
 TABLE = json.loads((contracts_dir() / "visuals" / "bar-colours.json").read_text(encoding="utf-8"))
@@ -48,6 +49,9 @@ def test_no_bar_has_a_colour_another_is_named_after_and_none_is_next_to_its_own(
         # With every colour of the page and the grey named, the ink alone is left.
         if "grey" not in {said for name in names for said in colours.named(name)}:
             assert all(one != next_ for one, next_ in pairwise(painted)), names
+        # The others are for a bar named after them alone: no other chart changes.
+        for name, colour in zip(names, painted, strict=True):
+            assert colour in (*colours.PAGE, *colours.named(name), "grey", "ink"), names
 
 
 # Regression: in a class the chart of «Equipo Azul» and «Equipo Verde» was painted by
@@ -86,10 +90,12 @@ def test_the_tutor_is_told_the_colours_that_are_seen(chart, seen, told):
         ("La barra azul del lunes llega a 8.", teams("Equipo Azul", "Equipo Verde"), False),
         ("La barra verde del lunes llega a 8.", teams("Equipo Azul", "Equipo Verde"), True),
         ("Las verdes llegan a 5.", teams("Equipo Azul", "Equipo Verde"), False),
-        # By the name's own colour, which the page does not have, and by the one seen.
         ("La barra roja del lunes llega a 6.", teams("Equipo Rojo", "Equipo Azul"), True),
         ("La barra roja del lunes llega a 8.", teams("Equipo Rojo", "Equipo Azul"), False),
-        ("La barra naranja del lunes llega a 8.", teams("Equipo Rojo", "Equipo Azul"), False),
+        ("La barra negra del lunes llega a 6.", teams("Equipo Blanco", "Equipo Negro"), False),
+        ("Las amarillas llegan a 9 el martes.", teams("Los Tigres", "Los Amarillos"), True),
+        # The other one is orange, and is called by that.
+        ("La barra naranja del lunes llega a 9.", teams("Los Tigres", "Los Amarillos"), False),
         # Over the label «Azul», the boys' bar is the green one.
         ("La barra verde de Azul llega a 8.", teams("Niñas", "Niños", ("Azul", "Rojo")), True),
         ("La barra verde de Azul llega a 6.", teams("Niñas", "Niños", ("Azul", "Rojo")), False),
@@ -103,6 +109,27 @@ def test_a_bar_named_by_its_colour_is_read_as_the_one_seen(said, chart, right):
     read = bars.readings(said, chart, "es")
 
     assert [one.right for one in read] == [right]
+
+
+def test_a_white_bar_may_be_called_white_and_no_other_may():
+    def told_so(chart):
+        state = State(
+            "bar_chart", drawn=chart, screen=True, tools=frozenset({"show"}), language="es"
+        )
+        return not unbacked("La barra blanca del lunes llega a 6.", state)
+
+    assert told_so(teams("Equipo Blanco", "Equipo Negro"))
+    assert not told_so(teams("Equipo Rojo", "Equipo Negro"))
+    assert depiction.bars(teams("Equipo Blanco", "Equipo Negro")).startswith(
+        "The student sees Equipo Blanco in white, Equipo Negro in black: "
+    )
+
+
+def test_a_group_with_no_colour_left_is_read_by_its_name():
+    chart = teams("Verde, azul, naranja y rosado", "Rosado, naranja, azul, verde y gris")
+
+    assert [bar.colour for bar in bars.of(chart)] == ["ink", "grey"] * 2
+    assert not bars.readings("Veo dos barras el lunes.", chart, "es")
 
 
 def test_a_bar_of_one_series_is_named_by_any_form_of_its_colour():

@@ -24,12 +24,20 @@ html[data-screen="session"] body {
    session's board and on the exam's sheet alike. */
 :is(.board:not(.device), section[data-screen="exam"]) [fill="#111"] { fill: #a45237; }
 :is(.board:not(.device), section[data-screen="exam"]) [stroke="#111"] { stroke: #70402e; }
-/* Bars to tell apart take the page's four tones by place, solid or, where the drawing leaves them
-   empty, their tint, and the words and numbers by them are in the page's ink (D93). */
+/* Bars to tell apart take the page's four tones by place, or the one they are named after, solid or,
+   where the drawing leaves them empty, its tint, and the words and numbers by them are in the page's
+   ink (D93). A white bar is an empty one. */
 [data-tone="1"] { --mark: var(--tone-orange); --mark-tint: var(--tone-orange-tint); --mark-outline: var(--tone-orange-outline); }
 [data-tone="2"] { --mark: var(--tone-blue); --mark-tint: var(--tone-blue-tint); --mark-outline: var(--tone-blue-outline); }
 [data-tone="3"] { --mark: var(--tone-green); --mark-tint: var(--tone-green-tint); --mark-outline: var(--tone-green-outline); }
 [data-tone="4"] { --mark: var(--tone-pink); --mark-tint: var(--tone-pink-tint); --mark-outline: var(--tone-pink-outline); }
+[data-tone="5"] { --mark: var(--tone-red); --mark-tint: var(--tone-red-tint); --mark-outline: var(--tone-red-outline); }
+[data-tone="6"] { --mark: var(--tone-yellow); --mark-tint: var(--tone-yellow-tint); --mark-outline: var(--tone-yellow-outline); }
+[data-tone="7"] { --mark: var(--tone-purple); --mark-tint: var(--tone-purple-tint); --mark-outline: var(--tone-purple-outline); }
+[data-tone="8"] { --mark: var(--tone-brown); --mark-tint: var(--tone-brown-tint); --mark-outline: var(--tone-brown-outline); }
+[data-tone="9"] { --mark: var(--tone-black); --mark-tint: var(--tone-black-tint); --mark-outline: var(--tone-black-outline); }
+[data-tone="10"] { --mark: var(--tone-white); --mark-tint: var(--tone-white-tint); --mark-outline: var(--tone-white-outline); }
+[data-tone="11"] { --mark: var(--tone-grey); --mark-tint: var(--tone-grey-tint); --mark-outline: var(--tone-grey-outline); }
 :is(.board:not(.device), section[data-screen="exam"]) svg[data-tones] { fill: var(--ink); }
 :is(.board:not(.device), section[data-screen="exam"]) rect[data-tone] { fill: var(--mark); stroke: var(--mark-outline); stroke-width: 4px; rx: 6px; }
 :is(.board:not(.device), section[data-screen="exam"]) rect[data-tone][fill="none"] { fill: var(--mark-tint); }

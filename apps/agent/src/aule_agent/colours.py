@@ -5,8 +5,8 @@ the tutor has to name the colour that is seen. Both work it out the same way,
 and the tests of both hold them to one table (contracts/visuals/bar-colours.json).
 
 Colours went by place alone, so the «Equipo Azul» of a chart was orange and its
-«Equipo Verde» blue. A bar named after a colour the page has is painted in it,
-and no bar in one that another is named after.
+«Equipo Verde» blue. A bar named after a colour is painted in it, and no bar in
+one that another is named after.
 """
 
 import json
@@ -18,13 +18,15 @@ from .closing import plain
 from .events import contracts_dir
 
 _TABLE = json.loads((contracts_dir() / "visuals" / "bar-colours.json").read_text("utf-8"))
+# The four given in order. The others are only for a bar named after them.
 PAGE: tuple[str, ...] = tuple(_TABLE["page"])
-# The words of each colour, the page's and others: «roja» is of the «Equipo Rojo».
+# The words of each colour, those included: «roja» is of the «Equipo Rojo».
 WORDS: Mapping[str, frozenset[str]] = {
     colour: frozenset(words) for colour, words in _TABLE["words"].items()
 }
-# The drawing's own, for the bars no colour of the page is left for.
-_PLAIN = ("ink", "grey")
+# For the bars none of the four is left for. The ink, which the page paints in
+# copper, goes last: it is near the red and the brown.
+_PLAIN = ("grey", "ink")
 
 
 def named(name: str) -> tuple[str, ...]:
@@ -42,7 +44,7 @@ def of(names: Sequence[str], beside: Sequence[str] = ()) -> tuple[str, ...]:
     """The colour of each bar, or of each series, by its name. ``beside`` are
     the labels under a chart of two series: «la barra naranja» over «Naranja»
     could be either, so their colours are left out while two others remain."""
-    asked = [[colour for colour in named(name) if colour in PAGE] for name in names]
+    asked = [named(name) for name in names]
     times = Counter(colour for one in asked for colour in one)
     own = [next((colour for colour in one if times[colour] == 1), None) for one in asked]
     free = [colour for colour in PAGE if colour not in times]
@@ -52,8 +54,7 @@ def of(names: Sequence[str], beside: Sequence[str] = ()) -> tuple[str, ...]:
     if len(rest) < min(2, own.count(None)):
         rest += [colour for colour in free if colour in labels]
     if len(rest) < 2:
-        said = {colour for name in names for colour in named(name)}
-        rest = [*rest, *(colour for colour in _PLAIN if colour not in said)][:2]
+        rest = [*rest, *(colour for colour in _PLAIN if colour not in times)][:2]
     left = (rest[at % len(rest)] for at in range(own.count(None)))
     return tuple(colour or next(left) for colour in own)
 
