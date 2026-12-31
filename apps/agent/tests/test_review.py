@@ -40,7 +40,7 @@ from aule_agent.review import (
     says,
 )
 from aule_agent.script import Reviewed
-from aule_agent.tutor import SHOWN, STOP_ASKED, OpenExercise, Tutor
+from aule_agent.tutor import SESSION_CLOSING, SHOWN, STOP_ASKED, OpenExercise, Tutor
 
 
 def written(*lines):
@@ -127,6 +127,9 @@ SOLVED_NEXT = JUST_SOLVED + NEXT.replace("Go to", "Then, in this same reply, go 
         (MISSING, "es", "Pienso cuánto le falta a 27 para llegar a 45, que es 18."),
         (MISSING, "es", "Pienso cuánto le falta a veintisiete para llegar a 45 que es dieciocho"),
         (MISSING, "es", "Le falta dieciocho."),
+        (MISSING, "es", "Le faltan 18, porque 27 más 18 es 45."),
+        (MISSING, "es", "Le faltan 18 para llegar a 45."),
+        (NEEDED, "en", "18 more to get to 45."),
         (NEEDED, "en", "I think how much 27 needs to get to 45, which is 18."),
         (NEEDED, "en", "I count from 27 up to 45, which is 18."),
         (SHARED, "en", "24 shared among 4 is 6."),
@@ -149,6 +152,8 @@ def test_the_right_answer_is_read_in_digits_in_words_and_by_its_text(question, l
         (CAKE, "es", "un medio"),
         (CAKE, "es", "cuatro medios"),
         (MISSING, "es", "cuánto es 18"),
+        (MISSING, "es", "Le faltan 22 para llegar a 45."),
+        (MISSING, "es", "Tengo 18 para regalar."),
         (MISSING, "es", "Pienso cuánto le falta a 27 para llegar a 45, que es 22."),
         (MISSING, "es", "Pienso cuánto le falta a 27 para llegar a 45, que no es 18."),
         (NEEDED, "en", "how much is 18"),
@@ -537,6 +542,60 @@ async def test_the_last_one_solved_is_said_to_be_right_before_asking_whether_to_
     ]
 
 
+# Regression: #895. The last question was answered right, and all they heard was
+# whether they wanted to stop.
+@pytest.mark.parametrize(
+    ("language", "question", "said"),
+    [
+        ("es", MISSING, "Le faltan 18, porque 27 más 18 es 45."),
+        ("en", NEEDED, "She needs 18, because 27 plus 18 is 45."),
+    ],
+)
+async def test_the_answer_to_the_last_question_does_not_end_the_session(language, question, said):
+    tutor, _, _ = reviewing(question, language=language)
+    closed = []
+    tutor.on_goodbye = lambda: closed.append("closed")
+    await spoken(tutor, Session(), said)
+    session = Session()
+
+    # The model is told what is due, and says it.
+    told = await end_session(tutor, session)
+    assert "Say so in one short sentence and give one more like it" in told
+    assert session.said == []
+    # It insists: a fixed line says that it was right, and goes on.
+    again = await end_session(tutor, session)
+    assert isinstance(again, ToolResult) and not again.reply_required
+    assert [line for line, *_ in session.said] == [SETTLED[language]] and closed == []
+
+    # In a later turn it is taken as ever.
+    await spoken(tutor, Session(), "ya")
+    assert await end_session(tutor, session) == ToolResult(STOP_ASKED, reply_required=False)
+
+
+async def test_a_student_who_answers_right_and_asks_to_stop_hears_both():
+    tutor, _, _ = reviewing(BOXES, checker=ScriptedChecker())
+    session = Session()
+    tutor.on_goodbye = lambda: session.said.append(("the farewell",))
+    await spoken(tutor, Session(), "4 por 6 son 24. Ya quiero terminar la clase.")
+    assert REACHED.format(3) in await reads(tutor)
+
+    assert await end_session(tutor, session) == ToolResult(SESSION_CLOSING, reply_required=False)
+
+    assert [line for line, *_ in session.said] == [SOLVED["es"], "the farewell"]
+
+
+# Code did not read it as the answer, though it has it: the model judges it.
+async def test_an_end_with_the_answer_in_their_words_is_asked_for_twice():
+    tutor, _, _ = reviewing(MISSING)
+    tutor.on_goodbye = lambda: None
+    await spoken(tutor, Session(), "27 más 18 es 45")
+    session = Session()
+
+    assert "exam question 8 is still open" in await end_session(tutor, session)
+    assert await end_session(tutor, session) == ToolResult(STOP_ASKED, reply_required=False)
+    assert [line for line, *_ in session.said] == [REPLIES["stop_for_today"]["es"]]
+
+
 # Regression: #893. The right answer came inside how they thought of it: code did
 # not read it, and the tutor went to the next question with no word of it.
 async def test_an_answer_inside_a_sentence_is_one_answer_and_the_next_question_waits(monkeypatch):
@@ -554,7 +613,7 @@ async def test_an_answer_inside_a_sentence_is_one_answer_and_the_next_question_w
     assert REACHED.format(8) in await reads(tutor)
     # The tutor cannot put the next one yet, drawn or said.
     for _ in range(2):
-        assert "before any other question" in await tool(tutor, "show")(CAKE.show)
+        assert "before anything else" in await tool(tutor, "show")(CAKE.show)
     assert drawn == []
     one_more = "¡Eso es! Si tiene 16 y quiere llegar a 40, ¿cuántas le faltan?"
     model = Model("Ahora pasemos a la pregunta 5.", one_more)
@@ -702,7 +761,7 @@ async def test_a_reply_that_goes_on_about_the_answer_is_asked_again(
 
         assert voiced(chunks) == heard and model.steps == []
         for asked, (prompt, _) in enumerate(model.asked):
-            assert ("That was not said nor drawn" in prompt.notes) is (asked > 0)
+            assert ("Not yet: they have just answered" in prompt.notes) is (asked > 0)
 
 
 # Regression: #885, a. A right answer that code did not read is known by what
@@ -764,11 +823,18 @@ async def test_a_turn_the_gates_stop_changes_nothing():
 
 # Whatever they answer, and though code did not see the last question finished:
 # the line would send the tutor back to it, or to ask again.
-@pytest.mark.parametrize(("said", "line"), [("Otra pregunta.", OVER), ("24", REACHED.format(3))])
-async def test_once_they_are_asked_whether_to_stop_the_exam_is_behind(said, line):
+@pytest.mark.parametrize(
+    ("turns", "line"),
+    [
+        (["Otra pregunta."], OVER),
+        (["24", "ya"], "The right answer of exam question 3 has been said"),
+    ],
+)
+async def test_once_they_are_asked_whether_to_stop_the_exam_is_behind(turns, line):
     tutor, _, _ = reviewing(BOXES)
     tutor.on_goodbye = lambda: None
-    await spoken(tutor, Session(), said)
+    for said in turns:
+        await spoken(tutor, Session(), said)
     assert line in await reads(tutor)
 
     assert await end_session(tutor, Session()) == ToolResult(STOP_ASKED, reply_required=False)

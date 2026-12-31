@@ -124,6 +124,8 @@ class Review:
     closed: bool = False
     # The turn at hand asks something, or for help: what answers it may be said.
     wonders: bool = False
+    # It has the right answer in it, though code did not read it as given.
+    named: bool = False
     # Numbers the student worked out from the question's own, and those of
     # another problem they spoke of.
     derived: frozenset[str] = frozenset()
@@ -135,7 +137,7 @@ class Review:
 
     def again(self) -> "Review":
         """As a new turn finds it."""
-        return replace(self, news="", right=False, up=False, wonders=False)
+        return replace(self, news="", right=False, up=False, wonders=False, named=False)
 
     def heard(
         self,
@@ -168,7 +170,8 @@ class Review:
             return replace(now, reached=True, news="reached")
         if asks_to_go_on(said):
             return now._next()
-        now = replace(now, wonders=now.wonders or "?" in words)
+        named = not now.reached and _has_the_key(words, question, language)
+        now = replace(now, wonders=now.wonders or "?" in words, named=named)
         if not now.reached:
             for other in (problem, answers.asked_computation(words, language) or ""):
                 if now._stray(other, since, language):
@@ -271,19 +274,18 @@ class Review:
 
     @property
     def go_on(self) -> str:
-        """The note with which a reply that ``goes_over`` it, or what
-        ``skips_ahead`` of it, is asked again."""
+        """The note with which a reply that ``goes_over`` it, what
+        ``skips_ahead`` of it, or an end asked too soon is asked again."""
         here = f"exam question {self.questions[self.at].number}"
         if self.reached:
             return (
-                f"That was not said nor drawn: they have just answered {here} right. Say so in "
-                "one short sentence and give one more like it, with other numbers, before any "
-                "other question."
+                f"Not yet: they have just answered {here} right. Say so in one short sentence "
+                "and give one more like it, with other numbers, before anything else."
             )
         return (
-            f"That was not said nor drawn: {here} is still open. If they have just said its right "
-            "answer, say so first and give one more like it, with other numbers. Leave it only if "
-            "they asked to, or have already solved one more like it."
+            f"Not yet: {here} is still open. If they have just said its right answer, say so "
+            "first and give one more like it, with other numbers. Leave it only if they asked to, "
+            "or have already solved one more like it."
         )
 
     def solved(self, expression: str, *, whole: bool) -> "Review":
@@ -539,6 +541,7 @@ _ASKS = frozenset(
 )
 # What comes after one of these explains the answer, or doubts it.
 _ENDS_IT = frozenset("porque pero because but".split())
+_FOR = ("para", "to")
 _TAGS = (["esta", "bien"], ["is", "it"], *([tag] for tag in "no verdad cierto si right ok".split()))
 _YES_OR_NO = frozenset("si no yes s".split())
 _MARKS = frozenset("?.,;:!")
@@ -602,7 +605,9 @@ def says(words: str, question: Question, language: str) -> bool:
         its_own = question.numbers.difference(_digits(question.right, language))
         if len(rest) > 1 and its_own and its_own.isdisjoint(_digits(" ; ".join(rest), language)):
             return False
-        spans = [] if asks_first else [said]
+        # «Faltan 5 para llegar a 12»: what comes after says what it is for.
+        aim = next((i for i, t in enumerate(said) if t in _FOR and _numbers(said[:i])), len(said))
+        spans = [] if asks_first else [said, said[:aim]]
         if "?" not in said and not set(numbers) & set(_numbers(asked)):
             # Not of a number the question gives, nor of one they ask about.
             spans.append(_given(said))
@@ -618,6 +623,15 @@ def says(words: str, question: Question, language: str) -> bool:
         if other == name or (other and _within(other, told) and not _within(other, name)):
             return False
     return set(told) <= may_say | set(_numbers(asked))
+
+
+def _has_the_key(words: str, question: Question, language: str) -> bool:
+    """Whether the key is anywhere in the words, as an answer or not."""
+    key, said = _tokens(question.right, language), _tokens(words, language)
+    if numbers := _numbers(key):
+        return set(numbers) <= set(_numbers(said))
+    name = [token for token in key if token not in _ARTICLES | _MARKS]
+    return bool(name) and _within(name, said)
 
 
 _PRAISE = re.compile(

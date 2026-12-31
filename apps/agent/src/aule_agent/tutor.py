@@ -1873,26 +1873,66 @@ class Tutor(Agent):
         turn = self._turn_answered()
         if self.on_goodbye is None or turn.end_asked:
             return SESSION_GOES_ON
+        if (held := self._one_more_due(turn)) is not None:
+            return held
         turn.end_asked = True
         # Whether their words backed it only: never what they said.
         logger.info("the model asked to end the session", extra={"backed": turn.leaving})
+        # Over their exam, a right answer is said to be right before any other
+        # line: what the model writes beside this call is not said.
+        review = turn.review
+        right = review is not None and (review.right or review.news == "reached" or turn.right_told)
         if turn.leaving:
-            self.on_goodbye()
+            if right:
+                self._in_background(self._says_right_and_closes())
+            else:
+                self.on_goodbye()
             return ToolResult(SESSION_CLOSING, reply_required=False)
         if self._engine is not None:
             return SESSION_GOES_ON
         if self._review is not None:
             self._review = turn.review = self._review.asked_to_stop()
-        solved = turn.review is not None and turn.review.right
-        self._in_background(self._ask_whether_to_stop(solved=solved))
+        self._in_background(self._ask_whether_to_stop(right=right))
         return ToolResult(STOP_ASKED, reply_required=False)
 
-    async def _ask_whether_to_stop(self, *, solved: bool = False) -> None:
+    def _one_more_due(self, turn: _Turn) -> ToolResult | str | None:
+        """What the model reads when it ends a session over the exam in the
+        turn that gave a question's right answer, with the one more like it
+        still due; None when it may end it, as when they asked to stop. Told
+        once, and then a fixed line goes on in its place. An answer that code
+        only saw in their words is the model's to judge, so it may insist."""
+        review = turn.review
+        if review is None or turn.leaving or self._engine is not None:
+            return None
+        reached = review.news == "reached"
+        if not reached and (turn.held_to_it or not review.named):
+            return None
+        # That it happened only: never the question nor what was said.
+        logger.info("an end asked with one more due", extra={"again": turn.held_to_it})
+        if turn.held_to_it:
+            turn.end_asked = True
+            self._in_background(self._says(SETTLED[self._language]))
+            return ToolResult(review.go_on, reply_required=False)
+        turn.held_to_it = True
+        return review.go_on
+
+    async def _says(self, line: str) -> None:
+        """A fixed line about their answer. Never raises: what follows it does
+        not depend on it."""
         try:
-            if solved:
-                await self.session.say(
-                    SOLVED[self._language], add_to_chat_ctx=True, allow_interruptions=True
-                )
+            await self.session.say(line, add_to_chat_ctx=True, allow_interruptions=True)
+        except Exception as error:
+            logger.warning("a fixed line was not said", extra={"error": type(error).__name__})
+
+    async def _says_right_and_closes(self) -> None:
+        await self._says(SOLVED[self._language])
+        if self.on_goodbye is not None:
+            self.on_goodbye()
+
+    async def _ask_whether_to_stop(self, *, right: bool = False) -> None:
+        if right:
+            await self._says(SOLVED[self._language])
+        try:
             await self.session.say(
                 reply("stop_for_today", self._language),
                 add_to_chat_ctx=True,
