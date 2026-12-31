@@ -82,6 +82,18 @@ test("the tutor sees whether this session can submit an exercise from the board"
   assert.equal((await tab("es", false).rpc({ read: true })).exerciseOptions, false);
 });
 
+test("the tutor is told when an earlier step is in front of the student", async () => {
+  let reviewed: BoardFrame | null = null;
+  const board = new Board({ display() {}, visible: () => true, canApply: () => true, language: () => "es", paint() {}, reviewed: () => reviewed });
+  let rpc!: () => Promise<{ reviewing?: boolean }>;
+  registerBoard({ localParticipant: { registerRpcMethod(_name, handler) {
+    rpc = async () => JSON.parse(await handler({ callerIdentity: "tutor", payload: '{"read":true}', requestId: "test", responseTimeout: 1000 }));
+  } } }, board, () => true, { exerciseOptions: true });
+  assert.equal((await rpc()).reviewing, false);
+  reviewed = { visual: { kind: "exercise", lines: ["7 + 5"] }, scene: null, point: null, options: undefined, editable: false } as unknown as BoardFrame;
+  assert.equal((await rpc()).reviewing, true);
+});
+
 test("an actual cell and side are selectable and labelled in either session language", async () => {
   for (const language of ["en", "es"]) {
     const page = tab(language);
