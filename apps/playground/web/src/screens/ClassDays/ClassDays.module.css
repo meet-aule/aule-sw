@@ -33,7 +33,7 @@ svg.signature path { vector-effect: non-scaling-stroke; }
 
 /* Choosing them. */
 html:is([data-screen="days"], [data-screen="days-sign"]) .frame { width: min(100%, 480px); }
-.class-days .link { justify-self: end; }
+.class-days .screen-head .link { justify-self: end; }
 .class-days .screen-body { gap: 30px; }
 /* Seven in a row at any width. Each target is its whole column, past the edge of the text on the
    narrowest phone, and the tile inside it leaves the gap between one and the next. */
@@ -110,9 +110,9 @@ html:is([data-screen="days"], [data-screen="days-sign"]) .frame { width: min(100
     repeating-linear-gradient(#fffdf6 0 37px, #e9e3d5 37px 38px);
   box-shadow: 0 4px 0 -1px var(--surface), 0 5px 0 -1px #d9d1c4, 0 10px 20px rgb(71 51 27 / 0.08);
 }
-:local(.promiseSheet) :is(h3, .sheet-says) { position: relative; margin: 0; font: 600 29px/38px var(--hand); overflow-wrap: anywhere; }
-:local(.promiseSheet) h3 { top: 4px; margin-bottom: 38px; color: #924820; font-size: 40px; }
-:local(.promiseSheet) .sheet-says { top: 8px; text-wrap: pretty; }
+:local(.promiseSheet) > :is(h3, p) { position: relative; margin: 0; font: 600 29px/38px var(--hand); overflow-wrap: anywhere; }
+:local(.promiseSheet) > h3 { top: 4px; margin-bottom: 38px; color: #924820; font-size: 40px; }
+:local(.promiseSheet) > p { top: 8px; text-wrap: pretty; }
 :local(.promiseSheet) small { color: var(--muted); font: 500 14px/1 var(--serif); }
 .pad { position: relative; height: 150px; margin-top: 14px; border-radius: 14px; background: var(--surface); box-shadow: inset 0 0 0 1.5px #cbb898; }
 .pad::before { content: ""; position: absolute; inset: auto 18px 36px; border-top: 1.5px dashed #b8a689; }
