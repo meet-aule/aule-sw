@@ -200,7 +200,7 @@ _COMPARES = _SMALL_KEYS | _keys(("hay", "tiene", "tienen", "que", "de"))
 
 
 def _numbers_of(keys: frozenset[str]) -> frozenset[str]:
-    return frozenset(key for key in keys if key[0].isdigit())
+    return frozenset(key for key in keys if key[0].isdecimal())
 
 
 def _parts(tokens: Sequence[str]) -> list[list[str]]:

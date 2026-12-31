@@ -29,7 +29,6 @@ from test_tutor import (
 from aule_agent import claims
 from aule_agent.replies import REPLIES
 from aule_agent.review import (
-    BEHIND,
     GREETED,
     JUST_SOLVED,
     OVER,
@@ -381,6 +380,27 @@ def test_two_numbers_count_only_when_both_are_said():
 
 
 # Its options have the same numbers, and only the sign tells them apart.
+# Regression: #954. The digits of "7²" are read as a number, and its exponent, a digit
+# too, raised at every turn: the model led that question, and the one before it.
+def test_an_exponent_in_a_question_does_not_stop_the_reading():
+    square = Question(4, "¿Cuánto es 7²?", "49", ("14", "49", "72"))
+    asked = "¿Cuánto es 7²?"
+    for said in ("49", "es 49", "7² es 49", "7 al cuadrado es 49"):
+        assert Review((square,)).heard(said, asked, "es").reached, said
+    for said in ("14", "72", "7²"):
+        assert not Review((square,)).heard(said, asked, "es").reached, said
+
+    power = Question(4, "¿Cómo se escribe 7 × 7?", "7²", ("2⁷", "7²", "7 × 2"))
+    for said in ("7²", "siete al cuadrado"):
+        assert Review((power, square)).heard(said, power.text, "es").reached, said
+    for said in ("2⁷", "7 × 2", "72"):
+        assert not Review((power, square)).heard(said, power.text, "es").reached, said
+
+    before = Review((BOXES, square)).heard("24", BOXES.text, "es")
+    assert before.reached and not before.skips_ahead(asked, "es")
+    assert before.follows(hurry=False).skips_ahead("Vamos con la otra: ¿cuánto es 7²?", "es")
+
+
 def test_a_sum_to_do_is_an_answer_too():
     crates = Question(
         3, "Hay 12 cajas con 5 lápices. ¿Qué operación da el total?", "12 × 5", ("12 + 5", "12 × 5")
@@ -1646,9 +1666,8 @@ async def test_once_they_are_asked_whether_to_stop_the_exam_is_behind(turns, lin
     assert await end_session(tutor, Session()) == ToolResult(STOP_ASKED, reply_required=False)
     await spoken(tutor, Session(), "Quiero practicar divisiones.")
 
-    # Regression: #954. With nothing told, the first question was put again, solved as it was.
     told = await reads(tutor)
-    assert BEHIND in told and OVER not in told and "one at hand" not in told
+    assert OVER not in told and "exam question" not in told
 
 
 @pytest.mark.parametrize("questions", [(BOXES, CAKE), (BOXES,)])

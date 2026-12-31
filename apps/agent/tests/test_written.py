@@ -31,7 +31,7 @@ from test_review import written as shows
 from test_tutor import ALLOW, HAZARD, ScriptedChecker, ScriptedGates, Session, tool
 
 from aule_agent.replies import REPLIES
-from aule_agent.review import BEHIND, SETTLED, SOLVED, Question, Review, questions_from
+from aule_agent.review import SETTLED, SOLVED, Question, Review, questions_from
 from aule_agent.tutor import SESSION_CLOSING, SHOWN, OpenExercise, Tutor
 from aule_agent.written import (
     ANOTHER,
@@ -918,15 +918,6 @@ async def test_an_answer_worked_out_aloud_goes_on_with_what_is_written(key):
     assert await hears(tutor, TRIED) == FIRST
     assert page.drawn == [ALIKE.show] and len(marked) == 1
     assert await hears(tutor, "15") == SECOND
-
-
-def test_after_the_last_question_the_model_reads_that_all_are_over():
-    review, _ = follow(Review((CRATES,)), "24", "15", "son 15")
-    assert review.step == "truth"
-    told = review.heard("¿Y por qué?", TEACH.truth, "es").line
-    assert told.startswith("Exam question 3 is over. It was the last: never ask any of them again.")
-    # Nor is it unsaid once they were asked whether to stop, and want to go on.
-    assert review.asked_to_stop().line == BEHIND
 
 
 # Regression: #954. The third question of a review was never reached.

@@ -159,9 +159,6 @@ OVER = (
     "one: never ask which it was, nor ask these again. Unless they want something else, say in "
     "one short line what they can do now and call end_session."
 )
-# Once they were asked whether to stop: the notes still have the questions, and
-# told to carry on the model put the first one again.
-BEHIND = "The exam questions of this session are over: never ask them again."
 # Said before asking whether to stop when the last one was just solved: what the
 # model writes beside its call to end_session is never said.
 SOLVED = {"es": "¡Muy bien, es correcto!", "en": "Well done, that is right!"}
@@ -821,7 +818,7 @@ class Review:
     def line(self) -> str:
         """What the model is told of it now, and only that. "" when nothing."""
         if self.closed or not self.questions:
-            return BEHIND if self.questions else ""
+            return ""
         first = JUST_SOLVED if self.right else ""
         if self.owed:
             first = f'First say this, word for word: "{self.owed}" '
@@ -906,12 +903,11 @@ class Review:
         if self.step == "truth":
             after = self.questions[self.at + 1 :]
             then = (
-                f"Answer them in a few words and ask whether to go to question {after[0].number}."
+                f"ask whether to go to question {after[0].number}"
                 if after
-                else "It was the last: never ask any of them again. Answer them in a few words, "
-                "say in one short line what they can do now and call end_session."
+                else "say in one short line what they can do now and call end_session"
             )
-            return f"{here[0].upper()}{here[1:]} is over. {then}"
+            return f"{here[0].upper()}{here[1:]} is over. Answer them in a few words and {then}."
         if self.reached:
             return (
                 f"The right answer of {here} has been said: answer what they ask in a few words, "
@@ -973,7 +969,7 @@ def _whole(raw: list[str], at: int, language: str) -> tuple[str, int] | None:
     many pieces it takes. An article alone is none."""
     if at >= len(raw):
         return None
-    if raw[at][0].isdigit():
+    if raw[at][0].isdecimal():
         return None if "/" in raw[at] else (_written(raw[at]), 1)
     if raw[at] in _ARTICLES and raw[at + 1 : at + 2] not in (["mil"], ["thousand"], ["hundred"]):
         return None
@@ -999,7 +995,7 @@ def _fraction(raw: list[str], at: int, language: str) -> tuple[str, int] | None:
     # A part is named after a number in the session's language: «7 décimos».
     said = f"{'two' if language == 'en' else 'dos'} {part}" if top else f"{raw[at]} {part}"
     found = answers.fractions_said(said)
-    if not found or found[0].start != 0 or (top and not top.isdigit()):
+    if not found or found[0].start != 0 or (top and not top.isdecimal()):
         return None
     return f"{top or found[0].top}/{found[0].bottom}", used + 1
 
@@ -1010,7 +1006,7 @@ def _number(raw: list[str], at: int, language: str) -> tuple[str, int] | None:
     if fraction := _fraction(raw, at, language):
         return fraction
     whole = _whole(raw, at, language)
-    if whole is None or not whole[0].isdigit():
+    if whole is None or not whole[0].isdecimal():
         return whole
     number, used = whole
     end = at + used
@@ -1021,12 +1017,12 @@ def _number(raw: list[str], at: int, language: str) -> tuple[str, int] | None:
         return f"{number} {part[0]}", joined - at + part[1]
     if raw[end : end + 1] in (["coma"], ["punto"], ["point"]):
         rest = _whole(raw, end + 1, language)
-        if rest and rest[0].isdigit():
+        if rest and rest[0].isdecimal():
             return _written(f"{number}.{rest[0]}"), used + 1 + rest[1]
     coins = end + (raw[end : end + 1] in (["sol"], ["soles"]))
     if raw[coins : coins + 1] == ["con"]:
         cents = _whole(raw, coins + 1, language)
-        if cents and cents[0].isdigit() and len(cents[0]) <= 2:
+        if cents and cents[0].isdecimal() and len(cents[0]) <= 2:
             last = coins + 1 + cents[1]
             last += raw[last : last + 1] in (["centimo"], ["centimos"])
             return _written(f"{number}.{cents[0]:0>2}"), last - at
@@ -1108,7 +1104,7 @@ def _name_of(answer: str, names: Sequence[str], language: str) -> list[str]:
 
 
 def _numbers(tokens: list[str]) -> list[str]:
-    return [token for token in tokens if token[0].isdigit()]
+    return [token for token in tokens if token[0].isdecimal()]
 
 
 def _words(tokens: list[str]) -> set[str]:
@@ -1296,7 +1292,9 @@ def _ends_on(said: list[str], numbers: list[str]) -> list[str]:
     """What a student who works aloud ends on, after the last number that is
     not the answer: «7 más 5, 12 canicas». None of it when the answer is only
     one more number of the sum, or no sum was said."""
-    last = max((at for at, t in enumerate(said) if t[0].isdigit() and t not in numbers), default=-1)
+    last = max(
+        (at for at, t in enumerate(said) if t[0].isdecimal() and t not in numbers), default=-1
+    )
     tail = said[last + 1 :]
     first = next((at for at, token in enumerate(tail) if token in numbers), None)
     if first is None or not _WORKS.intersection(said[: last + 1]):
@@ -1880,7 +1878,7 @@ def _sums(text: str, language: str) -> set[tuple[str, str, str]]:
     return {
         (one, _SIGNS_SAID[sign], two)
         for one, sign, two in zip(said, said[1:], said[2:], strict=False)
-        if sign in _SIGNS_SAID and one[0].isdigit() and two[0].isdigit()
+        if sign in _SIGNS_SAID and one[0].isdecimal() and two[0].isdecimal()
     }
 
 
