@@ -454,8 +454,9 @@ async def test_the_solved_card_goes_off_when_code_says_that_none_is_left(languag
     await hears_that_none_is_left(tutor, language)
     assert page.up is None and tutor._drawn is None and tutor._still_on is None
 
+    # Empty, the board is the model's to draw on.
     assert await goes_on(tutor, *PRACTICE[language]) == PRACTICE[language][1]
-    assert page.up == written("3/4 + 1/4 = ?") == tutor._drawn
+    assert page.up is None and tutor._drawn is None
 
 
 # The student has the board in hand: the card waits, and is no longer what they go through.
