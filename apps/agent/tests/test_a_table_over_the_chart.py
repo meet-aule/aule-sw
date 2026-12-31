@@ -63,7 +63,8 @@ def same(language="es"):
         (
             "en",
             "On Wednesday the Sun group got seven.",
-            "Exactly! That is what the table says. How many caps did the Sun group collect on Thursday?",
+            "Exactly! That is what the table says. How many caps did the Sun group collect on "
+            "Thursday?",
             "Four.",
         ),
     ],
