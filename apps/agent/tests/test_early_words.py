@@ -7,13 +7,15 @@ new question, was said all the same: the words went to it as its answer.
 
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import PropertyMock, patch
+from unittest.mock import Mock, PropertyMock, patch
 
 import pytest
+from test_reconnect import participant
 from test_tutor import ScriptedEngine, ScriptedGates, scripted_turn
 
 from aule_agent import tutor as tutor_module
 from aule_agent.moderation import Action, Decision
+from aule_agent.reconnect import ReconnectGrace
 from aule_agent.script import Line, Reply, reply_from
 from aule_agent.tutor import Tutor
 
@@ -146,6 +148,72 @@ async def test_a_hold_with_nothing_heard_lets_the_question_be_said():
             await asyncio.sleep(0)
 
     assert session.said == [ACK.say, QUESTION.say]
+
+
+class Page:
+    """The student's page, which leaves the room and comes back as the worker
+    hears of it, with nothing said of a talk button it had down."""
+
+    def __init__(self, tutor: Tutor) -> None:
+        self.tutor, self.tasks = tutor, []
+        self.grace = ReconnectGrace(Mock(), Mock(), back=self._back)
+
+    def _back(self) -> None:
+        self.tasks.append(asyncio.create_task(self.tutor.page_returned()))
+
+    async def goes(self) -> None:
+        self.grace.left(participant())
+        await self._settles()
+
+    async def comes_back(self) -> None:
+        self.grace.returned(participant())
+        await self._settles()
+
+    async def _settles(self) -> None:
+        await asyncio.gather(*self.tasks)
+        for _ in range(20):
+            await asyncio.sleep(0)
+
+
+# Regression: #956. A page loaded again with the talk button down never says that it was
+# let go: the question that the press held back was not said, and the student met silence.
+@pytest.mark.parametrize(
+    ("ack", "question"),
+    [(ACK, QUESTION), (Line("How nice!"), Line("Do you have a pet?"))],
+)
+async def test_a_page_that_went_with_the_button_down_hears_the_question_once_back(ack, question):
+    tutor, session, _ = meeting(ack.say, Reply(lines=(ack, question)))
+    await scripted_turn(tutor, session, "me gusta dibujar")
+    page = Page(tutor)
+    with patch.object(Tutor, "session", new_callable=PropertyMock, return_value=session):
+        await page.goes()
+        # Nobody is there to hear it.
+        assert session.said == [ack.say]
+        await page.comes_back()
+        assert session.said == [ack.say, question.say]
+        # Once, however many times the page goes.
+        await page.goes()
+        await page.comes_back()
+    assert session.said == [ack.say, question.say]
+    page.grace.close()
+
+
+# Nor was anything else the program said until they pressed it again.
+async def test_what_is_typed_after_the_page_came_back_is_answered_aloud():
+    thanks = Line("Gracias por contarme.")
+    tutor, session, _ = meeting(None, Reply(lines=(thanks,)))
+    tutor.hold_started()
+    page = Page(tutor)
+    with (
+        patch.object(Tutor, "session", new_callable=PropertyMock, return_value=session),
+        patch.object(Tutor, "update_chat_ctx"),
+        patch.object(Tutor, "update_instructions"),
+    ):
+        await page.goes()
+        await page.comes_back()
+        await tutor.typed("sí, un perro")
+    assert session.said == [thanks.say]
+    page.grace.close()
 
 
 async def test_a_goodbye_is_said_whole():

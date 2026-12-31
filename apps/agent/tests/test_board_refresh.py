@@ -535,6 +535,8 @@ async def test_a_page_loaded_again_with_the_talk_button_held_gets_its_drawing(of
     page.load_again()
     await returned(tutor)
     assert page.drawn == [TIMES, TIMES]
+    # Regression: #956. The board's button went on as if the student had the floor.
+    assert await tap(tutor, Room(), page.revision) == "current"
 
 
 @pytest.mark.parametrize(

@@ -381,7 +381,8 @@ class _Turn:
     example: depiction.Thing | None = None
     # What its words ask to see that the drawing up does not show
     # (``depiction.wanted``), and whether a drawing that does not show it was
-    # refused: once a turn, so the model's second call goes through.
+    # refused: once a turn, so the model's second call goes through. One of a question
+    # of the exam already behind (``Review.put_again``) is refused by that same once.
     wanted: depiction.Wanted | None = None
     wanted_refused: bool = False
     # The days or months its words ask a chart for (``groups``). A chart with only one
@@ -426,6 +427,8 @@ class _Turn:
     # Read before the gates, so that a reply asked meanwhile has the same notes;
     # it is the session's only once the turn passes them.
     review: Review | None = None
+    # Its words, to know whether they ask for a question of the exam already behind.
+    heard: str = ""
     # Whether it answers the greeting, which asks about their day.
     tells_their_day: bool = False
     # Whether the tutor was held to the exam's question in it (``_skips_ahead``).
@@ -1761,6 +1764,8 @@ class Tutor(Agent):
                     turn = self._turn_answered()
                     if not turn.view or f"{kind}.arrange" not in turn.view.answers:
                         return "This screen cannot draw cards to arrange. Use a written exercise."
+                if refused := self._put_again(self._turn_answered(), raw_arguments):
+                    return refused
                 if raw_arguments.get("kind") == "code":
                     logger.info("code board requested", extra={"turn": TURN.get()})
                 if self._board:
@@ -2225,6 +2230,7 @@ class Tutor(Agent):
         )
         if self._review is None:
             return
+        turn.heard = text
         if farewell.asks_to_leave(text):
             text = farewell.besides_leaving(text)
         # The clue offered to who is quiet for a while: they answer the question.
@@ -2519,6 +2525,24 @@ class Tutor(Agent):
             turn.wanted_refused = True
             # The kind of drawing only: never what was asked or drawn.
             logger.info("drawing refused for the request", extra={"kind": _logged_kind(kind)})
+        return refused
+
+    def _put_again(self, turn: _Turn, drawn: Mapping[str, object]) -> str:
+        """The tool's answer to a drawing that is a question of the exam already
+        behind (``Review.put_again``): refused as any drawing not asked for is
+        (``_not_asked``), and by the same once. "" to draw it."""
+        review = turn.review or self._review
+        if turn is not self._turn or turn.wanted_refused or review is None:
+            return ""
+        try:
+            refused = review.put_again(drawn, turn.heard, self._language)
+        except Exception as error:
+            logger.warning("drawing not read", extra={"error": type(error).__name__})
+            return ""
+        if refused:
+            turn.wanted_refused = True
+            # That it happened only: never the question nor what was asked.
+            logger.info("drawing of an exam question already over refused")
         return refused
 
     async def _read_board(self, turn: _Turn) -> None:
@@ -3037,15 +3061,17 @@ class Tutor(Agent):
         board, and says so (``empty``): the last drawing goes up again as soon as
         the page can take it. After a cut in the connection it still has its own.
         In a session the engine runs, the page puts up the platform's step by
-        itself. No turn of the student's, and nothing is said. Never raises."""
+        itself. No turn of the student's, and nothing is said but what a talk
+        button still down had stopped: a page loaded again never says that it
+        was let go. Never raises."""
         self._returns += 1
         this = self._returns
+        if self._floor_taken:
+            self.hold_ended(heard=False)
         try:
             for _ in range(BOARD_OWED_TRIES):
                 # A reply being made may draw, on the board as it read it: that goes first.
-                # The page may have gone with the talk button held, which cut any reply and
-                # is never let go: it takes no drawing while the student does speak.
-                settled = await self._words_are_in() or self._floor_taken
+                settled = await self._words_are_in()
                 last, owed, review, turn = self._sent, self._owed, self._review, self._turn
                 if (
                     this != self._returns
@@ -3326,6 +3352,7 @@ class Tutor(Agent):
                     said = reading.said
                     started = time.monotonic()
                     told = await self._told(self._checker, said, turn)
+                    told += self._slips_told(turn, words, exercise, told)
                     turn.check = replace(check, told=told, by=("code",))
                     # Kinds and time only: never the words, nor what the checker said.
                     logger.info(
@@ -3911,6 +3938,74 @@ class Tutor(Agent):
                 tutors += [question.text, f"exam question {question.number}"]
         return theirs[::-1], tutors[::-1]
 
+    def _slips_at_hand(
+        self, turn: _Turn, chat_ctx: llm.ChatContext, words: str = ""
+    ) -> tuple[claims.Slip, ...]:
+        """The wrong results the student told in the last messages, the turn
+        answered included (``claims.slips``); with ``words``, those of a turn
+        that is not in the conversation yet. Never raises: a reply is not lost
+        to it."""
+        said: list[tuple[bool, str]] = []
+        for item in chat_ctx.items:
+            if item.type == "message" and item.id in self._homework:
+                # A page of exercises as a model copied it, not what they say.
+                continue
+            if item.type == "message" and item.role in ("user", "assistant"):
+                said.append((item.role == "user", item.text_content or ""))
+            elif item.type == "function_call" and item.name == "show":
+                said.append((False, "\n".join(_shown_lines(item.arguments))))
+            elif item.type == "function_call" and item.name == "pose_exercise":
+                with contextlib.suppress(ValueError, AttributeError):
+                    said.append((False, str(json.loads(item.arguments).get("expression", ""))))
+        said = [*said[-WORK_AT_HAND_MESSAGES:], *([(True, words)] if words else [])]
+        # What the problem at hand has: the drawing up and the exam's question.
+        given = [(False, claims.numbers_in(self._up(turn)[1]))]
+        if turn.review is not None:
+            # A mistake said on purpose is no number of the problem.
+            said = [
+                (own, line if own else turn.review.without_mistakes(line)) for own, line in said
+            ]
+            if not (turn.review.done or turn.review.reached):
+                given.append((False, turn.review.asked.text))
+        try:
+            found = claims.slips([*given, *said], self._language)
+        except Exception as error:
+            logger.warning("slips not read", extra={"error": type(error).__name__})
+            return ()
+        exercise = self._checker.exercise if self._checker is not None else None
+        probing = exercise is not None and exercise.probe
+        # A question that finds the level says nothing of right or wrong, and a
+        # yes to a turn whose answer was right is about that answer.
+        answered = turn.right_told or turn.to_tell is not None
+        return tuple(
+            replace(one, sure=one.sure and not probing, now=one.now and not answered)
+            for one in found
+        )
+
+    def _slips_told(self, turn: _Turn, words: str, exercise: OpenExercise, verdict: str) -> str:
+        """What the model reads after the platform's ``verdict`` on their
+        answer, of a step of theirs that came out wrong: told only that the
+        answer is not right, it approved the wrong sum that led to it. "" with
+        no verdict, which is the platform's to give first, when there is no such
+        step and for a question that finds the level."""
+        if (
+            verdict == UNCHECKED
+            or not words
+            or exercise.probe
+            or turn.right_told
+            or turn.board_reply
+            or self._engine is not None
+        ):
+            return ""
+        whole = answers.value(exercise.expression)
+        wrong = [
+            claims.Fact(one.expression, one.said, False)
+            for one in self._slips_at_hand(turn, self.chat_ctx, words)
+            # The exercise's own result is the platform's to judge.
+            if one.sure and one.now and answers.value(one.expression) != whole
+        ]
+        return f" {claims.told(wrong)}" if wrong else ""
+
     async def _checked_by_the_model(self, checker: Checker, said: str) -> str:
         """The model's own check_answer: one call to the checker per turn and
         exercise. The turn is the one this reply answers, even when a newer
@@ -3935,6 +4030,8 @@ class Tutor(Agent):
             if exercise is None and turn.verified.facts:
                 return self._facts_told(turn)
             told = await self._told(checker, said, turn)
+            if exercise is not None and not turn.after_a_stop:
+                told += self._slips_told(turn, turn.words, exercise, told)
             if told == UNCHECKED and exercise is None and not turn.after_a_stop:
                 with contextlib.suppress(Exception):
                     verified = claims.check(said, *self._work_at_hand(), self._language)
@@ -5730,6 +5827,7 @@ class Tutor(Agent):
                 as_drawn=bars.as_drawn(self._said_over_it(chat_ctx), drawn, self._language),
                 drew=self._drew,
                 cleared=turn.cleared,
+                slips=self._slips_at_hand(turn, chat_ctx),
             )
         try:
             while True:
