@@ -25,6 +25,10 @@ const MAX_WORD_CHARS: usize = 8;
 const MAX_SHOWN_CHARS: usize = 60;
 const MAX_KEY_CHARS: usize = 60;
 const MAX_ACCEPTED: usize = 6;
+/// Typed, and as it is written.
+const MINUS: [char; 2] = ['-', '−'];
+/// The letters of an expression. Others are taken for a unit, as in "3m".
+const LETTERS: [char; 8] = ['a', 'b', 'c', 'k', 'n', 'x', 'y', 'z'];
 /// Over the mistake on the board: it is a try of the tutor's, not a fact.
 const TRY: &str = "Aule lo intenta: ¿está bien?";
 
@@ -81,13 +85,72 @@ fn is_shown(text: &str) -> bool {
 }
 
 /// Whether the agent can read an answer against this key: it holds a number or
-/// a name, and neither a sign, which is heard in many ways, nor a yes or a no.
+/// a name, is no yes or no, and any minus in it is a sign.
 fn is_key(text: &str) -> bool {
     let text = text.trim();
     text.chars().any(char::is_alphanumeric)
         && text.chars().count() <= MAX_KEY_CHARS
-        && !text.contains(['-', '−', '{', '}'])
+        && !text.contains(['{', '}'])
         && !["sí", "si", "no"].contains(&text.to_lowercase().as_str())
+        && (!text.contains(MINUS) || is_signed(text))
+}
+
+/// Whether a key with a minus is one the agent reads with its sign
+/// (`aule_agent.expressions`): "-3", "4n − 2", or values that differ, "−9 y 9".
+/// Not "3-4 años", nor a sign alone.
+fn is_signed(text: &str) -> bool {
+    let text = text.replace('−', "-");
+    let text = [" y ", " o ", ", "].iter().fold(text, |text, and| text.replace(and, ";"));
+    let values: Option<Vec<String>> = text.split(';').map(signed_value).collect();
+    values.is_some_and(|values| values.iter().collect::<BTreeSet<_>>().len() == values.len())
+}
+
+/// A number or an expression, as "−3 °C", "x = −3" or "4n − 2", less its spaces
+/// and what is around it. None for anything else.
+fn signed_value(text: &str) -> Option<String> {
+    let value = match text.split_once('=') {
+        Some((name, value)) => ["x", "n"].contains(&name.trim()).then_some(value)?,
+        None => text,
+    };
+    let value = value.trim();
+    let value = ["°C", "grados"].iter().find_map(|unit| value.strip_suffix(unit)).unwrap_or(value).trim();
+    let below = value.strip_prefix('-');
+    let mut terms = below.unwrap_or(value).split(['+', '-']).map(str::trim);
+    let read = if value.contains(LETTERS) {
+        terms.all(is_term)
+    } else {
+        // "12 - 5" is a sum to do, or from 12 to 5, and "-0" has no sign.
+        terms.next().is_some_and(is_number)
+            && terms.next().is_none()
+            && (below.is_none() || !value.split('/').next().is_some_and(is_zero))
+    };
+    read.then(|| value.split_whitespace().collect())
+}
+
+/// A number, a letter or one by the other: "2", "n", "4n", "1/2x", "n²".
+fn is_term(text: &str) -> bool {
+    match text.trim_end_matches(['²', '³']).strip_suffix(LETTERS) {
+        Some(number) => number.is_empty() || is_number(number),
+        None => is_number(text),
+    }
+}
+
+/// "3", "2,5", "10 000" or "1/2".
+fn is_number(text: &str) -> bool {
+    let digits = |text: &str| !text.is_empty() && text.chars().all(|c| c.is_ascii_digit());
+    let written = |text: &str| {
+        let (whole, rest) = text.split_once([',', '.']).unwrap_or((text, "0"));
+        let mut thousands = whole.split(' ');
+        thousands.next().is_some_and(digits) && thousands.all(|t| digits(t) && t.len() == 3) && digits(rest)
+    };
+    match text.split_once('/') {
+        Some((part, whole)) => written(part) && written(whole) && !is_zero(whole),
+        None => written(text),
+    }
+}
+
+fn is_zero(text: &str) -> bool {
+    !text.contains(|c: char| c.is_ascii_digit() && c != '0')
 }
 
 /// Whether an answer and the other ways to say it can all be read.
@@ -205,13 +268,13 @@ mod tests {
             assert!(teach(|t| t[key] = json!(words(most))), "{key}");
             assert!(!teach(|t| t[key] = json!(words(most + 1))), "{key}");
         }
-        for bad in ["", " ", "?", "-24", "Sí", "no", "{n}"] {
+        for bad in ["", " ", "?", "-", "3-4 años", "Sí", "no", "{n}"] {
             assert!(!alike(|a| a["respuesta"] = json!(bad)), "{bad}");
             assert!(!alike(|a| a["acepta"] = json!([bad])), "{bad}");
             assert!(!teach(|t| t["respuesta"] = json!(bad)), "{bad}");
             assert!(!teach(|t| t["acepta"] = json!([bad])), "{bad}");
         }
-        for good in ["5/7", "agudo", "2,5", "235 cm"] {
+        for good in ["5/7", "agudo", "2,5", "235 cm", "-24", "−9 y 9"] {
             assert!(alike(|a| a["respuesta"] = json!(good)) && teach(|t| t["respuesta"] = json!(good)));
         }
         assert!(!alike(|a| a["acepta"] = json!(vec!["24"; 7])));
@@ -220,6 +283,59 @@ mod tests {
         );
         // A misspelt key is no text left out in silence.
         assert!(!alike(|a| a["acepto"] = json!(["24"])) && !teach(|t| t["dise"] = json!("x")));
+    }
+
+    // Regression: #954. The agent reads the same ones in its own test
+    // (`apps/agent/tests/test_review.py`).
+    #[test]
+    fn a_key_has_a_sign_only_where_the_agent_reads_it() {
+        for good in [
+            "-3",
+            "−3",
+            "− 3",
+            "−2,5",
+            "−1/2",
+            "−10 000",
+            "−3 °C",
+            "−3 grados",
+            "−9 y 9",
+            "9 y −9",
+            "-9, 9",
+            "9 o −9",
+            "0 y −3",
+            "−9, −4 y 2",
+            "x = −5",
+            "x = −9 y x = 9",
+            "4n − 2",
+            "−n + 4",
+            "2 − 3n",
+            "3n − 1/2",
+            "n² − 1",
+        ] {
+            assert!(is_key(good), "{good}");
+        }
+        for bad in [
+            "-",
+            "−",
+            "- y -",
+            "--3",
+            "-0",
+            "-3/0",
+            "−9 y −9",
+            "x = −9 y −9",
+            "-3 y",
+            "3-4",
+            "3 - 4",
+            "3-4 años",
+            "-3 4",
+            "-3 metros",
+            "3m − 2",
+            "ex-alumno",
+            "de -3 a 5",
+            "−{n}",
+        ] {
+            assert!(!is_key(bad), "{bad}");
+        }
     }
 
     #[test]

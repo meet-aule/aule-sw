@@ -382,6 +382,24 @@ def test_a_number_below_zero_is_not_the_one_above_it(options):
         assert not says(said, left, "es"), said
 
 
+# The platform lets no other key with a sign through (``is_key``, in its ``written.rs``).
+@pytest.mark.parametrize(
+    "right",
+    [
+        *("-3", "−3", "− 3", "−2,5", "−1/2", "−10 000", "−3 °C", "−3 grados"),
+        *("−9 y 9", "9 y −9", "-9, 9", "9 o −9", "0 y −3", "−9, −4 y 2"),
+        *("x = −5", "x = −9 y x = 9", "4n − 2", "−n + 4", "2 − 3n", "3n − 1/2", "n² − 1"),
+    ],
+)
+def test_the_keys_with_a_sign_that_the_platform_sends_are_read_with_it(right):
+    asked = Question(3, "¿Cuál es?", right)
+
+    assert says(right, asked, "es")
+    assert says(right.replace("−", "menos ").replace("-", "menos "), asked, "es")
+    assert not says(right.replace("−", "").replace("-", ""), asked, "es")
+    assert not says(right.replace("−", "+").replace("-", "+"), asked, "es")
+
+
 def test_a_fraction_and_its_sign():
     share = Question(3, "¿Cuánto es 3 ÷ (−21)?", "−1/7", ("1/7", "−1/7", "−7", "7"))
     for said in ("-1/7", "−1/7", "menos un séptimo", "menos uno sobre siete", "1/7 negativo"):

@@ -659,7 +659,9 @@ grade and form ([`engine/first/exam.rs`](src/engine/first/exam.rs)).
 
   A text also has at most eight characters for each of those words, and no
   braces. A hint does not say the answer's number, unless the question does.
-  An answer is a number or a name, with no minus sign and not a yes or a no.
+  An answer is a number or a name, not a yes or a no. With a minus sign it is
+  what the agent reads with it: a number, values that differ or an expression
+  («−3», «−9 y 9», «4n − 2»), and not «3-4 años».
   `ensena` needs a `parecida`: it comes once that is solved. In either,
   `verificar` is for the content's own checks: it is not read here or sent.
 - **Sheet.** Kept as it was handed out, with each answer as it is given: left
