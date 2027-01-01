@@ -1220,7 +1220,7 @@ def _sought(chart: _Chart, asked: str) -> Sought | None:
     last = next((n for n in range(len(pieces) - 1, -1, -1) if asking.asks(pieces[n])), None)
     if last is None:
         return None
-    before, asks = pieces[last - 1] if last else "", pieces[last]
+    before, asks = pieces[last - 1] if last else "", _NOW_TELL.sub("", pieces[last])
     lead, colon, rest = asks.partition(": ")
     if rest and _goes_on_to(chart, lead + colon, _said_of(chart, lead, "label")):
         # "Now Wednesday: how many caps did they collect in all?" opens with no «¿».
@@ -1946,6 +1946,8 @@ def _read(
     # The bars the number before this one was given to, before what follows it
     # told them apart, and where that ends: «leyó 4 el lunes y 6 el martes».
     last: tuple[frozenset[int], int] | None = None
+    # And those it was given to in the end.
+    prior = frozenset[int]()
     for n, at in enumerate(numbers):
         before = next((name for name in reversed(names) if name.end <= at), None)
         after = next((name for name in names if name.start > at), None)
@@ -1958,9 +1960,14 @@ def _read(
         if before is not None and (how := _leads_to(chart, words, before, at)):
             if not _unsaid(raw, words, before.start, at, at, relative=how == "with"):
                 found.append(before)
-        elif before is not None and _listed(chart, words, before, at, last):
+        elif before is not None and _listed(words, before, at, last):
             if _counts_it(chart, words, at, True) and not _unsaid(raw, words, at, at, at):
                 found.append(before)
+        elif before is not None and last:
+            its_own = _after_a_comma(chart, words, before, at, last[1], prior)
+            if its_own and _counts_it(chart, words, at, True):
+                if not _unsaid(raw, words, at, at, at):
+                    found.append(its_own)
         if after is not None and (how := _belongs_to(chart, words, at, after)):
             if not _unsaid(raw, words, at, at, after.start, relative=how == "the"):
                 found.append(after)
@@ -1983,7 +1990,7 @@ def _read(
             both = named & after.bars
             if both and found[0].kinds.isdisjoint(after.kinds):
                 named, end, found = both, after.end, found[:1]
-        last = found[0].bars, end
+        last, prior = (found[0].bars, end), named
         of_all = Fraction(0)
         if alone and all("series" not in name.kinds for name in found):
             # «El jueves hubo 17», said after a group, is of them all.
@@ -2080,20 +2087,32 @@ def _of_one_series(chart: _Chart, words: list[str], names: list[_Name]) -> froze
     return frozenset(at for at, bar in enumerate(chart.bars) if bar.series in series)
 
 
+def _after_a_comma(
+    chart: _Chart, words: list[str], name: _Name, at: int, end: int, prior: frozenset[int]
+) -> _Name | None:
+    """The bar of a number after a comma, which stands for the verb: «el martes el Equipo
+    Sol juntó 9 latas y el Equipo Luna, 5». It is of the day of the number before it, told
+    of the bars ``prior`` and up to ``end``: None when it is not plain which day that was."""
+    between, after = words[end : name.start], words[at + 1 :]
+    for part in (between, after):
+        if part and (_one(part[0]) in chart.title or part[0] in _VOTES):
+            del part[0]
+    # «9 el lunes, 5 el martes»: of the day after it.
+    ends = not after or after[0] in _BREAKS | {"y", "and"}
+    if words[name.end : at] != [","] or not ends or not (_AND | _ON).issuperset(between):
+        return None
+    if "label" in name.kinds:
+        return name
+    days = {chart.bars[one].label for one in prior}
+    theirs = frozenset(one for one in name.bars if chart.bars[one].label in days)
+    return replace(name, bars=theirs) if name.kinds and len(days) == 1 and theirs else None
+
+
 def _listed(
-    chart: _Chart, words: list[str], name: _Name, at: int, last: tuple[frozenset[int], int] | None
+    words: list[str], name: _Name, at: int, last: tuple[frozenset[int], int] | None
 ) -> bool:
     """Whether a number right after a label is its own in a list, and no date:
-    «el lunes juntó 9 y el martes 5», «Equipo Sol: lunes 9, martes 5». So is one after
-    a comma, which stands for the verb: «el Equipo Sol juntó 9 latas y el Equipo Luna, 5»."""
-    if name.kinds and last is not None and words[name.end : at] == [","]:
-        between, after = words[last[1] : name.start], words[at + 1 :]
-        for part in (between, after):
-            if part and (_one(part[0]) in chart.title or part[0] in _VOTES):
-                del part[0]
-        # «9 el lunes, 5 el martes»: of the day after it.
-        ends = not after or after[0] in _BREAKS | {"y", "and"}
-        return ends and (_AND | _ON).issuperset(between)
+    «el lunes juntó 9 y el martes 5», «Equipo Sol: lunes 9, martes 5»."""
     if name.end != at or name.kinds != {"label"} or words[at + 1 : at + 2] == ["de"]:
         return False
     start = name.start
@@ -2400,7 +2419,7 @@ _ASKING = (
     | _COUNTS
     | _VOTES
     | _YES
-    | _set("on they")
+    | _set("on they cuentame")
     | _set(
         "cuanto cuanta cuantos cuantas donde cual cuales numero numeros valor altura cantidad dice "
         "dicen marca marcan vale valen representa indica indican hubo habia aqui ahi alla esa "
@@ -2742,8 +2761,18 @@ def _only_works_out(chart: _Chart, words: list[str]) -> bool:
     )
 
 
-# What leads to a question in a language with no «¿»: "Look at the table: how many…?".
-_LEADS_TO_IT = re.compile(r"(?<=:)(?=\s+(?:how|what|which|where|who)\b[^?]*\?)", re.IGNORECASE)
+# What leads to a question with no «¿»: "Look at the table: how many…?", «Mira el jueves:
+# dime cuántas…».
+_LEADS_TO_IT = re.compile(
+    r"(?<=:)(?=\s+(?:(?:how|what|which|where|who)\b[^?]*\?|(?:dime|cu[eé]ntame|tell me)\b))",
+    re.IGNORECASE,
+)
+# «Mira el jueves y dime cuántas juntó ese día»: the one it names.
+_THAT_DAY = re.compile(r"\b(?:en )?(?:ese|este|that|this) (?:mismo |same )?(?:dia|mes|day|month)\b")
+# The «ahora» of «ahora dime cuántas juntó» is of the talk, and not of the bars.
+_NOW_TELL = re.compile(
+    r"\b(?:ahora|now)\W+(?=(?:dime|cu[eé]ntame|mira|tell me|look)\b)", re.IGNORECASE
+)
 
 
 def _asks_plainly(chart: _Chart, text: str) -> tuple[bool | None, bool]:
@@ -2758,10 +2787,8 @@ def _asks_plainly(chart: _Chart, text: str) -> tuple[bool | None, bool]:
     if _ASKS_FOR_IT.search(" ".join(_words(pieces[asked]))) is None:
         # «¿Y la azul?» goes on from the question before it.
         return (None if re.match(r"\W*(?:y|and)\b", pieces[asked], re.I) else True), False
-    _, words = _named(chart, pieces[asked])
-    if words[:2] == ["now", "tell"]:
-        words = words[1:]
-    question = " ".join(words)
+    _, words = _named(chart, _NOW_TELL.sub("", pieces[asked]))
+    question = _THAT_DAY.sub(" ", " ".join(words))
     # «¿Cuántos niños eligieron pera?»: whoever chose is who the chart counts.
     who = re.search(r"\b(?:cuant[oa]s|how many) ([^\W\d_]+)", question)
     chose = {who[1]} if who and _CHOSE.search(question) else set()
@@ -2771,7 +2798,7 @@ def _asks_plainly(chart: _Chart, text: str) -> tuple[bool | None, bool]:
         or _counts(chart, word)
         or _CHOSE.search(word) is not None
         or any(_one(word) == _one(part) for name in chart.names for part in name)
-        for word in words
+        for word in question.split()
         if not word[0].isdigit()
     )
     near = set(_words(" ".join(pieces[max(0, asked - 1) : asked + 1])))
