@@ -25,7 +25,7 @@ from test_written import (  # noqa: F401
 )
 
 from aule_agent.review import SETTLED, Question
-from aule_agent.written import DOUBT
+from aule_agent.written import DOUBT, MINE
 
 STORY = {
     "es": "Hay 4 mesas con 3 vasos en cada una. ¿Cuántos vasos hay en total?",
@@ -113,7 +113,7 @@ async def test_a_mistake_they_cannot_correct_is_the_exams_until_code_says_what_i
     assert await hears(tutor, "15") == SECOND
     # The mistake still waits, and the model is not asked: it can tell no story here.
     assert await hears(tutor, "no sé") == f"{DOUBT} {TEACH.asks}"
-    assert await hears(tutor, "no sé") == TRUTH
+    assert await hears(tutor, "no sé") == f"{MINE} {TRUTH}"
     assert checker.calls == []
 
     # It was told, and nothing of that question waits: a story is the tutor's own.
