@@ -428,6 +428,12 @@ class Review:
             return replace(now, none_left=now._all_seen(language))
         return now
 
+    def pressed(self, since: str, language: str, *, posed: bool = False) -> "Review":
+        """As a turn with no words finds it, an answer sent from the board: only
+        whether it is to something the tutor asked of its own (``heard``)."""
+        own = self.reached and self._asks_its_own(since, language, posed=posed)
+        return replace(self.again(), own=own)
+
     def _asks_its_own(self, since: str, language: str, *, posed: bool) -> bool:
         """Whether an exercise of the tutor's own still waits for its answer:
         code went on to what is written over a wrong one, and even told it right.

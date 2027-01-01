@@ -59,12 +59,18 @@ def of_themselves(text: str) -> frozenset[str]:
 
 # --- what no one of these may be put in ----------------------------------------------
 
-_QUOTED = re.compile(r"«[^«»]*»|“[^“”]*”|\"[^\"]*\"")
+# In quotes, or what they are asked to say: «repite: estoy lista».
+_QUOTED = re.compile(
+    r"«[^«»]*»|“[^“”]*”|\"[^\"]*\""
+    r"|\b(?:repite|lee|di|pronuncia|traduce|copia)(?: \w+)?:[^.!?\n]*[.!?]?",
+    re.IGNORECASE,
+)
 # A dialogue, or an exercise about words: the whole reply stays.
 _OF_WORDS = re.compile(
     r"\b(?:pregunt[óo]|respondi[óo]|contest[óo]|exclam[óo]|grit[óo]|dijo|le (?:dice|pregunta)"
-    r"|(?:dice|pregunta|responde):|(?<!\btus )(?<!\botras )palabras?|adjetivos?|sustantivos?"
-    r"|femenin[oa]|masculin[oa]|g[ée]nero|sin[óo]nimos?|ant[óo]nimos?|oraci[óo]n|frase|s[íi]labas?|rima)(?!\w)",
+    r"|(?:dice|pregunta|responde):"
+    r"|(?<!\btus )(?<!\botras )palabras?|adjetivos?|sustantivos?|femenin[oa]|masculin[oa]"
+    r"|g[ée]nero|sin[óo]nimos?|ant[óo]nimos?|oraci[óo]n|frase|s[íi]labas?|rima)(?!\w)",
     re.IGNORECASE,
 )
 # «¿Estás segura?» may ask there whether they are safe.

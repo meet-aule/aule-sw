@@ -41,6 +41,7 @@ GUESSES = [
     # Ready.
     ("Hoy vemos fracciones. ¿Estás lista?", "Hoy vemos fracciones. ¿Empezamos?"),
     ("¿Estás listo, Beto?", "¿Empezamos, Beto?"),
+    ("Lee esto: 12 más 5. ¿Estás lista?", "Lee esto: 12 más 5. ¿Empezamos?"),
     ("Ana, ¿estás lista para empezar?", "Ana, ¿empezamos?"),
     ("¿Estás lista para comenzar con las restas?", "¿Empezamos con las restas?"),
     ("¿Y estás listo para seguir?", "¿Y seguimos?"),
@@ -161,6 +162,8 @@ STAYS = [
     "El cartel dice «¿estás lista?» en letras rojas.",
     'Lee esto: "lo hiciste tú sola".',
     "¿Estás lista?, preguntó Ana.",
+    "Repite conmigo: ¿estás lista?",
+    "Traduce: estás cansada.",
     "Rosa le dice a Luis: ¿estás seguro?",
     "En «estás cansada», ¿cuál es el adjetivo?",
     "¿Cuál palabra va aquí: estás cansada o estás cansado?",

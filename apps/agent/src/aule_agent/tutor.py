@@ -107,7 +107,7 @@ from .review import SETTLED, SOLVED, Passed, Review, is_lost
 from .safety import AFTER_A_CARING_LINE, MAX_TUTOR_LINE_CHARS, Gates
 from .script import Awaits, Engine, Line, Reply, Reviewed
 from .timing import Timing
-from .unsaid import without_our_checks
+from .unsaid import without_our_checks, without_our_notes
 from .written import IN_PARTS
 
 logger = logging.getLogger("aule.agent.tutor")
@@ -308,6 +308,11 @@ SESSION_GOES_ON = "Nothing was closed: carry on with the work."
 NOT_ENDED = (
     "Not ended: without this tool, answer what they have just said and carry on with the work."
 )
+# The same when they have just answered the tutor, in words that code does not judge.
+THEY_ANSWERED = (
+    "Not ended: they have just answered what you asked. Without this tool, tell them first how it "
+    "went, and then go on with the next step."
+)
 # What the model reads, among the notes of that turn alone, when the student's
 # words may say they are leaving or yes to whether to stop: in a pilot session
 # such a turn was answered with understanding, and the session stayed open.
@@ -320,6 +325,12 @@ MAY_BE_LEAVING = (
 SAY_IT_IS_RIGHT = (
     "Not yet: they have just answered right, checked in code, and this reply does not say so. "
     "Say it first in one short sentence, and then go on."
+)
+# What the model reads when its reply was a note of its own on our check, or explained the
+# work in the other language, and nothing else (``unsaid.without_our_notes``).
+SAY_IT_TO_THEM = (
+    "Not yet: this reply is a note to yourself. Write only what the student should hear, in the "
+    "response language, and mention no check."
 )
 # How many of the last messages name the operations at hand (``claims``).
 WORK_AT_HAND_MESSAGES = 12
@@ -449,6 +460,10 @@ class _Turn:
     # and whether code had found it so: in the turn before, or before others that only ask.
     asks_if_right: bool = False
     right_before: bool = False
+    # Whether it answers what the tutor asked just before, with a number or without
+    # (``next_step.answers_it``), and whether an end was refused in it for that.
+    answers_it: bool = False
+    goes_on: bool = False
     # Whether an end was refused in it, so that its reply says first that they are right.
     told_first: bool = False
     # The sum that is right, when they counted up to the answer: «5, 10, 15, 20, son 20».
@@ -462,6 +477,9 @@ class _Turn:
     # Read before the gates, so that a reply asked meanwhile has the same notes;
     # it is the session's only once the turn passes them.
     review: Review | None = None
+    # Whether what they answer in it is the exam's; None until it is asked. Only
+    # ``Tutor._is_of_the_exam`` reads or fills it.
+    of_the_exam: bool | None = None
     # Its words, to know whether they ask for a question of the exam already behind.
     heard: str = ""
     # The exercise open that it does not answer: the tutor had asked another since
@@ -2090,6 +2108,9 @@ class Tutor(Agent):
         """Whether this turn was the student's goodbye, and the session now closes."""
         if self.on_goodbye is None or not farewell.said_goodbye(text):
             return False
+        if next_step.says_back(text, self._last_line()):
+            # «Goodbye», after «repite: goodbye».
+            return False
         self._closes_after(self._due_of_the_exam(self._turn))
         return True
 
@@ -2194,27 +2215,41 @@ class Tutor(Agent):
             return None
         # That it happened only: never the question nor what was said.
         logger.info("an end nothing backed goes on", extra={"exam": bool(due)})
+        turn.goes_on = turn.answers_it
+        note = THEY_ANSWERED if turn.answers_it else NOT_ENDED
         if not due and turn.review is not None and turn.review.done:
             # They go on with something else: its notes ask for an end at every turn.
             self._moves_the_review(turn, turn.review.asked_to_stop())
         if due or (stays and not turn.answered_right):
-            return due or NOT_ENDED
+            return due or note
         if turn.held_to_it:
-            # It insists: a fixed line goes on in its place, and not the one just said.
+            # It insists: a fixed line goes on in its place.
             turn.end_asked = True
-            lines, last = next_step.LINES[self._language], self._last_line()
-            ways = lines["over"] if turn.answered_right else lines["unsure"]
-            turn.then = next(way for way in ways if not last.endswith(way))
-            self._in_background(self._says(f"{self._due_of_the_exam(turn)} {turn.then}".strip()))
+            self._in_background(self._says(self._goes_on_line(turn)))
             return ToolResult(SESSION_GOES_ON, reply_required=False)
         turn.held_to_it = True
         if turn.answered_right:
             turn.told_first, turn.to_tell = True, turn.to_tell or ""
-        return NOT_ENDED
+        return note
+
+    def _goes_on_line(self, turn: _Turn) -> str:
+        """The fixed line that goes on after an answer with no reply, in any course: that
+        it is right, only when code knows, and what to do now, in other words than the
+        line just said."""
+        lines, last = next_step.LINES[self._language], self._last_line()
+        ways = lines["over"] if turn.answered_right else lines["unsure"]
+        turn.then = next(way for way in ways if not last.endswith(way))
+        return f"{self._due_of_the_exam(turn)} {turn.then}".strip()
+
+    def _back_to_work(self, turn: _Turn) -> str:
+        """The fixed line for a reply with nothing left to say: after a refused end, the
+        one that goes on from their answer."""
+        return self._goes_on_line(turn) if turn.goes_on else reply("declined", self._language)
 
     def _answers_the_work(self, turn: _Turn) -> bool:
-        """Whether the turn answers the work, and not whether to stop, or asks
-        whether it is right: they are told first how it went. Not the answer
+        """Whether the turn answers the work, with a number or in the words of any
+        course, and not whether to stop, or asks whether it is right: they are
+        told first how it went. Not the answer
         that ends the exam: that one is said to be right, and then they are
         asked (``_due_of_the_exam``)."""
         review = turn.review
@@ -2222,7 +2257,11 @@ class Tutor(Agent):
             return True
         if turn.to_the_work or (review and (review.right or review.news == "reached")):
             return False
-        return turn.right_told or answers.mentions_quantity(turn.heard, self._language)
+        return (
+            turn.right_told
+            or turn.answers_it
+            or answers.mentions_quantity(turn.heard, self._language)
+        )
 
     def _owes_an_answer(self, turn: _Turn) -> bool:
         """Whether the turn asks for more work, or gives or asks about an answer
@@ -2269,7 +2308,7 @@ class Tutor(Agent):
         what is plain closes it."""
         text = message.text_content or ""
         asks = farewell.asks_to_leave(text)
-        if not asks or self.on_goodbye is None:
+        if not asks or self.on_goodbye is None or next_step.says_back(text, self._last_line()):
             return False
         # Asked already, that they ask for it is their answer: never the same twice running.
         again = self._asked_whether_to_stop()
@@ -2322,8 +2361,12 @@ class Tutor(Agent):
         """Reads, as the turn begins, whether its words may say the student is
         leaving, for the model's own end_session should it call it: before a
         reply is asked while the gates judge the turn (``_ask_early``), so
-        that request and the one after the gates carry the same notes. And the
-        form they use of themselves in those words, if any (``_for_anybody``)."""
+        that request and the one after the gates carry the same notes. Words
+        they were asked to say (``next_step.says_back``) say nothing of it, nor
+        of the form they use of themselves (``_for_anybody``)."""
+        last = self._last_line()
+        answered = next_step.answers_it(text, last)
+        text = "" if next_step.says_back(text, last) else text
         self._their_forms |= anybody.of_themselves(text)
         turn.may_stop = farewell.speaks_of_stopping(text)
         turn.one_more = farewell.one_more_first(text)
@@ -2331,13 +2374,19 @@ class Tutor(Agent):
         answer = farewell.answer_to_stopping(text)
         half_agreed, self._half_agreed = self._half_agreed, False
         if not self._asked_whether_to_stop():
-            last = self._last_line()
             turn.leaving = farewell.mentions_leaving(text) or farewell.takes_the_offer_to_stop(
                 last, text
             )
             # «Sí, sigamos» to an offer of the model's own says no to stopping too.
             no = answer == "no" and not turn.may_stop and farewell.offers_to_stop(last)
             self._reads_staying(turn, text, no)
+            # An exam has its own notes to its end, as a script of its own has.
+            scripted = self._first_session or self._experiment is not None
+            turn.answers_it = (
+                answered
+                and not (scripted or turn.wants_more or turn.one_more or turn.asks_if_right)
+                and (self._review is None or self._review.closed)
+            )
             return
         if turn.asks_if_right or (answer == "maybe" and next_step.wants_more(text)):
             # «¿Está bien o está mal?» was read as a yes with a doubt: asked twice, it closed.
@@ -2472,15 +2521,19 @@ class Tutor(Agent):
         """Whether what the student answers in ``turn`` is the exam's, which has its own
         key and its own words (``Review.being_answered``). The session is over their exam
         to its end: what the tutor asks of its own, in it or once it is over, is judged as
-        in any other."""
-        return turn.review is not None and turn.review.being_answered
+        in any other. Asked once a turn and kept: an answer found right takes the exam to
+        its next question (``_solved_in_the_exam``), which waits from then on and is not
+        what they answered."""
+        if turn.of_the_exam is None:
+            turn.of_the_exam = turn.review is not None and turn.review.being_answered
+        return turn.of_the_exam
 
     def _facts_told(self, turn: _Turn) -> str:
-        """What the model reads of the sums code verified in the turn. In a session over
-        an exam too it ends with the answer that none of them is, whoever asked: the
-        exam's own, or the tutor. Not one that the sheet has just found right."""
+        """What the model reads of the sums code verified in the turn. What answers the
+        exam has its own words, and ends too with the answer that none of them is, but
+        for one that the sheet has just found right."""
         verified, review = turn.verified, turn.review
-        if review is not None:
+        if review is not None and self._is_of_the_exam(turn):
             last = "" if review.news == "reached" else verified.last
             return review.told(claims.told(verified.facts)) + claims.not_checked(last)
         return claims.told(
@@ -2491,6 +2544,8 @@ class Tutor(Agent):
         """What an answer code found right changes of the session over the
         student's exam (``Review.solved``)."""
         if self._review is not None:
+            # Before it moves on, for whoever asks later in the turn.
+            self._is_of_the_exam(turn)
             self._review = turn.review = self._review.solved(expression, whole=whole)
 
     def _says_what_is_written(self, turn: _Turn) -> None:
@@ -3657,12 +3712,15 @@ class Tutor(Agent):
         if self._checker is None:
             return []
         probe = self._checker.exercise and self._checker.exercise.probe
-        # Nor over an exam: the fixed line that answers a problem of theirs says
-        # nothing else, and the question on the board would be left behind.
+        free = self._engine is None and not probe and not turn.board_reply
         exam = turn.review is not None and not turn.review.done
-        if self._engine is None and not probe and not turn.board_reply and not exam:
+        # While the exam's question waits a bar may be its answer, and the exam reads it.
+        if free and not (exam and self._is_of_the_exam(turn)):
             if checked := await self._reads_the_bars(turn, words):
                 return checked
+        # Nor over an exam, until it is done: the fixed line that answers a problem of
+        # theirs says nothing else, and the question on the board would be left behind.
+        if free and not exam:
             # After a turn the gates stopped, what the student says may answer
             # the gate's line. A problem whole in this turn does not: it is
             # still a proposal. One that leans on what was said before is not.
@@ -3906,7 +3964,7 @@ class Tutor(Agent):
             exercise.probe
             or self._engine is not None
             or turn.board_reply
-            or turn.review is not None
+            or self._is_of_the_exam(turn)
         ):
             return ""
         said = f"{self._said_of_the_exercise(exercise) or ''} {self._said_since_the_student()}"
@@ -5711,6 +5769,12 @@ class Tutor(Agent):
         self._drew = False
         # A turn of its own, with no words to check: a button is never stopped.
         turn = self._starts_a_turn(passed=True)
+        if self._review is not None:
+            turn.review = self._review.pressed(
+                self._said_since_the_student(),
+                self._language,
+                posed=self._posed_since_the_student(),
+            )
         await self._interrupt(wait=UNCUT_WAIT_SECONDS)
         # Made before the check, so it goes before it in the conversation.
         message = llm.ChatMessage(role="user", content=[board_answers.SENT[self._language]])
@@ -6768,8 +6832,9 @@ class Tutor(Agent):
         offered, written = written, self._without_offers(turn, written)
         if offered.strip() and not written and not self._drew:
             # All it did was offer to stop: the line goes on in its place.
+            turn.goes_on = turn.goes_on or turn.answers_it
             goes_on = self._with_what_comes_next(turn, self._says_it_is_right(turn, ""))
-            return goes_on or reply("declined", self._language)
+            return goes_on or self._back_to_work(turn)
         if (chart := self._chart_asked(turn, written)) is not None:
             # It goes back up with this reply (``_goes_back_to_the_chart``).
             state = replace(
@@ -6817,18 +6882,47 @@ class Tutor(Agent):
             return reply("look_at_that_bar", self._language)
         if not said:
             # After a drawing, the line that points to it, as for an empty step.
-            return reply("look_at_screen" if self._drew else "declined", self._language)
+            return (
+                reply("look_at_screen", self._language) if self._drew else self._back_to_work(turn)
+            )
         stood = self._stands_by_the_check(said, whole=False)
         if stood is not said:
             turn.to_tell = None
             return self._with_what_comes_next(turn, stood)
+        theirs = without_our_notes(said, self._language, words=state.words, before=state.before)
+        if theirs is not said:
+            again = not theirs and not turn.asked_again
+            # Counts only: what was left out is never logged.
+            logger.info(
+                "notes of its own left out of a reply",
+                extra={"chars": len(said) - len(theirs), "again": again},
+            )
+            if again:
+                turn.asked_again = True
+                raise AskAgain(SAY_IT_TO_THEM)
+            if not theirs:
+                line = (
+                    reply("look_at_screen", self._language)
+                    if self._drew
+                    else self._back_to_work(turn)
+                )
+                return self._says_it_is_right(turn, line)
+            said = theirs
         said = self._says_it_is_right(turn, self._short(without_our_checks(said)))
         return self._with_what_comes_next(turn, said)
 
     def _without_offers(self, turn: _Turn, written: str) -> str:
         """The reply without the model's own offers to stop, once the student said no
         to one or asked for more (``_reads_staying``). Said as written when they
-        speak of leaving or say they are tired, and near the end of the time."""
+        speak of leaving or say they are tired, and near the end of the time. Until
+        the review is over, never with a sentence that says it is."""
+        review = turn.review and turn.review.confirmed_by(written, self._language)
+        if not self._closing(self.chat_ctx) and (review is None or review.still_due):
+            kept = closing.without_the_review_over(written)
+            if kept != written:
+                # That it happened only: never what the reply said.
+                logger.info("a review said to be over was left out", extra={"all": not kept})
+            written = kept
         if (
             not self._stays
             or turn.leaving
@@ -6901,9 +6995,9 @@ class Tutor(Agent):
         not knowing. Asked again once, as a reply that goes over an answered
         question of the exam is (``_backed``), and then with the same fixed
         lines: before what it says, or in place of one that refuses the answer.
-        A session over their exam has its own rule (``review``), unless an end was
-        refused in the turn."""
-        if turn.to_tell is None or (turn.review is not None and not turn.told_first):
+        An answer to the exam's own question has its own rule (``review``), unless
+        an end was refused in the turn."""
+        if turn.to_tell is None or (self._is_of_the_exam(turn) and not turn.told_first):
             return said
         if claims.takes(said, turn.to_tell, self._language):
             turn.to_tell = None
@@ -6974,6 +7068,8 @@ class Tutor(Agent):
         )
         turn = self._turn_answered()
         instead = self._asks_to_stop_instead(turn) if turn.leaving or turn.may_stop else ""
+        if not instead and declined is None:
+            return self._back_to_work(turn)
         return instead or reply("declined", self._language)
 
     async def _said(

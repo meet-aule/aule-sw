@@ -13,7 +13,7 @@ from livekit.agents import AgentSession
 from test_asking import Engine, Gates, lines
 from test_asking import reply as voiced
 from test_backing import Model, words
-from test_checks import ScriptedModel, asked, said, shown
+from test_checks import ScriptedModel, asked, said, shown, the_tutor_said
 from test_tutor import ALLOW, ScriptedGates, Session
 
 from aule_agent import farewell, interview
@@ -60,6 +60,17 @@ async def test_the_form_they_used_of_themselves_is_said_for_the_rest_of_the_sess
     assert words(first) == "Vienen las sumas. ¿Estás lista?"
     # The other form is still a guess.
     assert words(await asked(tutor, session, model, "dale")) == "Vienen las sumas. ¿Empezamos?"
+
+
+async def test_words_they_were_asked_to_repeat_are_not_of_themselves():
+    tutor, session = a_tutor(), Session()
+    model = Model("Repite: estoy cansada.", "Vienen las sumas. ¿Estás lista?")
+
+    await asked(tutor, session, model, "hola")
+    await the_tutor_said(tutor, "Repite: estoy cansada.")
+    heard = await asked(tutor, session, model, "estoy cansada")
+
+    assert words(heard) == "Vienen las sumas. ¿Empezamos?"
 
 
 @pytest.mark.parametrize("name", EXPERIMENTS)
