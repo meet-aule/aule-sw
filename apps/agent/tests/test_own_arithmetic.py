@@ -847,10 +847,11 @@ def test_a_turn_is_verified_whole_only_when_no_number_of_it_is_left_unread():
         "7 x 36 es 252, entonces 47 x 36 es mil... quinientos",
         "7 x 36 es 252, entonces 47 x 36 es mil quinientos",
         "7 x 36 es 252 y 252 : 5 = 50",
-        "1692 creo, o 1700",
     ):
         checked = claims.check(words, before, [], "es")
         assert checked.facts and not checked.right
+    # Two results and none chosen: neither is verified.
+    assert not claims.check("1692 creo, o 1700", before, [], "es").facts
     assert not claims.check(SLIPPED, before, [ASKED], "es").right
 
 
