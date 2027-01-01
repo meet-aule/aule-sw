@@ -48,9 +48,10 @@ WITH_ITS_OPERATION = [
 @pytest.mark.parametrize(("language", "said"), ALONE)
 async def test_a_total_is_not_the_result_of_the_product_asked_before(language, said):
     tutor = await tutor_with(*BEFORE[language], FIVE_THREES[language], language=language)
-    turn_ctx, _ = await spoken(tutor, Session(), said)
+    told = told_in((await spoken(tutor, Session(), said))[0])
 
-    assert calls_in(turn_ctx) == [] and tutor._turn.verified.facts == ()
+    # It is their total of the one asked now, and wrong.
+    assert "Wrong: 5 × 3 = 18." in told and "Right" not in told
 
 
 @pytest.mark.parametrize(
@@ -71,9 +72,9 @@ async def test_a_total_is_not_the_result_of_the_product_asked_before(language, s
 )
 async def test_nor_however_the_two_were_asked(lines):
     tutor = await tutor_with(*lines)
-    turn_ctx, _ = await spoken(tutor, Session(), "son 18")
+    await spoken(tutor, Session(), "son 18")
 
-    assert calls_in(turn_ctx) == [] and tutor._turn.verified.facts == ()
+    assert not any(fact.right for fact in tutor._turn.verified.facts)
 
 
 @pytest.mark.parametrize(("language", "said"), WITH_ITS_OPERATION)

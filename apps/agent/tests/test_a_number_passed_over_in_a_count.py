@@ -7,6 +7,7 @@ Every number and name here is invented.
 """
 
 import pytest
+from test_a_step_is_not_the_answer import not_checked
 from test_checks import calls_in, spoken
 from test_own_arithmetic import told_in, tutor_with
 from test_tutor import ScriptedChecker, Session
@@ -147,7 +148,7 @@ async def test_a_count_that_goes_past_what_was_asked_is_not(language, asks, word
 
     turn_ctx, _ = await spoken(tutor, Session(), words)
 
-    assert calls_in(turn_ctx) == [] and tutor._turn.reported == ()
+    assert told_in(turn_ctx) == not_checked("36").strip() and tutor._turn.reported == ()
 
 
 @pytest.mark.parametrize(
