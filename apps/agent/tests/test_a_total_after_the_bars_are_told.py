@@ -39,6 +39,8 @@ TOLD = {
         "Entre los dos grupos juntaron 13 tapas.",
         "Los dos suman 13 el martes.",
         "El lunes suman 9 tapas, porque 6 más 3 da 9.",
+        "El miércoles suman 11, igual que el jueves.",
+        "¡Exacto, 13! La barra naranja llega a 8 y la azul a 5: juntas suman 13.",
     ],
     "en": [
         "Tuesday: the Sun Group collected 8 caps and the Moon Group, 5.",
@@ -70,6 +72,11 @@ A_STORY = {
         "Guardaron 8 más 5, que son 13.",
         "Sí, 13 tapas. Luego botaron 5.",
         "Ahora tienen 13 tapas el martes.",
+        # As many as they have, and of something else.
+        "Sí, 13 tapas, y juntaron 5.",
+        "Sí, 13 tapas, y llegaron 5.",
+        "Sí, 13. También juntaron 13.",
+        "El martes juntaron 5 de las 13.",
     ],
     "en": [
         "Tuesday adds up to 12 caps, because 8 plus 4 is 12.",
@@ -115,6 +122,22 @@ def test_a_total_said_again_is_the_one_just_asked_for():
     # 13 is of no day but Tuesday, and nobody asked for it.
     assert sought(WEDNESDAY["es"], ">11", f"¡Sí! 13 en total. {TUESDAY['es']}") is None
     assert sought(f"13 tapas en total. {TUESDAY['es']}") is None
+
+
+@pytest.mark.parametrize(
+    ("told", "worth"),
+    [
+        ("¡Sí! De lunes a viernes el Grupo Sol juntó 37 tapas.", 11),
+        ("Sí: 6 más 8 son 14, 14 más 9 son 23, 23 más 4 son 27 y 27 más 10 son 37.", 11),
+        ("¡Sí! De lunes a viernes el Grupo Sol juntó 36 tapas.", None),
+        ("¡Sí! 37 tapas en total, y 5 más.", None),
+    ],
+)
+def test_so_it_is_after_the_total_of_the_week(told, worth):
+    asked = "¿Cuántas tapas juntó el Grupo Sol de lunes a viernes?"
+    found = sought(asked, ">37", f"{told} {WEDNESDAY['es']}")
+
+    assert (found and found[0]) == worth
 
 
 @pytest.mark.parametrize(
@@ -166,6 +189,33 @@ def test_the_day_it_goes_on_to_is_the_one_asked_for(asked):
 )
 def test_a_doubt_of_which_days_is_left(asked):
     assert sought(asked) is None
+
+
+@pytest.mark.parametrize(
+    ("language", "turn", "alone"),
+    [
+        ("es", "En total juntaron trece tapas.", "13"),
+        ("es", "Juntaron trece en total.", "13"),
+        ("es", "En total hay trece.", "13"),
+        ("es", "Los dos juntaron trece.", "13"),
+        ("es", "Entre los dos grupos juntaron doce tapas.", "12"),
+        ("en", "In all they collected thirteen caps.", "13"),
+        ("en", "The two groups collected thirteen.", "13"),
+        ("es", "En total no juntaron trece.", ""),
+        ("es", "En total les faltan trece.", ""),
+        ("es", "En total juntaron trece más.", ""),
+        ("es", "En total juntaron casi trece.", ""),
+        ("es", "En total juntaron trece el lunes.", ""),
+        ("es", "En total el Grupo Sol juntó trece.", ""),
+        ("es", "Los tres juntaron trece.", ""),
+        ("es", "Los dos perdieron trece.", ""),
+    ],
+)
+def test_the_total_said_in_a_whole_sentence(language, turn, alone):
+    asked = TUESDAY[language]
+    of_it = bars.sought([(False, asked)], CHART[language], language)
+
+    assert bars.comes_to(turn, asked, of_it, CHART[language], language)[1] == alone
 
 
 CLASS = (
