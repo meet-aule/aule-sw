@@ -349,12 +349,13 @@ HEARING_CONTEXT: dict[str, Any] = {"forward_chat_context": False}
 def say_where_it_hangs() -> None:
     """Has a job process that hangs write where it was, every thread of it, before it is
     killed. LiveKit sends SIGUSR1 to one that answers nothing for 60 seconds, and kills it
-    half a second later (livekit-agents 1.9.7). On Linux it forks the process with its own
-    handler left out, so the signal ended it with nothing written.
+    half a second later (livekit-agents 1.9.7). Its own handler is not set in a process
+    forked on Linux, so the signal ended it with nothing written.
 
-    Files, lines and names of functions only, never a value: nothing a child said. It goes
-    to the error output as it is now. Hosted by LiveKit, a job's own is moved to a file that
-    is not collected for a session that is not recorded, and none of ours is."""
+    It writes files, lines and the names of functions and threads, never a value: nothing a
+    child said. It goes to the process's error output as it is now: LiveKit's hosting can
+    move a job's to a file that it does not collect when the session is not recorded
+    (``record=False``), as ours are."""
     asks = getattr(signal, "SIGUSR1", None)
     if asks is None:
         return

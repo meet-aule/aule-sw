@@ -28,7 +28,7 @@ def waits_for_ever(said):
     return said
 
 
-# Regression: #NNN. A process hung for a minute and was killed with nothing written.
+# Regression: #1033. A process hung for a minute and was killed with nothing written.
 def test_it_writes_where_it_was_and_nothing_that_was_said(handled, capfd):
     worker.prewarm(SimpleNamespace(userdata={}))
     waits_for_ever("zanahoria azul")
