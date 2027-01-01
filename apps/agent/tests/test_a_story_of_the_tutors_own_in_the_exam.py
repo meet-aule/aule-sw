@@ -1,0 +1,113 @@
+"""In a session over an exam the tutor also tells stories of its own, and those are posed.
+
+A session is over an exam to its end, and nothing the tutor told in it was posed: also once
+the questions were behind, when the student asks for more of the same. What answers a
+question of the exam, the one more like it or the mistake to correct is the exam's, which has
+its own key. Every question here is invented.
+"""
+
+import pytest
+from test_board import Page
+from test_checks import calls_in, spoken
+from test_review import BOXES, CAKE, SHARED, reviewing
+from test_tutor import ScriptedChecker, Session
+from test_written import ALIKE, CRATES, FIRST, SECOND, hears, no_wait  # noqa: F401
+
+from aule_agent.review import Question
+
+STORY = {
+    "es": "Hay 4 mesas con 3 vasos en cada una. ¿Cuántos vasos hay en total?",
+    "en": "There are 4 tables with 3 glasses on each one. How many glasses are there in all?",
+}
+ANOTHER = {
+    "es": "¡Eso es! Ahora otra: h" + STORY["es"][1:],
+    "en": "That's it! Now another one: t" + STORY["en"][1:],
+}
+TABLES = Question(
+    7, "Hay 5 mesas con 2 sillas en cada una. ¿Cuántas sillas hay?", "10", ("7", "10")
+)
+# The questions, what was said before the story with what the tutor answered, and the story.
+ITS_OWN = [
+    # Nothing of the exam is left.
+    ("es", (BOXES,), [("24", "¡Eso es! ¿Quieres otra?")], "sí, otra", STORY["es"]),
+    ("es", (BOXES,), [], "24", ANOTHER["es"]),
+    ("en", (SHARED,), [], "6", ANOTHER["en"]),
+    # The next question is not put yet.
+    ("es", (BOXES, CAKE), [], "24", ANOTHER["es"]),
+    ("es", (BOXES, CAKE), [("24", "¡Eso es! ¿Cómo lo pensaste?")], "4 veces 6", STORY["es"]),
+]
+
+
+def asked(checker, kind):
+    return [said for called, said, *_ in checker.calls if called == kind]
+
+
+def over(questions, language="es"):
+    checker = ScriptedChecker(posed="Ask it.", judged="What the platform says.")
+    options = {"checker": checker, "language": language, "board_exchange": Page().exchange}
+    return reviewing(*questions, **options)[0], checker
+
+
+@pytest.mark.parametrize(("language", "questions", "before", "said", "story"), ITS_OWN)
+@pytest.mark.parametrize("answer", ["12", "15"])
+async def test_a_story_of_its_own_is_posed_and_its_answer_is_judged_the_first_time(
+    language, questions, before, said, story, answer
+):
+    tutor, checker = over(questions, language)
+    for turn, reply in before:
+        await hears(tutor, turn, reply)
+    assert await hears(tutor, said, story) == story
+    assert asked(checker, "pose") == ["4 × 3"]
+
+    turn_ctx, _ = await spoken(tutor, Session(), answer)
+
+    assert asked(checker, "answer") == [answer]
+    assert calls_in(turn_ctx)[-1].output == "What the platform says."
+
+
+@pytest.mark.parametrize("questions", [(BOXES, CAKE), (BOXES,)])
+@pytest.mark.parametrize("said", ["10", "no sé"])
+async def test_a_story_over_a_question_still_open_is_not_posed(questions, said):
+    tutor, checker = over(questions)
+    await hears(tutor, said, "Veamos una más simple. " + STORY["es"])
+
+    await hears(tutor, "12", "¿Y con las cajas?")
+    assert checker.calls == [] and not tutor._review.reached
+
+    # What answers the exam still does.
+    turn_ctx, _ = await spoken(tutor, Session(), "24")
+    assert checker.calls == [] and tutor._review.reached
+    assert calls_in(turn_ctx)[-1].output == "Right: that is the answer of the exam question."
+
+
+async def test_the_one_more_like_it_is_the_exams():
+    tutor, checker = over((CRATES, CAKE))
+    # A story of equal groups too: 5 × 3.
+    assert await hears(tutor, "24") == FIRST
+    await hears(tutor, "¿cómo?", ALIKE.text)
+    assert checker.calls == []
+
+    assert await hears(tutor, "15") == SECOND
+    # Nor is the mistake to correct, nor a story told over it.
+    await hears(tutor, "no sé", STORY["es"])
+    await hears(tutor, "12", "¿Y en las cajas?")
+    assert checker.calls == []
+
+
+@pytest.mark.parametrize("questions", [(BOXES, TABLES), (BOXES, CAKE, TABLES)])
+@pytest.mark.parametrize(
+    "reply",
+    [
+        f"¡Eso es! Ahora la pregunta 7. {TABLES.text}",
+        f"¡Eso es! {TABLES.text}",
+        f"¡Eso es! Ahora otra: h{TABLES.text[1:]}",
+    ],
+)
+async def test_the_next_question_of_the_exam_is_not_the_tutors_own(questions, reply):
+    tutor, checker = over(questions)
+    await hears(tutor, "24", reply)
+    assert checker.calls == []
+
+    await spoken(tutor, Session(), "10")
+    assert checker.calls == [] and tutor._review.reached
+    assert tutor._review.at == len(questions) - 1

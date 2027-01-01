@@ -7,9 +7,12 @@ the question can only be of all that is drawn. With any doubt it poses nothing. 
 here is invented.
 """
 
+from dataclasses import replace
+
 import pytest
 from test_checks import calls_in, spoken, the_tutor_said
 from test_platform import SESSION, Recorder
+from test_review import BOXES, CAKE
 from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session
 
 from aule_agent.platform import OpenExercise, Platform
@@ -224,10 +227,44 @@ async def test_what_is_drawn_of_a_problem_of_theirs_stays_with_the_model(before,
     assert posed(tutor) == expected
 
 
-async def test_in_a_session_over_their_exam_the_questions_are_the_platforms():
-    tutor = over(DOTS, reviewed=Reviewed(show=None))
+@pytest.mark.parametrize(
+    ("questions", "reached", "expected"),
+    [
+        # A question of the exam is still open: what is asked is a step of it.
+        ((BOXES, CAKE), False, []),
+        ((BOXES,), False, []),
+        # It was answered, and the drawing is the tutor's own.
+        ((BOXES, CAKE), True, ["6 × 3"]),
+        ((BOXES,), True, ["6 × 3"]),
+        # Nothing tells which questions are the exam's.
+        ((), None, []),
+    ],
+)
+async def test_in_a_session_over_an_exam_only_what_is_the_tutors_own_is_posed(
+    questions, reached, expected
+):
+    tutor = over(DOTS, reviewed=Reviewed(show=None, questions=questions))
+    if tutor._review is not None:
+        tutor._review = replace(tutor._review, reached=reached)
+
     await tutor._pose_what_was_asked(ASKS["es"])
-    assert posed(tutor) == []
+
+    assert posed(tutor) == expected
+
+
+@pytest.mark.parametrize(
+    ("words", "goes"), [("3, 6, 9, 12, 15, 18, 21, son 21", "21"), ("son 18", "son 18")]
+)
+async def test_over_an_exam_whose_questions_are_behind_the_count_is_judged_too(words, goes):
+    tutor = over(DOTS, reviewed=Reviewed(show=None, questions=(BOXES,)))
+    tutor._review = replace(tutor._review, reached=True)
+    await tutor._pose_what_was_asked(ASKS["es"])
+    await the_tutor_said(tutor, ASKS["es"], shown=DOTS)
+
+    turn_ctx, _ = await spoken(tutor, Session(), words)
+
+    assert posed(tutor) == ["6 × 3"] and sent(tutor) == [goes]
+    assert turn_ctx.items[-1].output == "What the platform says."
 
 
 async def test_what_the_one_before_came_to_does_not_keep_the_count_from_being_judged():

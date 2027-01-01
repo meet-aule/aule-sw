@@ -2372,6 +2372,21 @@ class Tutor(Agent):
         logger.info("the tutor skipped ahead in the exam", extra={"drawn": drawn is not None})
         return review.go_on
 
+    def _is_of_the_exam(self, turn: _Turn) -> bool:
+        """Whether what the student answers in ``turn`` is the exam's, which has its own
+        key and its own words (``Review.being_answered``). The session is over their exam
+        to its end: what the tutor asks of its own, in it or once it is over, is judged as
+        in any other."""
+        return turn.review is not None and turn.review.being_answered
+
+    def _asks_of_the_exam(self, said: str) -> bool:
+        """Whether what the reply ``said`` asks is the exam's (``_is_of_the_exam``,
+        of the turn that will answer it). A platform that does not send its
+        questions does not tell them from the tutor's own: it is then."""
+        if self._review is None:
+            return self._reviewed is not None
+        return not self._review.puts_its_own(said, self._language)
+
     def _facts_told(self, turn: _Turn) -> str:
         """What the model reads of the sums code verified in the turn."""
         verified = turn.verified
@@ -3642,8 +3657,8 @@ class Tutor(Agent):
         the bars its question names in the chart up and by the numbers it told
         before it (``claims.held``). "10 más 6 son 16" is right and answers
         nothing when the question is about 8 and 6. As it was with an operation
-        asked, which already says what answers it, and in the exam, which reads
-        its own."""
+        asked, which already says what answers it, and with a question of the
+        exam, which reads its own (``_is_of_the_exam``)."""
         if not verified.facts:
             return verified
         said = [
@@ -3658,7 +3673,7 @@ class Tutor(Agent):
         answer = claims.of_a_product(verified, words, told, product, self._language)
         if answer.aside:
             return answer
-        if verified.direct or turn.review is not None:
+        if verified.direct or self._is_of_the_exam(turn):
             return verified
         if answer.direct:
             return answer
@@ -3769,7 +3784,7 @@ class Tutor(Agent):
         it, and the words alone do not say what their number answers. Nothing
         for any other turn, for one that gives no answer plainly, and for a
         number that is right if the question meant more bars than that one."""
-        if turn.after_a_stop or self._after_a_fixed_line() or turn.review is not None:
+        if turn.after_a_stop or self._after_a_fixed_line() or self._is_of_the_exam(turn):
             return claims.Checked()
         if self._owed is not None:
             # What was asked may be of the drawing the screen has yet to take.
@@ -4052,8 +4067,8 @@ class Tutor(Agent):
         or of the equal groups drawn, when it asks how many there are
         (``drawn_groups.asked``). None for one the student told or has in their
         homework, for a story with other numbers than what was drawn with it, and
-        in a session over their exam, whose questions are the platform's."""
-        if self._reviewed is not None:
+        for a question of their exam, which has its own key."""
+        if self._asks_of_the_exam(said):
             return None
         drawn, language = self._drawn_to_count(), self._language
         product = equal_groups.told_alone(said, language)
