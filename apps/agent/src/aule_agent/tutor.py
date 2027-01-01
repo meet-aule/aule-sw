@@ -446,6 +446,9 @@ class _Turn:
     # Read before the gates, so that a reply asked meanwhile has the same notes;
     # it is the session's only once the turn passes them.
     review: Review | None = None
+    # Whether what code verified in it answers the exam (``Tutor._is_of_the_exam``). Asked
+    # once: an answer found right takes the exam to its next question in the same turn.
+    of_the_exam: bool | None = None
     # Its words, to know whether they ask for a question of the exam already behind.
     heard: str = ""
     # The exercise open that it does not answer: the tutor had asked another since
@@ -2379,11 +2382,13 @@ class Tutor(Agent):
         return turn.review is not None and turn.review.being_answered
 
     def _facts_told(self, turn: _Turn) -> str:
-        """What the model reads of the sums code verified in the turn. In a session over
-        an exam too it ends with the answer that none of them is, whoever asked: the
-        exam's own, or the tutor. Not one that the sheet has just found right."""
+        """What the model reads of the sums code verified in the turn. What answers the
+        exam has its own words, and ends too with the answer that none of them is, but
+        for one that the sheet has just found right."""
         verified, review = turn.verified, turn.review
-        if review is not None:
+        if turn.of_the_exam is None:
+            turn.of_the_exam = self._is_of_the_exam(turn)
+        if review is not None and turn.of_the_exam:
             last = "" if review.news == "reached" else verified.last
             return review.told(claims.told(verified.facts)) + claims.not_checked(last)
         return claims.told(
