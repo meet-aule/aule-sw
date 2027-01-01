@@ -3549,7 +3549,7 @@ class Tutor(Agent):
                     if told is None:
                         told = await self._told(self._checker, said, turn)
                         told += self._slips_told(turn, words, exercise, told)
-                        told += turn.heard_wrong if turn.right_told else ""
+                        told += turn.heard_wrong if turn.to_tell is not None else ""
                     turn.check = replace(check, told=told, by=("code",))
                     # Kinds and time only: never the words, nor what the checker said.
                     logger.info(

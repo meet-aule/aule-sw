@@ -242,7 +242,7 @@ async def test_so_it_is_of_the_bars_that_a_question_names(language):
             "¡Sí, 15 está bien!",
         ),
         "en": (
-            "How many cans did both teams collect in all on Thursday?",
+            "How many cans did the two teams collect in all on Thursday?",
             "I add 3 and 7 and get 15",
             "Yes, 15 is right!",
         ),
