@@ -4062,6 +4062,13 @@ class Tutor(Agent):
         theirs.append(self._turn_answered().words or "")
         return None if equal_groups.is_theirs(said, theirs, self._language) else product
 
+    def _tells_it_in_groups(self, exercise: OpenExercise) -> bool:
+        """Whether what the tutor asked last is the story of ``exercise``
+        (``equal_groups.told_alone``), after what the one before came to: «Son
+        30 vasos. Ahora otra: hay 4 mesas con 3 platos en cada una, …»."""
+        product = equal_groups.told_alone(self._said_since_the_student(shown=False), self._language)
+        return product is not None and answers.value(product) == answers.value(exercise.expression)
+
     def _stated(self, message: llm.ChatMessage) -> str:
         """A message of the student's as the homework verifier reads it, for
         the problem they stated (``homework_math``). A sheet of homework they
@@ -4136,12 +4143,15 @@ class Tutor(Agent):
         return (
             exercise.aside
             or exercise.id == self._posed_elsewhere
-            or answers.names_other_numbers(
-                answers.without_the_denied(
-                    self._said_since_the_student(), exercise.expression, self._language
-                ),
-                exercise.expression,
-                self._language,
+            or (
+                answers.names_other_numbers(
+                    answers.without_the_denied(
+                        self._said_since_the_student(), exercise.expression, self._language
+                    ),
+                    exercise.expression,
+                    self._language,
+                )
+                and not self._tells_it_in_groups(exercise)
             )
         )
 

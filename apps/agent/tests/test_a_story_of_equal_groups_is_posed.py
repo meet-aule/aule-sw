@@ -21,6 +21,13 @@ STORY = {
     "es": "Hay 4 mesas con 3 vasos en cada una. ¿Cuántos vasos hay en total?",
     "en": "There are 4 tables with 3 glasses on each one. How many glasses are there in all?",
 }
+# The one before came out right, and its number is said before the story.
+AFTER = {
+    "es": "¡Muy bien! Son 30 vasos. Ahora otra: hay 4 mesas con 3 platos en cada una. "
+    "¿Cuántos platos hay en total?",
+    "en": "Great! That's 30 glasses. Now another one: there are 4 tables with 3 plates on each "
+    "one. How many plates are there in all?",
+}
 PLAIN = [
     ("es", STORY["es"], "4 × 3"),
     (
@@ -34,7 +41,21 @@ PLAIN = [
     ("es", "Hay cuatro mesas con tres vasos en cada una. ¿Cuántos vasos hay en total?", "4 × 3"),
     ("es", "Va otra: hay 6 filas de 5 sillas. ¿Cuántas sillas hay en total?", "6 × 5"),
     ("es", "Hay 4 mesas con 4 vasos en cada una. ¿Cuántos vasos hay en total? Con calma.", "4 × 4"),
+    ("es", AFTER["es"], "4 × 3"),
+    ("es", "¡Sí, son 30! Ahora: hay 4 mesas con 3 vasos en cada una. ¿Cuántos vasos hay?", "4 × 3"),
+    ("es", "¡Exacto, 30! Hay 4 mesas con 3 vasos en cada una. ¿Cuántos vasos hay?", "4 × 3"),
+    (
+        "es",
+        "¡Perfecto! 5 por 6 son 30. Ahora hay 4 cajas con 3 dados cada una. ¿Cuántos dados hay?",
+        "4 × 3",
+    ),
     ("en", STORY["en"], "4 × 3"),
+    ("en", AFTER["en"], "4 × 3"),
+    (
+        "en",
+        "Exactly, 30! Now there are 4 tables with 3 plates on each. How many plates are there?",
+        "4 × 3",
+    ),
     ("en", "There are 4 bags with 7 marbles in each bag. How many marbles are there?", "4 × 7"),
     ("en", "Great! There are 5 boxes. Each box has 6 pencils. How many pencils in all?", "5 × 6"),
 ]
@@ -71,8 +92,20 @@ DOUBTFUL = [
     ("en", "There are 4 tables. Each box has 3 glasses. How many glasses are there in all?"),
     ("es", "Hay 1 mesa con 3 vasos. ¿Cuántos vasos hay en total?"),
     ("es", "Hay 4 mesas con 1 vaso en cada una. ¿Cuántos vasos hay en total?"),
-    # Another number in the reply, or one of them said again.
-    ("es", "¡Sí, son 30! Ahora: hay 4 mesas con 3 vasos en cada una. ¿Cuántos vasos hay?"),
+    # It may go on from what was said before, which is no end of another one.
+    ("es", "Hay 2 vasos en el piso. Hay 4 mesas con 3 vasos en cada una. ¿Cuántos vasos hay?"),
+    ("es", "¡Muy bien! Hay 5 salas. En cada sala hay 4 mesas de 3 sillas. ¿Cuántas sillas hay?"),
+    ("es", "Una caja tiene 30 dados. Otra: 4 cajas con 3 dados cada una. ¿Cuántos dados hay?"),
+    ("es", "¡Muy bien! Son 30 vasos. ¿Y si fueran 6 mesas?"),
+    ("es", "¡Muy bien! Son 30 vasos. Ahora con 5 más, ¿cuántos vasos hay en total?"),
+    ("es", "¡Muy bien! Son 30. También hay 4 mesas con 3 vasos cada una. ¿Cuántos vasos hay?"),
+    ("en", "There are 2 cups on the floor. There are 4 bags with 3 cups in each. How many cups?"),
+    # It asks something before, or tells them that they were wrong.
+    ("es", "¡Muy bien! Son 30. ¿Otra? Hay 4 mesas con 3 vasos en cada una. ¿Cuántos vasos hay?"),
+    ("es", "No, son 30 vasos. Ahora otra: hay 4 mesas de 3 vasos. ¿Cuántos vasos hay en total?"),
+    ("es", "Casi, son 30. Ahora otra: hay 4 mesas con 3 vasos cada una. ¿Cuántos vasos hay?"),
+    ("en", "Not quite, it's 30. Now another one: 4 bags with 3 cups in each. How many cups?"),
+    # Another number in the story, or one of them said again.
     ("es", "Hay 4 mesas con 3 vasos en cada una. ¿Cuántos vasos hay en total? Son 12."),
     ("es", "Hay 4 mesas con 3 vasos en cada una. ¿Cuántos vasos hay? Cuenta de 3 en 3."),
 ]
@@ -114,6 +147,31 @@ async def test_the_answer_to_a_story_nobody_posed_is_judged_the_first_time(langu
     assert paths[1][0] == "/v1/agent/session/answers" and "12" in paths[1][1]
     assert turn_ctx.items[-1].output == "Correct. Say so."
     assert platform.exercise is None and len(paths) == 2
+
+
+@pytest.mark.parametrize(
+    ("language", "words_said", "goes"),
+    [
+        ("es", "3, 6, 9, 12, son 12", "12"),
+        ("es", "12 platos", "12 platos"),
+        ("es", "son 9", "9"),
+        ("en", "3, 6, 9, 12, it's 12", "12"),
+        ("en", "10", "10"),
+    ],
+)
+async def test_what_the_one_before_came_to_does_not_keep_the_answer_from_being_judged(
+    language, words_said, goes
+):
+    checker = ScriptedChecker(posed="Ask it.", judged="What the platform says.")
+    tutor = await tutor_with(AFTER[language], checker=checker, language=language)
+    await tutor._pose_what_was_asked(AFTER[language])
+    assert posed(checker) == ["4 × 3"]
+
+    turn_ctx, _ = await spoken(tutor, Session(), words_said)
+
+    [said] = [said for kind, said, *_ in checker.calls if kind == "answer"]
+    assert said.endswith(goes)
+    assert turn_ctx.items[-1].output == "What the platform says."
 
 
 async def test_a_wrong_answer_to_it_is_a_try_as_any_other():
@@ -167,12 +225,15 @@ async def test_with_any_doubt_nothing_is_posed(language, reply):
         (("Me gustan las mesas", "ya", "3", "ya", "4"), ["4 × 3"]),
     ],
 )
-async def test_a_story_of_the_students_own_stays_with_the_model(said, expected):
+@pytest.mark.parametrize(
+    "reply", [STORY["es"], "¡Muy bien! Son 30 vasos. Ahora la tuya: h" + STORY["es"][1:]]
+)
+async def test_a_story_of_the_students_own_stays_with_the_model(reply, said, expected):
     checker = ScriptedChecker(posed="Ask it.")
     lines = [line for words_said in said for line in ("Cuéntame.", words_said)]
     tutor = await tutor_with(*lines, checker=checker)
 
-    await tutor._pose_what_was_asked(STORY["es"])
+    await tutor._pose_what_was_asked(reply)
 
     assert posed(checker) == expected
 
