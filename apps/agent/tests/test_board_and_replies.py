@@ -645,7 +645,9 @@ async def test_a_page_loaded_again_gets_the_drawing_of_the_step_at_hand(turns, u
     assert page.up == up and page.drawn == [*before, up]
 
 
-async def test_nor_does_one_come_back_that_the_step_has_to_take_off():
+async def test_nor_does_one_come_back_that_the_step_has_to_take_off(monkeypatch):
+    # As many tries as the board is given while they read, one after the other.
+    monkeypatch.setattr("aule_agent.tutor.BOARD_OWED_SECONDS", 0)
     bare = replace(CRATES, written=replace(WORDS, alike=replace(ALIKE, show=None)))
     page = Page()
     tutor, _, _ = reviewing(bare, CAKE, board_exchange=page.exchange)

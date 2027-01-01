@@ -47,6 +47,11 @@ from aule_agent.tutor import SESSION_CLOSING, SHOWN, STOP_ASKED, OpenExercise, T
 from aule_agent.written import Written
 
 
+@pytest.fixture(autouse=True)
+def no_waiting_for_a_missing_reply(monkeypatch):
+    monkeypatch.setattr("aule_agent.tutor.NO_REPLY_SECONDS", 0)
+
+
 def written(*lines):
     return {"kind": "exercise", "lines": list(lines)}
 
