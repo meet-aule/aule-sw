@@ -243,7 +243,7 @@ async def test_a_right_answer_cannot_be_refused():
 
     said = words(await asked(tutor, Session(), Model("Todavía no."), "9 más 12 son 21"))
 
-    assert said == f"Sí, está bien: 9 más 12 es 21. {LINES['es']['over'][1]}"
+    assert said == f"Sí, está bien: 9 más 12 es 21. {LINES['es']['over'][0]}"
     assert len(screen.told) == 1
 
 
