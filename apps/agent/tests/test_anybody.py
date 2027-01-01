@@ -36,6 +36,8 @@ GUESSES = [
     ("Confía en ti mismo.", "Confía en ti."),
     ("Fuiste tú la que vio el error.", "Fuiste tú quien vio el error."),
     ("Eres tú el que decide.", "Eres tú quien decide."),
+    ("Tú eres la que decide.", "Tú eres quien decide."),
+    ("Quiero que lo intentes sola.", "Quiero que lo intentes por tu cuenta."),
     # Ready.
     ("Hoy vemos fracciones. ¿Estás lista?", "Hoy vemos fracciones. ¿Empezamos?"),
     ("¿Estás listo, Beto?", "¿Empezamos, Beto?"),
@@ -73,6 +75,10 @@ GUESSES = [
         "Si tienes dudas de cuánto sale, cuenta otra vez.",
     ),
     ("Si estás segura, escríbelo.", "Si no tienes dudas, escríbelo."),
+    ("Si ya estás segura de tu resta, sigamos.", "Si ya no tienes dudas de tu resta, sigamos."),
+    ("Cuando te sientas segura, dime.", "Cuando no tengas dudas, dime."),
+    ("Está bien no estar seguro.", "Está bien tener dudas."),
+    ("¿Segura que son 12?", "¿De verdad son 12?"),
     ("¿Te sientes más segura con las restas?", "¿Te sientes con más confianza con las restas?"),
     # Welcome.
     ("¡Bienvenida, Ana!", "¡Te doy la bienvenida, Ana!"),
@@ -87,6 +93,9 @@ GUESSES = [
     ("¿Te sientes perdida?", "¿Te perdiste?"),
     ("¿Estás aburrido de las sumas?", "¿Te aburriste de las sumas?"),
     ("¿Estás confundida?", "¿Tienes dudas?"),
+    ("Te veo un poco confundido.", "Parece que tienes algunas dudas."),
+    ("Si te quedas atascada, pide una pista.", "Si te atascas, pide una pista."),
+    ("No te sientas frustrado.", "No te frustres."),
     ("¿Estás muy nervioso?", "¿Tienes muchos nervios?"),
     ("Tranquila, a todos nos pasa.", "No te preocupes, a todos nos pasa."),
     ("Tranquilo, no te preocupes.", "Con calma, no te preocupes."),
@@ -107,6 +116,8 @@ GUESSES = [
     ("Muy bien, campeona, ahora la resta.", "Muy bien, ahora la resta."),
     ("Campeón, ahora te toca.", "Ahora te toca."),
     ("¡Campeona! Son 12.", "¡Genial! Son 12."),
+    ("Te felicito, campeona: 47 más 36 es 83.", "Te felicito: 47 más 36 es 83."),
+    ("Eres más lista de lo que crees.", "Eres más inteligente de lo que crees."),
     ("¡Hola, amiga! ¿Qué tal?", "¡Hola! ¿Qué tal?"),
     # Two in one reply.
     (
@@ -157,6 +168,9 @@ STAYS = [
     "Si estás cansada o aburrida, dime.",
     "¿Estás lista o cansada?",
     "No estás lista para eso.",
+    "No estás sola, yo te ayudo.",
+    "Si no estás segura ahí, sal y avisa.",
+    "¡Bienvenido/a!",
     "¿Estás segura de haber sumado todo?",
     "¿Estás lista para tu examen?",
     "Sé tú misma.",
@@ -168,6 +182,7 @@ STAYS = [
 ]
 
 
+# Regression: #1046. It called «campeona», or asked «¿estás listo?», someone it knew nothing of.
 @pytest.mark.parametrize(("written", "said"), GUESSES)
 def test_what_guesses_is_put_so_that_it_suits_anybody(written, said):
     assert suits(written) == said

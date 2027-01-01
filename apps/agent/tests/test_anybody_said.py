@@ -31,6 +31,7 @@ def a_tutor(**given):
     return Tutor(language="es", gates=ScriptedGates(*[ALLOW] * 8), **given)
 
 
+# Regression: #1046.
 async def test_a_guess_is_not_judged_said_nor_kept(caplog):
     caplog.set_level("INFO", logger="aule.agent.tutor")
     tutor = a_tutor()

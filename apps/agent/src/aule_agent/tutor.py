@@ -51,6 +51,7 @@ from livekit.agents.voice.generation import (
 
 from . import (
     answers,
+    anybody,
     arrange,
     asking,
     backing,
@@ -1754,6 +1755,8 @@ class Tutor(Agent):
         # question whether to stop with something else beside it.
         self._stays = False
         self._half_agreed = False
+        # The forms the student has used of themselves (``anybody``): in memory only.
+        self._their_forms: frozenset[str] = frozenset()
         # The holds in a row no word was made out of (``not_heard``).
         self._unheard = 0
         # What closes the session when the student says goodbye, and when the
@@ -2319,7 +2322,9 @@ class Tutor(Agent):
         """Reads, as the turn begins, whether its words may say the student is
         leaving, for the model's own end_session should it call it: before a
         reply is asked while the gates judge the turn (``_ask_early``), so
-        that request and the one after the gates carry the same notes."""
+        that request and the one after the gates carry the same notes. And the
+        form they use of themselves in those words, if any (``_for_anybody``)."""
+        self._their_forms |= anybody.of_themselves(text)
         turn.may_stop = farewell.speaks_of_stopping(text)
         turn.one_more = farewell.one_more_first(text)
         turn.asks_if_right = next_step.asks_if_right(text)
@@ -5213,7 +5218,7 @@ class Tutor(Agent):
                     tools=[],
                     conn_options=APIConnectOptions(max_retry=0, timeout=RAPPORT_BRIDGE_SECONDS),
                 ).collect()
-                words = interview.bridge(answer.text, heard)
+                words = self._for_anybody(interview.bridge(answer.text, heard))
                 if not words:
                     outcome = "unusable"
                 elif not (await self._gates.spoken(words)).allowed:
@@ -6365,6 +6370,7 @@ class Tutor(Agent):
                                 if len(words) > 280:
                                     words = ""
                                     break
+                        words = self._for_anybody(words)
                         if words and not (await self._gates.spoken(words)).allowed:
                             words = ""
                             outcome = "gated"
@@ -6648,6 +6654,17 @@ class Tutor(Agent):
         if short:
             answered = self._short(answered)
         return answered if answered.endswith(asked) else f"{answered} {asked}"
+
+    def _for_anybody(self, written: str, then: Callable[[str], str] | None = None) -> str:
+        """The model's own words with no guess of the student's gender (``anybody``),
+        before anything else reads them (``then``). Nobody told it, and it guessed."""
+        said = written
+        if self._language == "es":
+            said = anybody.suits(written, self._their_forms)
+        if said != written:
+            # That it happened, and no more: what was said is never logged.
+            logger.info("a guess of the student's gender left out of a reply")
+        return then(said) if then is not None else said
 
     def _short(self, said: str) -> str:
         """What is said of the model's own words when they are a long reply
@@ -6993,6 +7010,8 @@ class Tutor(Agent):
         elif unclosed is None and not ours and (verified.right or verified.offered):
             # What code verified of this turn is not for the model to refuse.
             unclosed = self._stands_by_the_check
+        if short:
+            unclosed = partial(self._for_anybody, then=unclosed)
         # The step's reply once it passed the gate: one at most, as ``checked``
         # tells it once, and a reply asked again is another step.
         passed: list[str] = []

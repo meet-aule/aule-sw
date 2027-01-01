@@ -445,7 +445,7 @@ _ONE_AND_STOP = re.compile(
 # Or left up to them, with no question: «si quieres, paramos aquí», «podemos parar cuando quieras».
 _UP_TO_THEM = re.compile(
     r"\b(?:si|cuando) (?:(?:ya|tu|lo) )?(?:quieres|quieras|prefieres|prefieras|gustes"
-    rf"|estas cansad[oa]) (?:(?:que|ya|mejor|nos|podemos) )*{_STOP_NOW}"
+    rf"|estas cansad[oa]|te cansaste|te canses) (?:(?:que|ya|mejor|nos|podemos) )*{_STOP_NOW}"
     r"(?= (?:me|dime|avisame|solo|esta|tambien|no|podemos)\b|$)"
     r"|\b(?:if|when(?:ever)?) (?:you|youd) (?:(?:want|like|prefer|need|are|tired|to|we|can) )*"
     rf"{_STOP_NOW}(?= (?:just|tell|say|let|that|thats|its|we)\b|$)"
