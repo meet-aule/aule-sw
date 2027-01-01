@@ -131,13 +131,18 @@ _SIGNS = {
     **dict.fromkeys(("menos", "minus"), "-"),
     **dict.fromkeys(("por", "times"), "*"),
     **dict.fromkeys(("entre", "dividido entre", "dividido por", "divided by"), ":"),
+    **dict.fromkeys(("dividido", "divided"), ":"),
 }
 _SHOWN = {"+": "+", "-": "−", "*": "×", ":": "÷"}
 _SPOKEN = {
     "es": {"+": "más", "-": "menos", "*": "por", ":": "entre"},
     "en": {"+": "plus", "-": "minus", "*": "times", ":": "divided by"},
 }
-_WORD_SIGN = r"m[aá]s|menos|por|entre|dividido\s+(?:entre|por)|plus|minus|times|divided\s+by"
+# "36 dividido 4" leaves the "entre" out, but in "36 dividido 4 veces" nothing is left out.
+_WORD_SIGN = (
+    r"m[aá]s|menos|por|entre|plus|minus|times|dividido\s+(?:entre|por)|divided\s+by|"
+    r"(?:dividido|divided)(?!\s+[\d.,/]+\s+(?:veces|times)\b)"
+)
 # A colon divides with a space on each side or on none; "Reto 5: 40 x 36" divides nothing.
 _OPERATOR = rf"(?:[+\-−–*×·÷x]|(?<!\s):(?!\s)|(?<=\s):(?=\s)|\b(?:{_WORD_SIGN})\b)"
 _OPERATION = rf"\(?\s*{_NUMBER}\s*\)?(?:\s*{_OPERATOR}\s*\(?\s*{_NUMBER}\s*\)?)+"
