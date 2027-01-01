@@ -242,9 +242,24 @@ _TAKES_BACK = re.compile(
 _ASKS_IF_SO = re.compile(r"¿? *\b(?:no|verdad|cierto|right|si) *\?")
 
 
+# What leaves a number for a part of a count, or in doubt: «30 y sigo contando», «no sé, 30».
+_NOT_YET = re.compile(
+    r"\b(?:sigo|seguimos|voy|vamos|van|llev\w+|falta\w*|(?:todavia|aun) no|por ahora|hasta|so far"
+    r"|up to|yet|still \w+ing|keep|left|no (?:lo )?se|no estoy segur[oa]|quizas?|tal vez|maybe"
+    r"|perhaps|not sure|don ?['’]?t know)\b"
+)
+
+
 def takes_back(said: str) -> bool:
     """Whether the student says that what they told is not so, after telling it."""
     return _TAKES_BACK.search(_ASKS_IF_SO.sub(" ", _aloud(said))) is not None
+
+
+def plainly_given(words: str, number: str, language: str) -> bool:
+    """Whether ``number``, one that a turn says, is given as the answer in it: not a part of
+    a count («llevo 17»), in doubt («no sé, 30»), or taken back after it («30, me equivoqué»)."""
+    after = answers.in_digits(words, language)[0].rpartition(number)[2]
+    return not _NOT_YET.search(plain(words)) and not takes_back(after)
 
 
 def of_others(said: str) -> bool:
