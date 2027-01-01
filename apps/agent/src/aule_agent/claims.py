@@ -1829,7 +1829,7 @@ def slips(said: Sequence[tuple[bool, str]], language: str) -> tuple[Slip, ...]:
         if just_asked:
             asked, just_asked = "\n".join(just_asked), []
             product = equal_groups.asked_still(asked, product, language)
-        held = [replace(one, now=False) for one in held]
+        held = [replace(one, now=_says_it_again(one, words, language)) for one in held]
         checked = check(words, theirs, tutors, language) if numbers else Checked()
         if not (checked.facts or checked.unsure):
             checked = replace(checked, facts=_beside_its_result(words, language))
@@ -1863,6 +1863,19 @@ def slips(said: Sequence[tuple[bool, str]], language: str) -> tuple[Slip, ...]:
                 held.append(Slip(shown, another, known=answers.value(another) in known))
         theirs.append(words)
     return tuple(held)
+
+
+def _says_it_again(slip: Slip, words: str, language: str) -> bool:
+    """Whether a later turn gives that wrong number again, and no other: «son 25», after
+    being sent back to it. Not one that denies it, asks about it or gives it its sign."""
+    read = _read(words, language)
+    return (
+        len(read.items) == 1
+        and read.items[0].value == answers.value(slip.said)
+        and not _below_zero(read.text, read.items[0])
+        and "?" not in _IS_IT_SO.sub(" ", words)
+        and not _they_deny(read.text)
+    )
 
 
 _BESIDE_IT = re.compile(
@@ -1903,6 +1916,9 @@ def approves(sentence: str, reply: str, slips: Sequence[Slip], language: str) ->
         asks = re.search("¿", sentence) or _BEGINS_TO_ASK.search(sentence)
         told = sentence[: asks.start()] if asks else ""
     told = _ONLY_GOES_ON.sub(" ", told)
+    for one in slips:
+        if one.now and _cheers_for(told, sentence, reply, one, language):
+            return one
     if not _WORDS.search(told):
         return None
     for one in slips:
@@ -1916,6 +1932,119 @@ def approves(sentence: str, reply: str, slips: Sequence[Slip], language: str) ->
         if any(_approved_in(part, one, language) for part in _parts(told)):
             return one
     return None
+
+
+# Praise, or a yes, that beside their number is of it: «¡genial, son 25!», «25, perfecto».
+_WELL_DONE = (
+    rf"(?:{praise.JUDGES}|{praise.CHEERS}|s[ií]|yes|yep|yup|yeah|eso|eso mismo|aj[aá]|"
+    r"claro(?: que s[ií])?|por supuesto|(?:qu[eé] )?r[aá]pid[oa]|s[uú]per|(?:ya )?l[oa] tienes|"
+    r"tienes (?:toda la )?raz[oó]n|"
+    r"(?:est[aá] )?(?:muy )?bien (?:contad|calculad|sumad|pensad)[oa]s?|"
+    r"buen[oa]? (?:cuenta|c[aá]lculo)|(?:good|great|nice) (?:counting|math|adding)|"
+    r"nailed it|spot on|that['’]s it|bingo|yay|wow|hurra)"
+)
+# Of these only an exclamation does; without it they may only go on.
+_ONLY_CHEERED = r"(?:bien|bueno|good|nice|cool)"
+_BY_NAME = r"(?-i:[A-ZÁÉÍÓÚÑ])[^\W\d_]+"
+# Nothing of whether it is right.
+_BESIDE_IT_ALL = (
+    r"(?:ah|oh|uy|y|entonces|pues|as[ií] que|mira|and|so|then|now|ahora|"
+    r"(?:muy )?buen (?:intento|esfuerzo)|(?:good|nice|great) (?:try|effort|thinking|idea))"
+)
+_PRAISE_ALONE = re.compile(rf"{_WELL_DONE}(?: {_BY_NAME})?", re.IGNORECASE)
+_CHEER_ALONE = re.compile(rf"{_ONLY_CHEERED}(?: {_BY_NAME})?", re.IGNORECASE)
+_ASIDE_ALONE = re.compile(rf"{_BESIDE_IT_ALL}|{_BY_NAME}", re.IGNORECASE)
+_NUMBER_TOLD = re.compile(
+    # «Si son 25» only supposes it.
+    rf"(?:(?:(?!si )(?P<praised>{_WELL_DONE})|(?P<cheered>{_ONLY_CHEERED})|{_BESIDE_IT_ALL}) )?"
+    # As the result; as how many there are, which may begin something else; and told back.
+    r"(?:(?:(?P<says>(?:en total )?(?:son|es|da|dan|salen?)|"
+    r"(?:la respuesta|el (?:total|resultado)) es|(?:it|they|that)(?: is| are|['’](?:s|re))|"
+    r"(?:that |it )?makes|the (?:answer|total) is)"
+    r"|(?:en total )?hay|there (?:are|is)|there['’]s|ten[eé]mos|tienes|we have|you have"
+    r"|te (?:sali[oó]|salieron|sale|dio|dieron|da)|llegaste a|you got|you made) )?"
+    r"(?:us\$ ?|s/\.? ?|\$ ?)?(?P<number>\d+(?:[.,/]\d+)?)"
+    rf"(?: (?!(?:{_WELL_DONE}|{_ONLY_CHEERED}|no|not|m[aá]s|menos|more|less|por|entre|plus|"
+    r"minus|times|veces|bajo|below|negativ[oa]|negative|y|o|and|or|casi|almost)\b)"
+    r"(?P<counted>[^\W\d_]+))?"
+    r"(?: (?:en total|in all|in total|total|altogether))?"
+    rf"(?: (?P<after>{_WELL_DONE}|{_ONLY_CHEERED}))?",
+    re.IGNORECASE,
+)
+# A count told back, up to its last number: «5, 10, 15, 20, 25».
+_COUNTED_UP = re.compile(r"(?:\b\d+, (?=\d+\b))+")
+_CLAUSE_ENDS = re.compile(r"[,.](?!\d)|[;:!¡…—–()\"“”«»]|\s-\s")
+# What leaves their number to be seen yet.
+_TO_BE_SEEN = re.compile(
+    r"\b(?:segur[oa]s?|veamos|a ver|vamos a ver|cu[eé]nta(?:me|lo)|expl[ií]ca\w*|comprob\w+|"
+    r"comprueb\w+|revis\w+|sure|let['’]?s see|check|tell me|show me)\b",
+    re.IGNORECASE,
+)
+
+
+def _clauses(said: str) -> list[str]:
+    parts = (" ".join(part.split()) for part in _CLAUSE_ENDS.split(said))
+    return [part for part in parts if part]
+
+
+def _only_praises(sentence: str) -> bool:
+    """Whether a sentence is praise and nothing else, as one said before their number."""
+    cheered, parts = "!" in sentence, _clauses(sentence)
+    well = [
+        _PRAISE_ALONE.fullmatch(part) or (cheered and _CHEER_ALONE.fullmatch(part))
+        for part in parts
+    ]
+    return any(well) and all(
+        one or _ASIDE_ALONE.fullmatch(part) for one, part in zip(well, parts, strict=True)
+    )
+
+
+def _cheers_for(told: str, sentence: str, reply: str, slip: Slip, language: str) -> bool:
+    """Whether what a sentence has ``told`` is their number with praise beside it, in it or
+    in the next one: «¡genial, son 25!», «25, perfecto», «¡Muy bien! 25 sillas.». Or with no
+    praise, when it is told as the result or exclaimed («son 25.», «¡25!») at the start of a
+    reply that leaves nothing to be seen. Not «buen intento, pero no son 25», nor praise of
+    another number."""
+    cheered, praised = "!" in sentence, False
+    parts = _clauses(_COUNTED_UP.sub("", answers.in_digits(told, language)[0]))
+    found, after = None, 0
+    for at, part in enumerate(parts):
+        found, after = _NUMBER_TOLD.fullmatch(part), at + 1
+        if found is not None:
+            break
+        if _PRAISE_ALONE.fullmatch(part) or (cheered and _CHEER_ALONE.fullmatch(part)):
+            praised = True
+        elif not (_ASIDE_ALONE.fullmatch(part) or _CHEER_ALONE.fullmatch(part)):
+            return False
+    rest = parts[after:]
+    if (
+        found is None
+        or answers.value(found["number"]) != answers.value(slip.said)
+        or any(re.match(r"\d", part) for part in rest[:1])
+        or any(_ALMOST.search(part) or _DENIES.search(part) for part in rest)
+    ):
+        return False
+    said = [part.strip() for part in SENTENCE.findall(reply)]
+    here = said.index(sentence.strip()) if sentence.strip() in said else 0
+    beside = [*said[max(here - 1, 0) : here], *(said[here + 1 : here + 2] if not rest else [])]
+    if (
+        praised
+        or found["praised"]
+        or (found["after"] and (cheered or _PRAISE_ALONE.fullmatch(found["after"])))
+        or (cheered and found["cheered"])
+        or (rest and _PRAISE_ALONE.fullmatch(rest[0]))
+        or any(map(_only_praises, beside))
+    ):
+        return True
+    return (
+        (found["says"] is not None or (cheered and " " not in parts[after - 1]))
+        # «Son 3 filas, no 4»: of what was told, and not their result.
+        and not (slip.known and found["counted"])
+        and not any(_NOT_THAT.search(part) for part in rest)
+        and all(_ASIDE_ALONE.fullmatch(part) for one in said[:here] for part in _clauses(one))
+        and not _TO_BE_SEEN.search(reply)
+        and not _corrects(reply, [slip], "", language)
+    )
 
 
 def only_says_yes(told: str, reply: str) -> bool:
