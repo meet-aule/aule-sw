@@ -2460,12 +2460,16 @@ def _only_works_out(chart: _Chart, words: list[str]) -> bool:
     )
 
 
+# What leads to a question in a language with no «¿»: "Look at the table: how many…?".
+_LEADS_TO_IT = re.compile(r"(?<=:)(?=\s+(?:how|what|which|where|who)\b[^?]*\?)", re.IGNORECASE)
+
+
 def _asks_plainly(chart: _Chart, text: str) -> tuple[bool | None, bool]:
     """Whether the last question of a text asks for what the chart shows and
     says nothing else, None when it asks for no amount; and whether it, or
     what was said right before it, names a bar as it is drawn: «la barra»,
     its colour, the chart."""
-    pieces = _pieces(text)
+    pieces = [part for piece in _pieces(text) for part in _LEADS_TO_IT.split(piece)]
     asked = next((n for n in range(len(pieces) - 1, -1, -1) if asking.asks(pieces[n])), None)
     if asked is None:
         return None, False
