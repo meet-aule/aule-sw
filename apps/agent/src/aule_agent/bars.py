@@ -36,7 +36,7 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from itertools import combinations, dropwhile, pairwise
 
-from . import answers, asking, colours
+from . import answers, asking, colours, equal_groups
 from .closing import SENTENCE, plain
 
 
@@ -1715,6 +1715,38 @@ def comes_to(
     noun = _HOW_MANY_OF.search(plain(asked))
     found = _answers(chart, words, about, noun[1] if noun else "")
     return said, found[0][1] if len(found) == 1 and found[0][0] == about else ""
+
+
+# What gives a number as the one they got: «me salió 30», «sumé todo y me da 30».
+_THEY_GOT = re.compile(
+    r"\b(?:(?:sum|cont|junt)[eé](?: tod[oa]s?)?,? y )?"
+    r"(?:(?:a m[ií] )?(?:(?:me|nos) )?(?:da|dio|salen?|sali[oó])|saqu[eé]|obtuve|i get|i got"
+    r"|(?:la respuesta|el total|el resultado|la diferencia) (?:es|ser[ií]a)"
+    r"|the (?:answer|total|difference) is)\b",
+    re.IGNORECASE,
+)
+# What leaves it for a part of a count, or in doubt: «30 y sigo contando», «no sé, 30».
+_NOT_YET = re.compile(
+    r"\b(?:sigo|seguimos|voy|vamos|van|llev\w+|falta\w*|(?:todavia|aun) no|por ahora|hasta|so far"
+    r"|up to|yet|still \w+ing|keep|left|no (?:lo )?se|no estoy segur[oa]|quizas?|tal vez|maybe"
+    r"|perhaps|not sure|don ?['’]?t know)\b"
+)
+
+
+def gives_another(
+    words: str, asked: str, of_it: Sought, drawn: Mapping[str, object] | None, language: str
+) -> str:
+    """The one number that a turn gives plainly as its answer to ``of_it`` and is not what
+    the bars come to. "" when it is not plain which that is, or that they answer it, and for
+    a number that may be a step: one of those bars, or any other when a total is asked."""
+    if of_it.worth is None or len(of_it.worked) != 1 or _NOT_YET.search(plain(words)):
+        return ""
+    _, given = comes_to(_THEY_GOT.sub(" ", words), asked, of_it, drawn, language)
+    read = of_it.bars if of_it.compares else of(drawn)
+    if answers.value(given) in {None, of_it.worth, *of_it.numbers, *(bar.value for bar in read)}:
+        return ""
+    after = answers.in_digits(words, language)[0].rpartition(given)[2]
+    return "" if equal_groups.takes_back(after) else given
 
 
 # What may stand before «juntó 7 más», or after «la» in «la diferencia es 7», and is nobody.

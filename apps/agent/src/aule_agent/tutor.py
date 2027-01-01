@@ -3775,6 +3775,8 @@ class Tutor(Agent):
                     verified = step
                     if not step.facts and (exercise is None or (off_it and not brought)):
                         verified = self._asked_of_a_bar(turn, words)
+                    # Their answer to what was asked of the bars, when it is not that.
+                    another = verified.last if not verified.facts else ""
                     if not verified.facts:
                         verified = claims.check(
                             words,
@@ -3794,7 +3796,12 @@ class Tutor(Agent):
                         verified = self._held_to_the_question(turn, verified, words)
                     turn.verified = verified
                     if not verified.facts:
-                        return []
+                        if not another:
+                            return []
+                        # No verdict: told nothing, the model may say that it is right.
+                        logger.info("an answer over the chart was not checked")
+                        said = words[: answers.MAX_SAID_CHARS]
+                        return await self._kept_check(said, claims.not_checked(another).strip())
                     await self._verified_in_the_exam(turn)
                     verified = turn.verified
                     turn.reported = tuple(claims.reported(verified.facts))
@@ -4005,8 +4012,9 @@ class Tutor(Agent):
         """A right total, «son 32», or a right difference, «siete latas más», of
         the bars the tutor's last question names (``bars.sought``). With a range
         that has more readings than one, it is told as a right sum that may not
-        answer (``direct``). Nothing is said of a number that none of them comes
-        to."""
+        answer (``direct``). One that is not what they come to is no fact, right
+        or wrong, as the question may have meant other bars: it is only named
+        (``Checked.last``), when it is plainly the answer (``bars.gives_another``)."""
         drawn, over = self._up(turn)[1], self._said_over_it(self.chat_ctx)
         while over and over[-1][0]:
             # The student's turn may be in the conversation already.
@@ -4027,7 +4035,7 @@ class Tutor(Agent):
             if found.right:
                 plain = of_it.worth is not None
                 return found if plain else replace(found, direct=False, awaited=())
-        return claims.Checked()
+        return claims.Checked(last=bars.gives_another(words, asked, of_it, drawn, self._language))
 
     async def _reads_the_bars(self, turn: _Turn, words: str) -> list[llm.ChatItem]:
         """The check of a number the student read off the chart up, as the model

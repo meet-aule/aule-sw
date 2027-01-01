@@ -4,7 +4,7 @@ it was right. It is told now that the number was not checked, and never that it 
 the question may have meant other bars. Every chart and turn here is invented."""
 
 import pytest
-from test_a_right_sum_of_other_numbers import RIGHT_NOW, checked
+from test_a_right_sum_of_other_numbers import RIGHT_NOW, checked, over
 from test_a_step_is_not_the_answer import not_checked
 from test_a_total_from_monday_to_friday import OVER_AGAIN, TEAMS, turn_over
 from test_what_answers_the_exam import ITS_OWN, THE_EXAMS, asked_over_the_chart, told
@@ -78,9 +78,11 @@ async def test_another_number_is_told_as_not_checked(language, line, turn, answe
 
 
 async def test_it_marks_nothing_and_tells_the_platform_nothing():
-    check, marks = await checked("Son treinta", BOTH["es"], drawn=TEAMS["es"])
+    tutor, screen = await over(TEAMS["es"], BOTH["es"])
 
-    assert check == note("30") and marks == 0
+    assert await told(tutor, "Son treinta") == note("30")
+    assert screen.told == [] and tutor._checker.calls == []
+    assert tutor._turn.verified.facts == () and tutor._turn.reported == ()
 
 
 async def test_so_it_is_the_second_time_and_the_right_one_is_told_right():
