@@ -228,6 +228,8 @@ def past_it(said, language="es", drawn=None):
         ("es", "¿Cuántas tapas más juntó el Grupo Sol el miércoles que el martes?"),
         ("es", "¿Qué grupo juntó más tapas el jueves?"),
         ("es", "¡Muy bien, ya completaste la tabla! ¿Cuántas tapas juntó el Grupo Sol el jueves?"),
+        # The number told is of another bar.
+        ("es", "El miércoles el Grupo Sol juntó 7 tapas. ¿Y el jueves?"),
         # A row to add, which they are to read on the chart.
         ("es", "Agrega el miércoles. Mira el gráfico: ¿cuántas tapas juntó el Grupo Sol?"),
         ("en", "Very good! And on Wednesday?"),
@@ -255,6 +257,7 @@ def test_a_bar_that_only_the_chart_has(language, said):
         # A story, or no question about the bars.
         ("es", "El miércoles compraste 3 cuadernos. ¿Cuántos cuadernos compraste?"),
         ("es", "El miércoles el Grupo Sol juntó 7 tapas y regaló 3. ¿Cuántas le quedan?"),
+        ("es", "Otra más: el Grupo Sol junta 9 el miércoles y 5 el jueves. ¿Cuántas son en total?"),
         ("es", "Nuevo problema: el miércoles Ana leyó 5 páginas. ¿Cuántas páginas leyó Ana?"),
         ("es", "Imagina que el miércoles el Grupo Sol junta 2 más. ¿Cuántas tendría?"),
         ("es", "¿Cuántos días hay entre el lunes y el miércoles?"),

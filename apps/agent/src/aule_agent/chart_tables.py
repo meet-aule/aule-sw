@@ -304,6 +304,14 @@ def asks_past_it(
     text = plain(" ".join(near))
     if (_FILLS.search(text) and not _CHART.search(text)) or _COUNTS_NAMES.search(text):
         return False
+    # A problem that tells the numbers of those days itself is worked out without the chart.
+    told = [
+        bar for one in near for read in bars.readings(one, chart, language) for bar in read.bars
+    ]
+    given = [_words(name) for bar in told for name in (bar.label, bar.series)]
+    names = [name for name in names if name not in given]
+    if not named(_words(text)):
+        return False
     lines = [*over, (False, said)]
     if (asked := bars.sought(lines, chart, language)) is not None:
         return not set(asked.bars).isdisjoint(off)
