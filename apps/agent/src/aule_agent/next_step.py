@@ -387,6 +387,28 @@ _NOTHING_MORE = re.compile(
     r"|thank you)\b"
     r"(?! (?:lo )?(?:se|entiendo|entendi)\b| (?:idea|me acuerdo|recuerdo)\b)"
 )
+# They will not do what they were told to: «no quiero», «no quiero leer», "I don't want to
+# read it". Not «no quiero ir a dormir», which may be what someone in the story says.
+_REFUSES = re.compile(
+    r"(?:(?:mejor|pero|es que|la verdad|ahor(?:a|ita)|hoy|yo|ya|a[yh]|uy|mm+|no+|aule|profe"
+    r"|well|um|but),? )*"
+    r"(?:no (?:l[oa]s? )?(?:quiero|quisiera)|no (?:tengo|me dan?) (?:la )?ganas?|no me provoca"
+    r"|i (?:really )?(?:don ?t|do not) (?:really )?(?:want|wanna|feel like)"
+    r"|i (?:won ?t|d rather not))\b"
+    r"(?: (?:to|de|it|that|this|eso|esto|es[ea]|est[ea]|nada|ahor(?:a|ita)|hoy|now|today|aule"
+    r"|profe|por favor|porfa|gracias|thanks|please))*"
+    r"(?: *(?:[,.;:!?]|$)| (?:porque|because|(?:leer|escrib|repet|dec|hac|respond|contest|intent"
+    r"|practic|habl|pens|resolv|copi|traduc|dibuj|calcul|estudi|trabaj|empez|termin|pronunci"
+    r"|read|writ|repeat|answer|practi[cs]|speak|talk|think|solv|copy|translat|draw|study|spell"
+    r"|finish)\w*|do|doing|say|saying|try|trying)\b)"
+)
+# Who does not know how is owed help, and not asked whether to stop.
+_LOST = re.compile(r"\b(?:no (?:lo )?(?:se|entiendo|entendi)|don ?t (?:know|understand|get))\b")
+# What the tutor would do for them: a no to it refuses no work.
+_OFFERS_HELP = re.compile(
+    r"\b(?:quieres|quisieras|te gustaria|necesitas|want|would you like|need)\b(?: \w+){0,2}?"
+    rf" (?:{_HELP_ES}|{_HELP_EN}|que (?:te|yo|l[oa]s?)\b|me to\b)"
+)
 # They are bored, and not someone in a story: «aburrido» may be the answer.
 _BORED = re.compile(
     r"\b(?:me (?:aburr\w+|estoy aburriendo)|(?:estoy|toy|ando) (?:\w+ )?aburrid[oa]"
@@ -415,13 +437,15 @@ def answers_it(heard: str, line: str) -> bool:
     """Whether the student's turn answers what the tutor's ``line`` just before asked of
     them, a question or something to read, repeat or write: «red», «ok», what they read
     aloud. Whether it is right is not known here. Not after an offer to stop or a goodbye,
-    nor when they are tired or bored, or want nothing more."""
+    nor when they are tired or bored, want nothing more or will not do it."""
     said, last = _bare(heard), _asked_last(line)
     if not last or not re.search(r"\w", said) or any(map(closes, SENTENCE.findall(line))):
         return False
     if farewell.offers_to_stop(line) or says_tired(heard) or _BORED.search(said):
         return False
     if wants_no_more(heard, line):
+        return False
+    if _REFUSES.match(said) and not (_LOST.search(said) or _OFFERS_HELP.search(_bare(last))):
         return False
     wanted = _ANY_DOUBT.search(_bare(last)) or _A_BREAK.search(_bare(last))
     return not (wanted and _NOTHING_MORE.match(said))

@@ -130,6 +130,10 @@ async def test_a_reply_that_only_offers_to_stop_gives_way_to_the_line():
         ("en", ["What is «rojo» in English?"], "I'm tired", STOP_ASKED),
         ("es", [RED], "me aburro", STOP_ASKED),
         ("en", ["What is «rojo» in English?"], "I'm bored", STOP_ASKED),
+        # They will not do it.
+        ("es", ["Lee esta oración en voz alta."], "no quiero", STOP_ASKED),
+        ("es", ["Repite: good morning."], "no quiero repetir eso", STOP_ASKED),
+        ("en", ["Now read it aloud."], "I don't want to", STOP_ASKED),
         # A no to going on, and what is said to an offer to stop.
         ("es", ["¿Quieres seguir?"], "no", STOP_ASKED),
         ("es", ["¡Muy bien! ¿Quieres seguir con más ejercicios?"], "no quiero", STOP_ASKED),
@@ -236,6 +240,48 @@ def test_a_no_to_going_on_is_no_answer_to_the_work(line):
     for no in ("no", "nop", "ya no", "no quiero", "mejor no", "no thanks", "I don't want to"):
         assert not answers_it(no, line), no
         assert answer_to_another(no, line) == "no", no
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Lee esta oración.",
+        "¿Puedes leer esta oración?",
+        "Escribe una oración con la palabra «sol».",
+        "¿Cuántos lados tiene un cuadrado?",
+        "Repeat after me: «perro».",
+        "Can you read it aloud?",
+    ],
+)
+def test_who_will_not_do_it_has_not_answered(line):
+    for no in (
+        "no quiero",
+        "No, no quiero.",
+        "ay, no quiero leer",
+        "no quiero leer esa oración tan larga",
+        "no lo quiero hacer",
+        "no tengo ganas",
+        "I don't want to",
+        "I don’t want to read it",
+        "I don't feel like it",
+    ):
+        assert not answers_it(no, line), no
+    for lost in ("no sé", "no entiendo", "no quiero porque no entiendo", "I don't know"):
+        assert answers_it(lost, line), lost
+
+
+@pytest.mark.parametrize(
+    ("line", "said"),
+    [
+        ("¿Quieres una pista?", "no quiero"),
+        ("Do you want another hint?", "I don't want it"),
+        ("¿Qué dijo el oso?", "no quiero ir a dormir"),
+        ("What did the bear say?", "I don't want to go to bed"),
+        ("¿Por qué lloraba?", "no quería leer"),
+    ],
+)
+def test_nor_is_every_no_a_refusal(line, said):
+    assert answers_it(said, line)
 
 
 @pytest.mark.parametrize(

@@ -449,7 +449,7 @@ model's own question when it asked only that. One that is not is asked about
 once more, never twice running, and no break is offered until they answer. Either way the call's result joins the conversation
 and asks for no reply, so the fixed line is all that is heard, with no line
 said while the tool works, and nothing the platform sends is said after it. They are not asked while questions of their exam
-are left, in answer to what the tutor asked, with a number or in words (`next_step.answers_it`),
+are left, in answer to what the tutor asked, with a number or in words (`next_step.answers_it`; «no quiero leer» is no answer),
 to their work or to whether it was right, in the turn that asks for one more first («otro y
 paramos»), nor once they said no, unless their own words bring it up, as a no to going on does
 (`next_step.wants_no_more`), or, with
