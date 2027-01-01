@@ -27,12 +27,12 @@ from aule_agent.script import Line, Reply
 from aule_agent.tutor import SHOWN, OpenExercise, Tutor
 
 
-# Independent labels for comparing both versions of the reply checker.
 @pytest.fixture(autouse=True)
 def no_waiting_for_a_missing_reply(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("aule_agent.tutor.NO_REPLY_SECONDS", 0)
 
 
+# Independent labels for comparing both versions of the reply checker.
 ROUND = ("circles", "fraction_circle")
 LONG = ("bars", "fraction_bars", "rectangle")
 CLOCK = ("clock",)
