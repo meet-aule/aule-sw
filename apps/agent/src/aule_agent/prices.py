@@ -109,6 +109,8 @@ _A_PART = re.compile(
     r"\b(?:soles|centimos?|enter[oa]s?|decimal(?:es)?|primero|antes|solo|solamente|parte|falt\w+|"
     r"dollars?|cents?|whole|first|before|only|part|missing)\b"
 )
+# The whole as an operation: «¿cuánto es S/ 20 menos S/ 12,60?».
+_AS_AN_OPERATION = re.compile(r"(?:#|\b\d+) *(?:mas|plus|menos|minus|[-+−]) *(?:#|\d+\b)")
 # All that may ask for the result again, whatever the exercise: «¿cuánto te sale ahora?».
 _AGAIN = frozenset(
     "que cuanto cual te sale salio da dio ahora entonces otra vez de nuevo lo intentas intentamos "
@@ -175,7 +177,7 @@ def asks_a_part(said: str, language: str) -> bool:
     question, told = text[start:at], text[:start]
     if _A_PART.search(question):
         return True
-    words = set(re.findall(r"[a-z]+", question))
+    words = set(re.findall(r"[a-z]+", _AS_AN_OPERATION.sub(" ", question, count=1)))
     whole = _BOTH.search(question) or _OF_CHANGE.search(question)
     known = _SAYS_OF_BOTH | _SAYS_OF_CHANGE | {*re.findall(r"[a-z]+", told), "la"}
     return not (words <= _AGAIN or (whole and words <= known))

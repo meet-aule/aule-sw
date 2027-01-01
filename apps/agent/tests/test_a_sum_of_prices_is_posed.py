@@ -223,6 +223,7 @@ async def test_the_answer_is_judged_the_first_time(language, story, expression, 
         # The whole again is.
         ("Casi. ¿Cuánto cuestan los dos?", "6,30", ["6,30"]),
         ("Casi. ¿Cuánto te sale ahora?", "6,30", ["6,30"]),
+        ("Casi. ¿Cuánto es S/ 4,70 más S/ 1,60?", "6,30", ["6,30"]),
         ("Casi. Revisa los céntimos.", "6,30", ["6,30"]),
     ],
 )
