@@ -6,6 +6,8 @@ question of the exam, the one more like it or the mistake to correct is the exam
 its own key. Every question here is invented.
 """
 
+from dataclasses import replace
+
 import pytest
 from test_board import Page
 from test_checks import calls_in, spoken
@@ -26,15 +28,15 @@ ANOTHER = {
 TABLES = Question(
     7, "Hay 5 mesas con 2 sillas en cada una. ¿Cuántas sillas hay?", "10", ("7", "10")
 )
-# The questions, what was said before the story with what the tutor answered, and the story.
+# The questions, whether the first was answered before, the turn and the tutor's story.
 ITS_OWN = [
     # Nothing of the exam is left.
-    ("es", (BOXES,), [("24", "¡Eso es! ¿Quieres otra?")], "sí, otra", STORY["es"]),
-    ("es", (BOXES,), [], "24", ANOTHER["es"]),
-    ("en", (SHARED,), [], "6", ANOTHER["en"]),
+    ("es", (BOXES,), True, "sí, otra", STORY["es"]),
+    ("es", (BOXES,), False, "24", ANOTHER["es"]),
+    ("en", (SHARED,), False, "6", ANOTHER["en"]),
     # The next question is not put yet.
-    ("es", (BOXES, CAKE), [], "24", ANOTHER["es"]),
-    ("es", (BOXES, CAKE), [("24", "¡Eso es! ¿Cómo lo pensaste?")], "4 veces 6", STORY["es"]),
+    ("es", (BOXES, CAKE), False, "24", ANOTHER["es"]),
+    ("es", (BOXES, CAKE), True, "4 veces 6", STORY["es"]),
 ]
 
 
@@ -42,20 +44,21 @@ def asked(checker, kind):
     return [said for called, said, *_ in checker.calls if called == kind]
 
 
-def over(questions, language="es"):
+def over(questions, language="es", *, answered=False):
+    """A tutor over these questions, the first of them answered or still open."""
     checker = ScriptedChecker(posed="Ask it.", judged="What the platform says.")
     options = {"checker": checker, "language": language, "board_exchange": Page().exchange}
-    return reviewing(*questions, **options)[0], checker
+    tutor, _, _ = reviewing(*questions, **options)
+    tutor._review = replace(tutor._review, reached=answered)
+    return tutor, checker
 
 
-@pytest.mark.parametrize(("language", "questions", "before", "said", "story"), ITS_OWN)
+@pytest.mark.parametrize(("language", "questions", "answered", "said", "story"), ITS_OWN)
 @pytest.mark.parametrize("answer", ["12", "15"])
 async def test_a_story_of_its_own_is_posed_and_its_answer_is_judged_the_first_time(
-    language, questions, before, said, story, answer
+    language, questions, answered, said, story, answer
 ):
-    tutor, checker = over(questions, language)
-    for turn, reply in before:
-        await hears(tutor, turn, reply)
+    tutor, checker = over(questions, language, answered=answered)
     assert await hears(tutor, said, story) == story
     assert asked(checker, "pose") == ["4 × 3"]
 
@@ -88,9 +91,9 @@ async def test_the_one_more_like_it_is_the_exams():
     assert checker.calls == []
 
     assert await hears(tutor, "15") == SECOND
-    # Nor is the mistake to correct, nor a story told over it.
-    await hears(tutor, "no sé", STORY["es"])
-    await hears(tutor, "12", "¿Y en las cajas?")
+    # Nor is the mistake to correct the tutor's own, nor a story told over it.
+    await hears(tutor, "a ver", STORY["es"])
+    await spoken(tutor, Session(), "12")
     assert checker.calls == []
 
 
@@ -104,8 +107,8 @@ async def test_the_one_more_like_it_is_the_exams():
     ],
 )
 async def test_the_next_question_of_the_exam_is_not_the_tutors_own(questions, reply):
-    tutor, checker = over(questions)
-    await hears(tutor, "24", reply)
+    tutor, checker = over(questions, answered=True)
+    await hears(tutor, "a ver", reply)
     assert checker.calls == []
 
     await spoken(tutor, Session(), "10")
