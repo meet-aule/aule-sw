@@ -18,7 +18,7 @@ from heapq import nlargest
 from math import inf
 from re import _constants as sre
 from re import _parser as parser
-from time import process_time
+from time import perf_counter
 
 import pytest
 
@@ -31,7 +31,7 @@ SECONDS = 0.5
 # square of the text, and eight times with the cube, in any machine: none may pass this.
 CHARS, TWICE = 250, 500
 TIMES_LONGER = 6
-# What takes less than this with the first is not looked at again.
+# What takes less than this with the first is not looked at again, nor told apart.
 A_WHILE = 0.002
 # How many times each thing that a pattern repeats is made up.
 TRIES = 8
@@ -190,7 +190,7 @@ def repeated(pattern: re.Pattern) -> Iterator[tuple[str, str]]:
 
 def _takes(pattern: re.Pattern, text: str) -> float:
     """How long ``pattern`` tries with ``text``, and no end when it is too long."""
-    since = process_time()
+    since = perf_counter()
     try:
         with at_most(SECONDS):
             for _ in pattern.finditer(text):
@@ -198,7 +198,7 @@ def _takes(pattern: re.Pattern, text: str) -> float:
             pattern.fullmatch(text)
     except TooLong:
         return inf
-    return process_time() - since
+    return perf_counter() - since
 
 
 def too_long(pattern: re.Pattern) -> str:
@@ -219,9 +219,15 @@ def too_long(pattern: re.Pattern) -> str:
             if once > A_WHILE:
                 slowest = nlargest(3, [*slowest, (once, made)])
     for _, made in slowest:
-        # Twice, as another process may take the machine meanwhile.
-        if all(takes(made, TWICE, 3) > TIMES_LONGER * takes(made, CHARS, 3) for _ in range(2)):
-            return "{!r}, {!r} many times and {!r}".format(*made)
+        # The best of several, and twice, as another process may take the machine meanwhile.
+        for _ in range(2):
+            once, longer = max(takes(made, CHARS, 5), A_WHILE), takes(made, TWICE, 5)
+            if longer <= TIMES_LONGER * once:
+                break
+        else:
+            return "{!r}, {!r} many times and {!r}: {:.4f} s, and {:.4f} s if twice as long".format(
+                *made, once, longer
+            )
     return ""
 
 
