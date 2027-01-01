@@ -2102,6 +2102,9 @@ class Tutor(Agent):
         """Whether this turn was the student's goodbye, and the session now closes."""
         if self.on_goodbye is None or not farewell.said_goodbye(text):
             return False
+        if next_step.says_back(text, self._last_line()):
+            # «Goodbye», after «repite: goodbye».
+            return False
         self._closes_after(self._due_of_the_exam(self._turn))
         return True
 
@@ -2299,7 +2302,7 @@ class Tutor(Agent):
         what is plain closes it."""
         text = message.text_content or ""
         asks = farewell.asks_to_leave(text)
-        if not asks or self.on_goodbye is None:
+        if not asks or self.on_goodbye is None or next_step.says_back(text, self._last_line()):
             return False
         # Asked already, that they ask for it is their answer: never the same twice running.
         again = self._asked_whether_to_stop()
@@ -2352,14 +2355,17 @@ class Tutor(Agent):
         """Reads, as the turn begins, whether its words may say the student is
         leaving, for the model's own end_session should it call it: before a
         reply is asked while the gates judge the turn (``_ask_early``), so
-        that request and the one after the gates carry the same notes."""
+        that request and the one after the gates carry the same notes. Words
+        they were asked to say (``next_step.says_back``) say nothing of it."""
+        last = self._last_line()
+        answered = next_step.answers_it(text, last)
+        text = "" if next_step.says_back(text, last) else text
         turn.may_stop = farewell.speaks_of_stopping(text)
         turn.one_more = farewell.one_more_first(text)
         turn.asks_if_right = next_step.asks_if_right(text)
         answer = farewell.answer_to_stopping(text)
         half_agreed, self._half_agreed = self._half_agreed, False
         if not self._asked_whether_to_stop():
-            last = self._last_line()
             turn.leaving = farewell.mentions_leaving(text) or farewell.takes_the_offer_to_stop(
                 last, text
             )
@@ -2369,9 +2375,9 @@ class Tutor(Agent):
             # An exam has its own notes to its end, as a script of its own has.
             scripted = self._first_session or self._experiment is not None
             turn.answers_it = (
-                not (scripted or turn.wants_more or turn.one_more or turn.asks_if_right)
+                answered
+                and not (scripted or turn.wants_more or turn.one_more or turn.asks_if_right)
                 and (self._review is None or self._review.closed)
-                and next_step.answers_it(text, last)
             )
             return
         if turn.asks_if_right or (answer == "maybe" and next_step.wants_more(text)):

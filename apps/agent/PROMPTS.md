@@ -444,7 +444,8 @@ what backs an end is read in code from the student's turn, never told by the
 model. Their words say goodbye or ask to stop: the fixed farewell, and the
 session closes. They do not: nothing closes, and a fixed line asks
 whether they want to stop for today; a yes, read in code too, backs the next
-call and no later one. One with why they want to is plain, and so is one to the
+call and no later one. Words that it has just asked them to repeat, read or say
+(`next_step.says_back`) are not their goodbye, for code either. One with why they want to is plain, and so is one to the
 model's own question when it asked only that. One that is not is asked about
 once more, never twice running, and no break is offered until they answer. Either way the call's result joins the conversation
 and asks for no reply, so the fixed line is all that is heard, with no line

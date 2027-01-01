@@ -472,11 +472,61 @@ def _asks_to_go_on(line: str) -> bool:
     return _ANYTHING_MORE.search(_bare(last)) is not None or wants_more(last)
 
 
+# What they are told to say, as it is: in quotes, or after a colon. «Say goodbye!» may be a
+# goodbye, and «¿cómo se dice "adiós"?» asks for another word.
+_TO_SAY = re.compile(
+    rf"(?:(?:^|[.,;:!?¡¿\n]) *{_LEADS}|\b(?:y|and|puedes|podrias|(?:can|could) you|now you) )"
+    r"(?:(?:repite|lee|di|pronuncia)(?:l[oa]s?)?|repetir|leer|decir|pronunciar"
+    r"|repeat|read|say|pronounce)\b[^.!?:«“\"\n]{0,60}?(?:: *)?(?P<opens>[«“\"]|(?<=: )|(?<=:))"
+)
+_CLOSING = {"«": "»", "“": "”", '"': '"'}
+# «Goodbye significa adiós» tells what a word means: the tutor's own goodbye does not.
+_ON_A_WORD = re.compile(r"\b(?:significan?|quieren? decir|se dicen?|means?|(?:you|we|they) say)\b")
+# «Di "bye" si quieres parar»: what to say when they mean it.
+_WHEN_THEY_WANT = re.compile(
+    r"\b(?:si|cuando|if|when(?:ever)?) (?:ya )?"
+    r"(?:quier|dese|necesit|prefier|tengas|tienes|estes|estas|te |you |we )"
+)
+# A longer line is not read for them: every request in it is tried with every sentence.
+_LINE_READ = 600
+
+
+def _letters(text: str) -> str:
+    return "".join(re.findall(r"\w", plain(text)))
+
+
+def says_back(heard: str, line: str) -> bool:
+    """Whether all that the student says is the very words that the tutor's ``line`` has
+    just asked them to repeat, read or say, once or more: «goodbye», after «repite:
+    goodbye». They are not theirs: no goodbye, nor how they are. In doubt they are, as
+    when the tutor says goodbye too, or «di "bye" si quieres parar»."""
+    if len(line) > _LINE_READ or farewell.offers_to_stop(line):
+        return False
+    said, line = _letters(heard), plain(line)
+    for asked in _TO_SAY.finditer(line):
+        ends = [asked.end() + one.end() for one in SENTENCE.finditer(line[asked.end() :])]
+        if asked["opens"]:
+            ends = [line.find(_CLOSING[asked["opens"]], asked.end())]
+        for end in ends:
+            words = _letters(line[asked.end() : end]) if end > 0 else ""
+            if words and said and not said.replace(words, ""):
+                rest = SENTENCE.findall(f"{line[: asked.start()]}. {line[end:]}")
+                return not any(
+                    _WHEN_THEY_WANT.search(one)
+                    or (closes(one) or farewell.speaks_of_stopping(one))
+                    and not _ON_A_WORD.search(one)
+                    for one in rest
+                )
+    return False
+
+
 def answers_it(heard: str, line: str) -> bool:
     """Whether the student's turn answers what the tutor's ``line`` just before asked of
     them, a question or something to read, repeat or write: «red», «ok», what they read
     aloud. Whether it is right is not known here. Not after an offer to stop or a goodbye,
     nor when they are tired or bored, want nothing more or will not do it."""
+    if says_back(heard, line):
+        return True
     said, last = _bare(heard), _asked_last(line)
     if not last or not re.search(r"\w", said) or any(map(closes, SENTENCE.findall(line))):
         return False
