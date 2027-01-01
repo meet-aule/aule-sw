@@ -13,7 +13,9 @@ from test_written import no_wait  # noqa: F401
 
 from aule_agent.next_step import LINES, answers_it
 from aule_agent.replies import REPLIES
+from aule_agent.review import SOLVED
 from aule_agent.tutor import (
+    SAY_IT_TO_THEM,
     SESSION_CLOSING,
     SESSION_GOES_ON,
     STOP_ASKED,
@@ -73,6 +75,38 @@ async def test_with_an_empty_reply_after_it_the_line_goes_on(language, asked, sa
     assert await end_session(tutor, Session()) == THEY_ANSWERED
 
     assert await replying(tutor, Model(""), said) == LINES[language]["unsure"][0]
+
+
+NOTES = {
+    "es": "La comprobación dice que es correcto.",
+    "en": "The check says that it is right.",
+}
+
+
+# A reply that is all a note of its own (``unsaid``) leaves nothing either.
+@pytest.mark.parametrize(("language", "asked", "said"), ANSWERS[1:7])
+async def test_with_only_a_note_of_its_own_after_it_the_line_goes_on(language, asked, said):
+    tutor, _ = talking(language)
+    await after(tutor, asked)
+    await spoken(tutor, Session(), said)
+    assert await end_session(tutor, Session()) == THEY_ANSWERED
+    model = Model(*[NOTES[language]] * 2)
+
+    assert await replying(tutor, model, said) == LINES[language]["unsure"][0]
+    assert [SAY_IT_TO_THEM in request.notes for request, _ in model.asked] == [False, True]
+
+
+async def test_an_answer_that_code_found_right_is_told_so_once_in_that_line():
+    checker = ScriptedChecker(judged="Correct. Say so.", closes=True, right=True)
+    checker.exercise = OpenExercise(3, "48 + 13")
+    tutor, _ = talking(checker=checker)
+    await after(tutor, "¿Cuánto es 48 más 13?")
+    await spoken(tutor, Session(), "61")
+    assert await end_session(tutor, Session()) == THEY_ANSWERED
+
+    heard = await replying(tutor, Model(*[NOTES["es"]] * 2), "61")
+
+    assert heard == f"{SOLVED['es']} {LINES['es']['over'][0]}"
 
 
 async def test_a_reply_that_only_offers_to_stop_gives_way_to_the_line():

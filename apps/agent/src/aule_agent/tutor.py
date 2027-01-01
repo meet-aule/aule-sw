@@ -106,7 +106,7 @@ from .review import SETTLED, SOLVED, Passed, Review, is_lost
 from .safety import AFTER_A_CARING_LINE, MAX_TUTOR_LINE_CHARS, Gates
 from .script import Awaits, Engine, Line, Reply, Reviewed
 from .timing import Timing
-from .unsaid import without_our_checks
+from .unsaid import without_our_checks, without_our_notes
 from .written import IN_PARTS
 
 logger = logging.getLogger("aule.agent.tutor")
@@ -324,6 +324,12 @@ MAY_BE_LEAVING = (
 SAY_IT_IS_RIGHT = (
     "Not yet: they have just answered right, checked in code, and this reply does not say so. "
     "Say it first in one short sentence, and then go on."
+)
+# What the model reads when its reply was a note of its own on our check, or explained the
+# work in the other language, and nothing else (``unsaid.without_our_notes``).
+SAY_IT_TO_THEM = (
+    "Not yet: this reply is a note to yourself. Write only what the student should hear, in the "
+    "response language, and mention no check."
 )
 # How many of the last messages name the operations at hand (``claims``).
 WORK_AT_HAND_MESSAGES = 12
@@ -6842,6 +6848,25 @@ class Tutor(Agent):
         if stood is not said:
             turn.to_tell = None
             return self._with_what_comes_next(turn, stood)
+        theirs = without_our_notes(said, self._language, words=state.words, before=state.before)
+        if theirs is not said:
+            again = not theirs and not turn.asked_again
+            # Counts only: what was left out is never logged.
+            logger.info(
+                "notes of its own left out of a reply",
+                extra={"chars": len(said) - len(theirs), "again": again},
+            )
+            if again:
+                turn.asked_again = True
+                raise AskAgain(SAY_IT_TO_THEM)
+            if not theirs:
+                line = (
+                    reply("look_at_screen", self._language)
+                    if self._drew
+                    else self._back_to_work(turn)
+                )
+                return self._says_it_is_right(turn, line)
+            said = theirs
         said = self._says_it_is_right(turn, self._short(without_our_checks(said)))
         return self._with_what_comes_next(turn, said)
 

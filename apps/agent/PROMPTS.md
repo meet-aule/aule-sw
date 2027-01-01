@@ -308,6 +308,11 @@ never the same twice running, and whether to stop five turns after it was last o
 Not after a goodbye or comfort, nor to who asks for time, only says thanks or tells
 something of their own.
 
+A sentence that tells what our check says, or explains the work in the language
+that is not the session's, is not said (`unsaid.without_our_notes`). When nothing
+else of use is left, the reply is asked again once with `tutor.SAY_IT_TO_THEM`,
+and then the fixed line is said. No sentence of the policy was added.
+
 An answer the student gives on the board (`board_answers`), sent with
 «Listo» or read with the board at a turn, is checked in code the same way
 and joins the conversation as the same `check_answer` pair: what they did
