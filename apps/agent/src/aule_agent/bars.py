@@ -502,10 +502,12 @@ def _chart_of(drawn: Mapping[str, object] | None, language: str | None) -> _Char
 
 @dataclass(frozen=True)
 class _Just:
-    """The bars the tutor's question right before was of, and its words."""
+    """The bars the tutor's question right before was of, its words, and the
+    difference it asked for, if it was one."""
 
     bars: tuple[Bar, ...] = ()
     asked: str = ""
+    apart: "Sought | None" = None
 
 
 _NOTHING = _Just()
@@ -557,10 +559,13 @@ def _followed(
             asks_it = plainly
         if not theirs:
             asked, _ = _asked_for(chart, words, before)
-            if len(asked) == 1:
+            of_them = _sought(chart, words)
+            if of_them is not None and of_them.compares:
+                # «¿Por cuánto ganó el Equipo Sol el martes?» names one bar alone.
+                just = _Just(of_them.bars, words, of_them)
+            elif len(asked) == 1:
                 just = _Just((chart.bars[min(asked)],), words)
             else:
-                of_them = _sought(chart, words)
                 just = _Just(of_them.bars if of_them else (), words)
             before = words
     return still, asks_it, just
@@ -2537,6 +2542,8 @@ def _goes_on(
         names = chart.find(words, written)
         inside = {at for name in names for at in range(name.start, name.end)}
         plain_text = " ".join(words)
+        if just.apart and _tells_by_how_many(chart, " ".join(written), just, just.apart):
+            continue
         if _BY_NOW.search(plain_text) or (
             "?" not in piece
             and _ONE_MORE.fullmatch(plain_text) is None
@@ -2705,6 +2712,92 @@ def _are_theirs(
         elif number != in_all and not (added > 1 and number == so_far):
             return False
     return so_far in (0, in_all)
+
+
+# What a sentence says that tells a difference again, beside the verb it was asked with.
+# No other word, as with ``_TELLS``: «luego», «también», «y juntó 3 más» tell a story.
+_TELLS_APART = (
+    (_SAYS_AGAIN - _set("con with they we you i"))
+    | (_ON | _THAN | _AMONG | _DIFFERENCE | _WINS | _LOSES)
+    | (_TALL | _LOW)
+    | _set("mas menos more less fewer por by le there a , great good genial")
+)
+_BOTH = _set("dos two ambos ambas both")
+_SO = re.compile(r"[:;]|\b(?:as[ií] que|entonces|o sea|porque|because|so)\b", re.IGNORECASE)
+
+
+def _tells_by_how_many(chart: _Chart, text: str, just: _Just, of_it: Sought) -> bool:
+    """Whether a sentence only says again the difference just asked for, ``of_it``, and how
+    it is worked out: «3 tapas más, porque 8 menos 5 es 3», «la diferencia es 3», «ganó por
+    3». Not with another number, nor of other bars, nor when the lower one has more."""
+    if of_it.worth is None:
+        return False
+    low, high = sorted(bar.value for bar in of_it.bars)
+    both, apart = sorted([_written(low), _written(high)]), _written(of_it.worth)
+    noun = r"(?: [^\W\d_]+)?"
+    a, b = (re.escape(_written(one)) + noun for one in (low, high))
+    text, worked = re.subn(
+        rf"\b(?:{b} (?:menos|minus|[-−–]) {a} (?:son|es|is|are|=|{_MAKES}) {re.escape(apart)}"
+        rf"|de[l]? {a} al? {b} (?:hay|van) {re.escape(apart)}"
+        rf"|from {a} to {b} (?:is|there are) {re.escape(apart)})\b",
+        " ",
+        re.sub(r"(?<=\bthe )2\b", "two", text),
+        flags=re.IGNORECASE,
+    )
+    if apart == "1":
+        # «Una tapa más.»
+        text = re.sub(rf"(?i)\b(?:una?|one)(?={noun} (?:más|mas|menos|more|fewer)\b)", "1", text)
+    for part in _SO.split(text):
+        written = _TOKEN.findall(part)
+        words = _words(" ".join(written))
+        names = chart.find(words, written)
+        inside = {at for name in names for at in range(name.start, name.end)}
+        numbers = [word for at, word in enumerate(words) if word[0].isdigit() and at not in inside]
+        rest = [word for at, word in enumerate(words) if at not in inside]
+        if numbers == [apart]:
+            if not _is_by_how_many(chart, part, rest, names, just, of_it):
+                return False
+            worked += 1
+        elif sorted(numbers) == both:
+            # «El Equipo Sol juntó 8 y el Equipo Luna 5, así que juntó 3 más.»
+            if not _tells_them(chart, part, words, names, just, list(_read(chart, written))):
+                return False
+        elif numbers or not all(
+            word in _YES | _BREAKS | _MORE_OR_LESS or _one(word) in chart.title for word in words
+        ):
+            return False
+    return worked > 0
+
+
+def _is_by_how_many(
+    chart: _Chart, text: str, rest: list[str], names: list[_Name], just: _Just, of_it: Sought
+) -> bool:
+    """Whether the only number of a text is told as that difference, and of those bars.
+    ``rest`` are its words but for the ``names``."""
+    pair = {chart.bars.index(bar) for bar in of_it.bars}
+    known = _A_GROUP.union(*(_words(bar.series) for bar in chart.bars))
+    between, said = not _DIFFERENCE.isdisjoint(rest), _words(just.asked)
+    if (
+        any(name.bars.isdisjoint(pair) for name in names)
+        or _says_another(chart, text, "", of_it)
+        or not all(
+            word in _TELLS_APART
+            or _says_it_again(chart, word, just.asked)
+            or _one(word) in known
+            or (between and word in _AND | _BOTH)
+            for word in rest
+        )
+        # «Juntaron 3 más», when what one of them did was asked.
+        or any(word[-1] == "n" and _counts(chart, word) and word not in said for word in rest)
+    ):
+        return False
+    won, says = _won(rest)[0], _more_or_fewer(rest)[0]
+    if between and not won:
+        return not says
+    # «Ganó por 3», and not «perdió 3» nor «perdió por 3 más».
+    by = _BY_A_NUMBER.search(" ".join(rest)) is not None
+    told = by and says in ("", won) if won else by or bool(says)
+    return told and bool(_how_many_more(chart, text, of_it))
 
 
 _SO_MANY = _THERE_ARE | _set("los las estos estas esos esas the these those all")
