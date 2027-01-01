@@ -195,6 +195,26 @@ _ADDED = re.compile(
     rf"\d+(?:[.,]\d+)?)+)(?=\s*{_GIVING}\s*\d|{_GOT}\d)",
     re.IGNORECASE,
 )
+# A sum said with «y»: «70 y 60 son 30». Not the last two of a list or of a longer
+# operation, but after the result of another («son 4, 70 y 60»), nor «el promedio de 5 y 15».
+_TOGETHER = re.compile(
+    rf"(?<![\w.,/])(?P<one>\d+)(?P<joint>\s+(?:y|and)\s+)(?P<other>\d+)"
+    rf"\s*{_GIVING}\s*(?P<said>\d+)(?![\w/]|[.,]\d)",
+    re.IGNORECASE,
+)
+_OF_MORE = re.compile(
+    rf"(?:(?P<gives>{_GIVING})\s*)?\b\d+(?:[.,]\d+)?(?:\s*[,+]|\s+(?:y|and))\s*$"
+    rf"|(?:\b(?:de|of|between|{_WORD_SIGN})|[*×·÷])\s*$",
+    re.IGNORECASE,
+)
+_CENTS = r"(?:c[eé]ntimos?|centavos?|cents?)"
+_OF_CENTS = re.compile(rf"\s+{_CENTS}\b", re.IGNORECASE)
+# That what a sum lacks was not forgotten: «llevo 1», «y un sol», «4 y 1 son 5».
+_CARRIED = re.compile(
+    r"\b(?:llev\w+|sub[oií]\w*|va|van|falta\w*|carr(?:y|ied|ying)|"
+    r"(?:y|m[aá]s|and|plus|con)\s+(?:1|un[oa]?|one|a)|(?:1|un|one|a)\s+(?:sol|d[oó]lar|dollar))\b",
+    re.IGNORECASE,
+)
 _BETWEEN_ADDED = re.compile(r"(?<=\d)(?:,\s|\s)[^\d]*(?=\d)")
 # A line that starts with a number, after a mark of a list or not, says something
 # of its own, but for a result under its "=" ("7 x 8 =", "54, creo", and not "2)
@@ -610,16 +630,36 @@ def _lines_apart(text: str) -> str:
     return apart[1:]
 
 
+def _leaves_out(text: str, end: int, added: Sequence[int], said: int, lacks: Set[int]) -> bool:
+    """Whether ``said``, which ends at ``end``, is a sum without what was to be carried, one of
+    ``lacks``: 30 for 70 + 60. Not when they say that they carry it (``_CARRIED``)."""
+    return sum(added) - said in lacks and _CARRIED.search(text, end) is None
+
+
 def _with_signs(text: str) -> str:
     """``text``, as long as it was, with a sign between the numbers they say
-    they added (``_ADDED``)."""
+    they added (``_ADDED``), and between two said with «y» whose sum was told without
+    what was to be carried. Any other two may be no sum: «3 y 5 son 2 números»."""
 
     def signed(added: re.Match[str]) -> str:
         start = added.start("list") - added.start()
         numbers = _BETWEEN_ADDED.sub(lambda gap: "+".ljust(len(gap[0])), added[0][start:])
         return added[0][:start] + numbers
 
-    return _ADDED.sub(signed, text)
+    def joined(two: re.Match[str]) -> str:
+        one, other, said = (int(two[name]) for name in ("one", "other", "said"))
+        before = _OF_MORE.search(two.string, 0, two.start())
+        if (
+            (before is not None and not before["gives"])
+            # «12 y 5 son 7», what is between them; «10 y 3 son 3».
+            or said in (abs(one - other), one, other)
+            or not _leaves_out(two.string, two.end(), (one, other), said, {10, 100})
+        ):
+            return two[0]
+        at, to = two.start("joint") - two.start(), two.end("joint") - two.start()
+        return two[0][:at] + "+".center(to - at) + two[0][to:]
+
+    return _TOGETHER.sub(joined, _ADDED.sub(signed, text))
 
 
 def _same(one: _Item, other: _Item) -> bool:
@@ -866,6 +906,20 @@ def _slip(text: str, operation: _Item, result: _Item) -> bool:
     )
 
 
+def _forgets_the_sol(text: str, operation: _Item, result: _Item) -> bool:
+    """Whether a sum of céntimos was told without the sol that they make: «70 más 60 es 30
+    céntimos»."""
+    cents = _OF_CENTS.match(text, result.end)
+    added = re.fullmatch(r"([1-9]\d)\+([1-9]\d)", operation.key)
+    return (
+        cents is not None
+        and added is not None
+        and result.key.isdecimal()
+        and _ends_there(text, cents.end())
+        and _leaves_out(text, cents.end(), [*map(int, added.groups())], int(result.key), {100})
+    )
+
+
 def _another_perhaps(read: _Read, operation: _Item, result: _Item) -> bool:
     """Whether a result that differs may be no mistake for how it was said in
     words: "es uno, y 4 más 4 es otro"; "son cuarenta...", which goes on; or a
@@ -1035,7 +1089,11 @@ def check(
         if right or (
             not _unjudged(operation, result)
             and not _cut(words, operation, read)
-            and (_ends_there(words, result.end) or _slip(words, operation, result))
+            and (
+                _ends_there(words, result.end)
+                or _slip(words, operation, result)
+                or _forgets_the_sol(words, operation, result)
+            )
         ):
             fact = Fact(operation.shown, said, right)
             if not right and (
@@ -1580,8 +1638,7 @@ def told(facts: Sequence[Fact], *, direct: bool = True, aside: str = "", last: s
         )
     if last:
         parts.append(
-            f"Their answer, {last}, is not among these: work it out yourself before you say it is "
-            "right or wrong."
+            f"Their answer, {last}, was not checked: work it out before you say right or wrong."
         )
     return " ".join(parts)
 
@@ -2419,7 +2476,6 @@ def _given_as_it_is(
 # An amount said in two parts is one number: «4 soles con 30», «4 con 30», "4 dollars and 30
 # cents", «1 y 3/4». Not «4 soles y 30 figuritas».
 _COINS = r"(?:sol(?:es)?|d[oó]lar(?:es)?|dollars?|euros?|pesos?)"
-_CENTS = r"(?:c[eé]ntimos?|centavos?|cents?)"
 _PRICE = re.compile(
     rf"(?<![\w.,/])(?P<coins>\d+|un|one)\s+(?:con|{_COINS}(?:\s+con|\s+(?:y|and)"
     rf"(?=\s+\d\d\s+{_CENTS}\b))?)\s+(?P<cents>\d\d)(?![\w/]|[.,]\d)(?:\s+{_CENTS}\b)?",
@@ -2478,6 +2534,9 @@ def _unverified_answer(words: str, facts: Sequence[Fact], told: str, language: s
         for operation, number in pairwise(read.items)
         if operation.operation and _GIVES.fullmatch(read.text, operation.end, number.start)
     }
+    # «80 y 50 son 130»: a step too.
+    together = {two.start("said") for two in _TOGETHER.finditer(read.text)}
+    results |= {number.start: number.value for number in read.items if number.start in together}
     # «7 más 5 son 12, entonces 5»: the sum says that one too.
     known = {answers.value(fact.said) for fact in facts} | {*results.values()}
     known |= {operation.value for operation in operations}

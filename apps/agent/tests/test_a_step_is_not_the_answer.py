@@ -1,6 +1,6 @@
 """A right step beside a last result that nothing verified. Of «3 más 1 son 4, entonces
-4,30» code verifies the 4, and the note said only that it was right: the model told the
-student that 4,30 was. The note names that result now, and leaves every other turn as it
+4,40» code verifies the 4, and the note said only that it was right: the model told the
+student that 4,40 was. The note names that result now, and leaves every other turn as it
 was, word for word. Every price, name and number here is invented."""
 
 import pytest
@@ -8,8 +8,8 @@ from test_a_right_sum_of_other_numbers import checked
 
 from aule_agent import claims
 
-SHOP = "Un cuaderno cuesta S/ 3,80 y un lápiz, S/ 1,50. ¿Cuánto cuestan los dos?"
-SHOP_IN_ENGLISH = "A notebook costs $3.80 and a pencil, $1.50. How much do they cost together?"
+SHOP = "Un cuaderno cuesta S/ 3,80 y un lápiz, S/ 1,60. ¿Cuánto cuestan los dos?"
+SHOP_IN_ENGLISH = "A notebook costs $3.80 and a pencil, $1.60. How much do they cost together?"
 CHANGE = "Pagas con S/ 20 algo que cuesta S/ 13,70. ¿Cuánto te queda?"
 CAPS = "En una caja hay 27 tapas y en otra hay 18. ¿Cuántas tapas hay en total?"
 CAPS_IN_ENGLISH = "One box has 27 caps and another has 18. How many caps are there in all?"
@@ -39,14 +39,14 @@ def not_checked(answer):
     ("line", "turn", "answer"),
     [
         # Prices: wrong, and right by steps that code does not join.
-        (SHOP, "3 más 1 son 4, entonces 4,30", "4,30"),
-        (SHOP, "3 más 1 son 4 y 80 más 50 es 130, entonces los dos cuestan S/ 4,30", "4,30"),
-        (SHOP, "3 más 1 son 4 y 80 más 50 es 130, entonces 5,30", "5,30"),
-        (SHOP, "Tres más uno son cuatro, entonces son cuatro soles con treinta", "4,30"),
-        (SHOP, "3 más 1 son 4, entonces 4 con 30", "4,30"),
-        (SHOP, "3 más 1 son 4, ¿entonces sale 4,30?", "4,30"),
-        (SHOP, "3 más 1 son 4, entonces S/4,30", "4,30"),
-        (SHOP, "3 más 1 son 4, y quedan 30 céntimos, 4 soles 30", "4,30"),
+        (SHOP, "3 más 1 son 4, entonces 4,40", "4,40"),
+        (SHOP, "3 más 1 son 4 y 80 más 60 es 140, entonces los dos cuestan S/ 4,40", "4,40"),
+        (SHOP, "3 más 1 son 4 y 80 más 60 es 140, entonces 5,40", "5,40"),
+        (SHOP, "Tres más uno son cuatro, entonces son cuatro soles con cuarenta", "4,40"),
+        (SHOP, "3 más 1 son 4, entonces 4 con 40", "4,40"),
+        (SHOP, "3 más 1 son 4, ¿entonces sale 4,40?", "4,40"),
+        (SHOP, "3 más 1 son 4, entonces S/4,40", "4,40"),
+        (SHOP, "3 más 1 son 4, y quedan 40 céntimos, 4 soles 40", "4,40"),
         (CHANGE, "20 menos 13 son 7, entonces me queda 6,30", "6,30"),
         # Whole numbers.
         (SUM, "20 más 10 son 30, entonces 42", "42"),
@@ -70,10 +70,10 @@ async def test_a_last_result_that_nothing_verified_is_named(line, turn, answer):
 @pytest.mark.parametrize(
     ("line", "turn", "answer"),
     [
-        (SHOP_IN_ENGLISH, "3 plus 1 is 4, so 4.30", "4.30"),
-        (SHOP_IN_ENGLISH, "3 plus 1 is 4 and 80 plus 50 is 130, so they cost $4.30", "4.30"),
-        (SHOP_IN_ENGLISH, "Three plus one is four, so four dollars and thirty cents", "4.30"),
-        (SHOP_IN_ENGLISH, "3 plus 1 is 4, so they're 4.30 in all", "4.30"),
+        (SHOP_IN_ENGLISH, "3 plus 1 is 4, so 4.40", "4.40"),
+        (SHOP_IN_ENGLISH, "3 plus 1 is 4 and 80 plus 60 is 140, so they cost $4.40", "4.40"),
+        (SHOP_IN_ENGLISH, "Three plus one is four, so four dollars and forty cents", "4.40"),
+        (SHOP_IN_ENGLISH, "3 plus 1 is 4, so they're 4.40 in all", "4.40"),
         (SUM_IN_ENGLISH, "20 plus 10 is 30, so it's 42", "42"),
         (SUM_IN_ENGLISH, "20 plus 10 is 30, then I added it all and got 42", "42"),
         (CAPS_IN_ENGLISH, "7 plus 8 is 15, so there are 35 caps in all", "35"),
@@ -91,21 +91,22 @@ async def test_it_is_named_in_english(line, turn, answer):
 @pytest.mark.parametrize(
     ("line", "turn", "answer", "language"),
     [
-        (SHOP, "3 más 1 son 4, y 80 más 50 es 30, entonces 4,30", "4,30", "es"),
+        (SHOP, "3 más 1 son 4, y 80 más 60 es 40, entonces 4,40", "4,40", "es"),
         # As children say it.
-        (SHOP, "3 más 1 son 4, y 80 más 50 es 30 céntimos, entonces 4,30", "4,30", "es"),
-        (SHOP, "3 más 1 son 4, y 80 y 50 son 30, entonces 4,30", "4,30", "es"),
-        (SHOP, "3 más 1 son 4, y ochenta y cincuenta son treinta céntimos, 4,30", "4,30", "es"),
-        (SHOP_IN_ENGLISH, "3 plus 1 is 4, and 80 plus 50 is 30, so 4.30", "4.30", "en"),
-        (SHOP_IN_ENGLISH, "3 plus 1 is 4, and 80 plus 50 is 30 cents, so 4.30", "4.30", "en"),
-        (SHOP_IN_ENGLISH, "3 plus 1 is 4, and 80 and 50 is 30, so 4.30", "4.30", "en"),
+        (SHOP, "3 más 1 son 4, y 80 más 60 es 40 céntimos, entonces 4,40", "4,40", "es"),
+        (SHOP, "3 más 1 son 4, y 80 y 60 son 40, entonces 4,40", "4,40", "es"),
+        (SHOP, "3 más 1 son 4, 80 y 60 son 40, entonces 4,40", "4,40", "es"),
+        (SHOP, "3 más 1 son 4, y ochenta y sesenta son cuarenta céntimos, 4,40", "4,40", "es"),
+        (SHOP_IN_ENGLISH, "3 plus 1 is 4, and 80 plus 60 is 40, so 4.40", "4.40", "en"),
+        (SHOP_IN_ENGLISH, "3 plus 1 is 4, and 80 plus 60 is 40 cents, so 4.40", "4.40", "en"),
+        (SHOP_IN_ENGLISH, "3 plus 1 is 4, and 80 and 60 is 40, so 4.40", "4.40", "en"),
     ],
 )
 async def test_a_wrong_step_is_still_told_first(line, turn, answer, language):
     told, _ = await checked(turn, line, drawn=None, language=language)
 
     assert told == (
-        f"{VERIFIED} Right: 3 + 1 = 4. Wrong: 80 + 50 = 30. {A_WRONG_ONE}{not_checked(answer)}"
+        f"{VERIFIED} Right: 3 + 1 = 4. Wrong: 80 + 60 = 40. {A_WRONG_ONE}{not_checked(answer)}"
     )
 
 
@@ -116,12 +117,12 @@ async def test_a_wrong_step_is_still_told_first(line, turn, answer, language):
         (SUM, "27 más 18 son 45", "27 + 18 = 45", IT_ANSWERS, "es"),
         (SUM, "27 más 18 son 45, entonces 45", "27 + 18 = 45", IT_ANSWERS, "es"),
         (SUM_IN_ENGLISH, "27 plus 18 is 45, so 45", "27 + 18 = 45", IT_ANSWERS, "en"),
-        (SHOP, "3,80 más 1,50 es 5,30", "3,80 + 1,50 = 5,30", ONLY_THE_SUM, "es"),
-        (SHOP, "3,80 más 1,50 es 5,30, entonces 5,30", "3,80 + 1,50 = 5,30", ONLY_THE_SUM, "es"),
+        (SHOP, "3,80 más 1,60 es 5,40", "3,80 + 1,60 = 5,40", ONLY_THE_SUM, "es"),
+        (SHOP, "3,80 más 1,60 es 5,40, entonces 5,40", "3,80 + 1,60 = 5,40", ONLY_THE_SUM, "es"),
         (
             SHOP,
-            "3,80 más 1,50 es 5,30, entonces 5 soles con 30",
-            "3,80 + 1,50 = 5,30",
+            "3,80 más 1,60 es 5,40, entonces 5 soles con 40",
+            "3,80 + 1,60 = 5,40",
             ONLY_THE_SUM,
             "es",
         ),
@@ -174,21 +175,24 @@ async def test_any_other_note_stays_word_for_word(line, turn, right, then, langu
     ("turn", "language"),
     [
         # The sol is there, or carried.
-        ("80 más 50 es 30 céntimos y un sol", "es"),
-        ("80 más 50 es 1 sol con 30 céntimos", "es"),
-        ("80 más 50 es 30 céntimos y llevo 1", "es"),
-        ("80 más 50 son 30 céntimos, 3 más 1 son 4 y 1 son 5, entonces 5,30", "es"),
-        ("80 y 50 son 30 y me llevo 1", "es"),
-        ("80 plus 50 is 30 cents, carry the 1", "en"),
-        ("80 and 50 is 30 cents and a dollar", "en"),
+        ("80 más 60 es 40 céntimos y un sol", "es"),
+        ("80 más 60 es 1 sol con 40 céntimos", "es"),
+        ("80 más 60 es 40 céntimos y llevo 1", "es"),
+        ("80 más 60 son 40 céntimos, 3 más 1 son 4 y 1 son 5, entonces 5,40", "es"),
+        ("80 y 60 son 40 y me llevo 1", "es"),
+        ("80 plus 60 is 40 cents, carry the 1", "en"),
+        ("80 and 60 is 40 cents and a dollar", "en"),
         # A sol less 70 céntimos.
         ("1 menos 70 es 30 céntimos", "es"),
         # No sum, or not surely one.
         ("12 y 5 son 7", "es"),
         ("70 y 50 son 20", "es"),
+        ("el promedio de 5 y 15 es 10", "es"),
+        ("the GCD of 9 and 2 is 1", "en"),
+        ("20, 7 y 8 son 5", "es"),
         ("3 y 5 son 2 números", "es"),
         ("27 y 36 son 9 veces", "es"),
-        ("10, 80 y 50 son 30", "es"),
+        ("10, 80 y 60 son 40", "es"),
     ],
 )
 def test_what_may_be_right_is_not_called_wrong(turn, language):
@@ -198,7 +202,7 @@ def test_what_may_be_right_is_not_called_wrong(turn, language):
 
 
 async def test_a_right_sum_said_with_and_is_not_taken_for_their_answer():
-    told, _ = await checked("3 más 1 son 4 y 80 y 50 son 130", SHOP, drawn=None)
+    told, _ = await checked("3 más 1 son 4 y 80 y 60 son 140", SHOP, drawn=None)
 
     assert told == f"{VERIFIED} Right: 3 + 1 = 4. {ONLY_THE_SUM}"
 
