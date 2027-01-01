@@ -146,7 +146,21 @@ jobs:
       - run: uv sync --locked
       # A file's tests stay together, on one of the machine's four processors: several files share
       # what is slow to set up. One after another they took eight minutes.
-      - run: uv run pytest -n 4 --dist loadfile
+      - run: uv run pytest -n 4 --dist loadfile --durations=150 --durations-min=0.5 --junitxml=times.xml
+      - name: Time of each file
+        if: ${{ !cancelled() }}
+        run: |
+          python3 - <<'PY'
+          import collections, xml.etree.ElementTree as tree
+          each = collections.Counter()
+          count = collections.Counter()
+          for case in tree.parse("times.xml").iter("testcase"):
+              each[case.get("classname")] += float(case.get("time"))
+              count[case.get("classname")] += 1
+          print(f"TIME total {sum(each.values()):.0f}")
+          for name, seconds in each.most_common(45):
+              print(f"TIME {seconds:7.1f} {count[name]:5} {name}")
+          PY
       - name: Pedagogy evaluation budget (offline)
         run: uv run pytest evals/pedagogy/test_budget.py
 
