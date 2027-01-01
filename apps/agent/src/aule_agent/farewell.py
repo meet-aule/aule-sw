@@ -417,7 +417,9 @@ _TO_ASK_IT = (
 _TO_STOP = (
     r"(?:par(?:amos|emos|ar)|(?:lo )?dej(?:amos|emos)|dej(?:arlo|emoslo)|descans(?:amos|emos|ar)"
     r"|termin(?:amos|emos|ar)|acab(?:amos|emos|ar)|cerr(?:amos|ar)|cerremos|despedirnos|stop"
-    r"|finish|end|rest|leave it|wrap up|call it a day)"
+    r"|finish|end|rest|leave it|wrap up|call it a day"
+    r"|(?:la|esta|nuestra) (?:sesion|clase) (?:se )?(?:termin[ae]|acab[ae]|cierr[ae])"
+    r"|(?:the|this|our) (?:session|lesson|class) (?:to )?(?:end|finish|stop|close)s?)"
 )
 _STOP_NOW = rf"{_TO_STOP}(?: {_AT_THIS})*"
 _THE_REST_LATER = (
@@ -435,7 +437,7 @@ _OFFERED = re.compile(
 _STOP_OR = re.compile(
     rf"(?:{_TO_ASK_IT} )*{_STOP_NOW} (?:o|or) (?:\w+ ){{0,3}}"
     r"(?:segu\w+|sig\w+|contin\w+|hac\w+|hag\w+|vamos|otr[oa]|un[oa] mas|cambi\w+|keep|go on"
-    r"|carry|another|one more|do)\b"
+    r"|carry|another|one more|do|try|practi[cs]\w+|prob[ae]mos|pas[ae]mos|repas[ae]mos)\b"
 )
 _ONE_AND_STOP = re.compile(
     r"\b(?:otr[oa]|un[oa]? (?:\w+ )?mas|(?:el|la|un|una) ultim[oa]|one (?:more|last)(?: one)?"

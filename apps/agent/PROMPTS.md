@@ -457,7 +457,8 @@ no question left, the clock said the end is near: the model reads what is
 due, and answers them. After an answer it reads `tutor.THEY_ANSWERED`, and with nothing
 left of its reply a fixed line goes on, which never says that they were right unless code
 knows it. To a student who brings up leaving, a reply that says that
-they cannot, or none, gives way to that question. A goodbye the model writes instead, or an offer to end in words
+they cannot, or none, gives way to that question. A goodbye the model writes instead, or that the
+session or its summary is closed, over or sent already, or an offer to end in words
 of its own, is an unbacked claim, asked again with a note that names the tool.
 One sentence of the policy says when to call it, the break rule no longer
 tells the tutor to answer a request to stop with understanding alone, and in

@@ -6873,7 +6873,15 @@ class Tutor(Agent):
     def _without_offers(self, turn: _Turn, written: str) -> str:
         """The reply without the model's own offers to stop, once the student said no
         to one or asked for more (``_reads_staying``). Said as written when they
-        speak of leaving or say they are tired, and near the end of the time."""
+        speak of leaving or say they are tired, and near the end of the time. Until
+        the review is over, never with a sentence that says it is."""
+        review = turn.review and turn.review.confirmed_by(written, self._language)
+        if not self._closing(self.chat_ctx) and (review is None or review.still_due):
+            kept = closing.without_the_review_over(written)
+            if kept != written:
+                # That it happened only: never what the reply said.
+                logger.info("a review said to be over was left out", extra={"all": not kept})
+            written = kept
         if (
             not self._stays
             or turn.leaving
