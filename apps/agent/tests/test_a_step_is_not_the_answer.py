@@ -49,15 +49,19 @@ def not_among_these(answer):
         (SHOP, "Tres más uno son cuatro, entonces son cuatro soles con treinta", "4,30"),
         (SHOP, "3 más 1 son 4, entonces 4 con 30", "4,30"),
         (SHOP, "3 más 1 son 4, ¿entonces sale 4,30?", "4,30"),
+        (SHOP, "3 más 1 son 4, entonces S/4,30", "4,30"),
+        (SHOP, "3 más 1 son 4, y quedan 30 céntimos, 4 soles 30", "4,30"),
         (CHANGE, "20 menos 13 son 7, entonces me queda 6,30", "6,30"),
         # Whole numbers.
         (SUM, "20 más 10 son 30, entonces 42", "42"),
         (CAPS, "7 más 8 son 15, entonces hay 35 tapas en total", "35"),
+        (CAPS, "7 más 8 son 15, sumo todo y me da 35", "35"),
         (CAPS, "Son 35, porque 7 más 8 son 15", "35"),
         (CAPS, "Siete más ocho son quince, entonces son treinta y cinco", "35"),
         # Fractions.
         (QUARTERS, "3 más 1 son 4, entonces 4/8", "4/8"),
         (QUARTERS, "1/4 más 1/4 es 2/4, entonces 3/4", "3/4"),
+        (QUARTERS, "1/4 más 1/4 es 2/4, entonces 1 y 1/4", "1 y 1/4"),
     ],
 )
 async def test_a_last_result_that_nothing_verified_is_named(line, turn, answer):
@@ -73,7 +77,9 @@ async def test_a_last_result_that_nothing_verified_is_named(line, turn, answer):
         (SHOP_IN_ENGLISH, "3 plus 1 is 4, so 4.30", "4.30"),
         (SHOP_IN_ENGLISH, "3 plus 1 is 4 and 80 plus 50 is 130, so they cost $4.30", "4.30"),
         (SHOP_IN_ENGLISH, "Three plus one is four, so four dollars and thirty cents", "4.30"),
+        (SHOP_IN_ENGLISH, "3 plus 1 is 4, so they're 4.30 in all", "4.30"),
         (SUM_IN_ENGLISH, "20 plus 10 is 30, so it's 42", "42"),
+        (SUM_IN_ENGLISH, "20 plus 10 is 30, then I added it all and got 42", "42"),
         (CAPS_IN_ENGLISH, "7 plus 8 is 15, so there are 35 caps in all", "35"),
         (CAPS_IN_ENGLISH, "It's 35, because 7 plus 8 is 15", "35"),
         (QUARTERS_IN_ENGLISH, "3 plus 1 is 4, so 4/8", "4/8"),
@@ -124,17 +130,27 @@ async def test_a_wrong_step_is_still_told_first(line, turn, answer, language):
             IT_ANSWERS,
             "es",
         ),
+        (
+            "¿Cuánto le falta a 7 para llegar a 12?",
+            "7 más 5 son 12, entonces 5",
+            "7 + 5 = 12; 12 − 7 = 5",
+            IT_ANSWERS,
+            "es",
+        ),
         # A step, and no answer yet.
         (SUM, "20 más 10 son 30", "20 + 10 = 30", ONLY_THE_SUM, "es"),
         (SUM_IN_ENGLISH, "20 plus 10 is 30", "20 + 10 = 30", ONLY_THE_SUM, "en"),
         # Another number, and no result of theirs.
         (SUM, "20 más 10 son 30 y llevo 1", "20 + 10 = 30", ONLY_THE_SUM, "es"),
+        (CAPS, "20 más 10 son 30. 9, 18", "20 + 10 = 30", ONLY_THE_SUM, "es"),
         (SUM, "20 más 10 son 30. ¿Y la 3?", "20 + 10 = 30", ONLY_THE_SUM, "es"),
         (SUM, "20 más 10 son 30 y mi hermano tiene 8", "20 + 10 = 30", ONLY_THE_SUM, "es"),
         (SUM, "20 más 10 son 30, dame 2 minutos", "20 + 10 = 30", ONLY_THE_SUM, "es"),
         (SUM, "Ya hice la 5. 20 más 10 son 30", "20 + 10 = 30", ONLY_THE_SUM, "es"),
         (SUM_IN_ENGLISH, "20 plus 10 is 30, give me 2 minutes", "20 + 10 = 30", ONLY_THE_SUM, "en"),
+        (CAPS, "27 tapas. 20 más 10 son 30", "20 + 10 = 30", ONLY_THE_SUM, "es"),
         # Nor one that they do not stand by.
+        (SUM, "20 más 10 son 30, entonces 42 o 43", "20 + 10 = 30", ONLY_THE_SUM, "es"),
         (SUM, "20 más 10 son 30, entonces casi 42", "20 + 10 = 30", ONLY_THE_SUM, "es"),
         (SUM, "20 más 10 son 30, entonces no son 42", "20 + 10 = 30", ONLY_THE_SUM, "es"),
         (

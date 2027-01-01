@@ -88,7 +88,10 @@ class Checked:
     when code is sure of it (``held``); "" when it is not.
 
     ``unsure`` are results that do not come out as they were heard, and may
-    have been heard wrong: nobody calls them wrong, nor right (``slips``)."""
+    have been heard wrong: nobody calls them wrong, nor right (``slips``).
+
+    ``last`` is the result the turn gives as its answer when it is none of
+    those (``_unverified_answer``): the 4,30 of «3 más 1 son 4, entonces 4,30»."""
 
     facts: tuple[Fact, ...] = ()
     whole: bool = False
@@ -97,6 +100,7 @@ class Checked:
     offered: str = ""
     aside: str = ""
     unsure: tuple[Fact, ...] = ()
+    last: str = ""
 
     @property
     def right(self) -> bool:
@@ -1141,6 +1145,10 @@ def check(
         offered,
         aside=aside,
         unsure=tuple(unsure),
+        # The answer to the exercise open is the platform's to judge.
+        last=_unverified_answer(words, [*facts, *unsure], "\n".join((*tutors, last)), language)
+        if facts and leave is None
+        else "",
     )
 
 
@@ -1534,11 +1542,13 @@ def _strays(
     return strays if theirs and not taken.issuperset(asked.parts) else set()
 
 
-def told(facts: Sequence[Fact], *, direct: bool = True, aside: str = "") -> str:
+def told(facts: Sequence[Fact], *, direct: bool = True, aside: str = "", last: str = "") -> str:
     """What the model reads about the turn: which of the learner's results
     are right and which are wrong, said plainly, and what to do with that. A
     right sum that is not known to be the answer (``direct``) is told as a
-    sum, and so is one known not to be (``aside``)."""
+    sum, and so is one known not to be (``aside``). The answer they give that
+    is none of them (``last``) is named: told only of a right step, the model
+    said that the answer was right too."""
     right = "; ".join(f"{fact.expression} = {fact.said}" for fact in facts if fact.right)
     wrong = "; ".join(f"{fact.expression} = {fact.said}" for fact in facts if not fact.right)
     parts = ["Verified in code, exactly."]
@@ -1567,6 +1577,11 @@ def told(facts: Sequence[Fact], *, direct: bool = True, aside: str = "") -> str:
         parts.append(
             "If that is what they are answering, tell them now that it is right; "
             "do not ask them to work it out again."
+        )
+    if last:
+        parts.append(
+            f"Their answer, {last}, is not among these: work it out yourself before you say it is "
+            "right or wrong."
         )
     return " ".join(parts)
 
@@ -2376,10 +2391,15 @@ def _counts_up(
 
 
 def _given_as_it_is(
-    text: str, number: _Item, items: Sequence[_Item], counted: Set[str], language: str
+    text: str,
+    number: _Item,
+    items: Sequence[_Item],
+    counted: Set[str],
+    language: str,
+    also: Set[str] = frozenset(),
 ) -> bool:
     """Whether a number stands in its own part of the sentence alone, or with what it counts
-    and what gives a result."""
+    and what gives a result, or the words that may too (``also``)."""
     start = max((item.end for item in items if item.end <= number.start), default=0)
     then = next((item for item in items if item.start >= number.end), None)
     rest = text[number.end : then.start if then else len(text)]
@@ -2393,7 +2413,106 @@ def _given_as_it_is(
     )
     while after and after[0] not in _BESIDE_A_RESULT and stem(after[0]) in counted:
         after.pop(0)
-    return _BESIDE_A_RESULT.issuperset((*before, *after))
+    return all(word in _BESIDE_A_RESULT or word in also for word in (*before, *after))
+
+
+# An amount said in two parts is one number: «4 soles con 30», «4 con 30», "4 dollars and 30
+# cents", «1 y 3/4». Not «4 soles y 30 figuritas».
+_COINS = r"(?:sol(?:es)?|d[oó]lar(?:es)?|dollars?|euros?|pesos?)"
+_CENTS = r"(?:c[eé]ntimos?|centavos?|cents?)"
+_PRICE = re.compile(
+    rf"(?<![\w.,/])(?P<coins>\d+|un|one)\s+(?:con|{_COINS}(?:\s+con|\s+(?:y|and)"
+    rf"(?=\s+\d\d\s+{_CENTS}\b))?)\s+(?P<cents>\d\d)(?![\w/]|[.,]\d)(?:\s+{_CENTS}\b)?",
+    re.IGNORECASE,
+)
+_MIXED = re.compile(
+    r"(?<![\w.,/])(?P<whole>\d+|uno?|one)\s+(?:(?:y|and)\s+)?(?P<over>\d+)/(?P<under>[1-9]\d*)"
+    r"(?![\w/])",
+    re.IGNORECASE,
+)
+_BECAUSE = re.compile(r"\b(?:porque|because)\b", re.IGNORECASE)
+_THEY_GOT = re.compile(rf"{_GOT}(?=\d)", re.IGNORECASE)
+# What gives a number as the answer, and does not only stand before it as in «y 8».
+_GIVES_IT = frozenset(
+    "son es hay da dan dio sale salen salio seria serian igual total respuesta resultado entonces "
+    "luego creo is s are re makes make gives equals answer got so then think".split()
+)
+# «la 3» is a question of the page, or the time.
+_ARTICLES = frozenset("el la los las the de".split())
+_OF_THEM_ALL = frozenset("they re both ambos ambas junto juntos junta juntas".split())
+_UNITS = " soles dolares dollars euros metros centimetros meters kilos gramos litros horas minutos"
+
+
+def _unverified_answer(words: str, facts: Sequence[Fact], told: str, language: str) -> str:
+    """The result that a turn gives as its answer and is none of its ``facts``: the last one
+    after its operations, or the one it starts with, before them. "" when there is none, and
+    for a number that only goes with the rest («y llevo 1») or that they do not stand by.
+    ``told`` is what the tutor said, for what the result may count and for the words of its
+    question, which may give it: «los dos cuestan 4,30»."""
+    point = "," if language == "es" else "."
+    in_two: dict[str, str] = {}
+
+    def price(said: re.Match[str]) -> str:
+        coins = said["coins"] if said["coins"].isdigit() else "1"
+        return f"{coins}{point}{said['cents']}"
+
+    def mixed(said: re.Match[str]) -> str:
+        whole = int(said["whole"]) if said["whole"].isdigit() else 1
+        under = int(said["under"])
+        written = f"{whole * under + int(said['over'])}/{under}"
+        in_two[written] = said[0]
+        return written
+
+    text = _THE_TWO.sub(r"\1", answers.in_digits(words, language)[0])
+    because = _BECAUSE.search(text) is not None
+    text = _BECAUSE.sub(";", _IS_IT_SO.sub(".", re.sub(r"\b([Ss]/)(?=\d)", r"\1 ", text)))
+    read = _read(_MIXED.sub(mixed, _PRICE.sub(price, text)), language)
+    operations = [item for item in read.items if item.operation]
+    if not operations:
+        return ""
+    # «sumo todo y me da 42»: what they got, whatever they say that they did.
+    text = _THEY_GOT.sub(lambda got: ";" + "da ".rjust(len(got[0]) - 1), plain(read.text))
+    # What they give for an operation, even for one that is not read whole.
+    results = {
+        number.start: number.value
+        for operation, number in pairwise(read.items)
+        if operation.operation and _GIVES.fullmatch(read.text, operation.end, number.start)
+    }
+    # «7 más 5 son 12, entonces 5»: the sum says that one too.
+    known = {answers.value(fact.said) for fact in facts} | {*results.values()}
+    known |= {operation.value for operation in operations}
+    known.update(*(_numbers(operation.key) for operation in operations))
+    counted = {stem(word) for word in _words_in(plain(told + _UNITS))}
+    # By how they start, as «cuesta» asks for what «cuestan» gives.
+    asks = {word[:4] for word in _words_in(plain(_last_question(told))) if len(word) > 3}
+    asked = {word for word in _words_in(text) if word[:4] in asks | {"cues", "cost"}}
+
+    numbers = [item for item in read.items if not item.operation and item.start not in results]
+
+    def given(number: _Item, alone: bool) -> bool:
+        """``alone`` is whether it may be their answer with no word that gives it."""
+        start = max((item.end for item in read.items if item.end <= number.start), default=0)
+        before = _WORDS.findall(_PART_ENDS.split(text[start : number.start])[-1])
+        return (
+            (not (_GIVES_IT | asked).isdisjoint(before) or (alone and not before))
+            and _ARTICLES.isdisjoint(before[-1:])
+            and number.start not in read.instead
+            and not equal_groups.takes_back(text[number.end :])
+            and _given_as_it_is(text, number, read.items, counted, language, asked | _OF_THEM_ALL)
+        )
+
+    after = [number for number in numbers if number.start > operations[-1].start]
+    # A count may go on: «8, 16».
+    counts = len(after) > 1 and text[after[-2].end : after[-1].start].strip() == ","
+    for number in reversed(after):
+        if given(number, alone=not counts):
+            return "" if number.value in known else in_two.get(number.key, number.shown)
+    # «Son 35, porque 7 más 8 son 15». Not «3 cajas: 3 por 12 son 36».
+    if numbers[:1] == list(read.items[:1]) and given(numbers[0], alone=because):
+        number = numbers[0]
+        if number.value not in known | numbers_said([told], language):
+            return in_two.get(number.key, number.shown)
+    return ""
 
 
 def says_again(words: str, expression: str, language: str) -> bool:

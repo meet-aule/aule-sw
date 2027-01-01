@@ -2376,7 +2376,9 @@ class Tutor(Agent):
         verified = turn.verified
         if turn.review is not None:
             return turn.review.told(claims.told(verified.facts))
-        return claims.told(verified.facts, direct=verified.direct, aside=verified.aside)
+        return claims.told(
+            verified.facts, direct=verified.direct, aside=verified.aside, last=verified.last
+        )
 
     def _solved_in_the_exam(self, turn: _Turn, expression: str, *, whole: bool) -> None:
         """What an answer code found right changes of the session over the
