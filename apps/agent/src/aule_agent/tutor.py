@@ -107,7 +107,6 @@ from .safety import AFTER_A_CARING_LINE, MAX_TUTOR_LINE_CHARS, Gates
 from .script import Awaits, Engine, Line, Reply, Reviewed
 from .timing import Timing
 from .unsaid import without_our_checks
-from .written import IN_PARTS
 
 logger = logging.getLogger("aule.agent.tutor")
 
@@ -2577,7 +2576,7 @@ class Tutor(Agent):
             return
         if follows is not None:
             # Code's own words: where they leave it is known.
-            none_left, self._still_on = bool(review.none_left), None
+            none_left, self._still_on = bool(review.none_left) or follows.done, None
             self._moves_the_review(turn, follows)
             await self._puts_up_the_next(turn, ours=True)
             if none_left:
@@ -6919,7 +6918,8 @@ class Tutor(Agent):
                 turn.follows = follows
                 return hint
             if turn.asked_again:
-                return IN_PARTS
+                turn.follows, words = review.stuck()
+                return words
             turn.asked_again = True
             raise AskAgain(review.keep_it)
         now = review.confirmed_by(said, self._language)
