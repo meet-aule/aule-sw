@@ -4113,7 +4113,10 @@ class Tutor(Agent):
         the student's last message names numbers other than the exercise's
         own and its steps' (``answers.names_other_numbers``). The student's
         reply answers that, and is left to the model, whose own check still
-        reaches the platform when it may be a step (``_is_left_behind``)."""
+        reaches the platform when it may be a step (``_is_left_behind``).
+        Not when the last thing asked is this very exercise (``_asks_again``)."""
+        if self._asks_again(exercise):
+            return exercise.aside or exercise.id == self._posed_elsewhere
         return (
             exercise.aside
             or exercise.id == self._posed_elsewhere
@@ -4124,6 +4127,19 @@ class Tutor(Agent):
                 exercise.expression,
                 self._language,
             )
+        )
+
+    def _asks_again(self, exercise: OpenExercise) -> bool:
+        """Whether the tutor's last question is exactly ``exercise`` and nothing
+        is asked or told after it, whatever it named before: «No es 32. ¿Cuánto
+        da 3 por 8?»."""
+        said = self._said_since_the_student(shown=False)
+        asked, after = answers.asked_computation(said, self._language), said.rpartition("?")[2]
+        return (
+            asked is not None
+            and claims.same_operation(asked, exercise.expression)
+            and not asking.asks(after)
+            and not answers.names_other_numbers(after, exercise.expression, self._language)
         )
 
     def _is_left_behind(self, exercise: OpenExercise, words: str) -> bool:

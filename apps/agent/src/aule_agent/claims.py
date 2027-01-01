@@ -625,6 +625,20 @@ def _same(one: _Item, other: _Item) -> bool:
     )
 
 
+# "24 / 8", and no fraction: "1/2 + 1/4" divides nothing.
+_DIVIDED = re.compile(r"\s+/\s+")
+
+
+def same_operation(one: str, other: str) -> bool:
+    """Whether two operations as written are one, its numbers in any order: 3 × 8 is
+    8 × 3, and is not 12 × 2. "24 / 8" is 24 ÷ 8 too."""
+    ways = [
+        [_item(way) for way in map(_ITEM.fullmatch, (written, _DIVIDED.sub(" ÷ ", written))) if way]
+        for written in (one.strip(), other.strip())
+    ]
+    return any(a.value is not None and _same(a, b) for a in ways[0] for b in ways[1])
+
+
 def _change_of_mind(text: str, start: int) -> int | None:
     """Where the change of mind that follows a number ends: "no, espera, son "
     in "54, no, espera, son 56". None when there is none. A "no" is one before
