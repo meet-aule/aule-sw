@@ -145,7 +145,10 @@ _WORD_SIGN = (
 )
 # A colon divides with a space on each side or on none; "Reto 5: 40 x 36" divides nothing.
 _OPERATOR = rf"(?:[+\-−–*×·÷x]|(?<!\s):(?!\s)|(?<=\s):(?=\s)|\b(?:{_WORD_SIGN})\b)"
-_OPERATION = rf"\(?\s*{_NUMBER}\s*\)?(?:\s*{_OPERATOR}\s*\(?\s*{_NUMBER}\s*\)?)+"
+# Each space has one way only to be taken, in this and in every pattern of the package: with
+# two, «3 más 3 más 3…» took four times longer for each number, and the tutor stopped
+# (``test_patterns_end``).
+_OPERATION = rf"\(?\s*{_NUMBER}(?:(?:\s*\))?\s*{_OPERATOR}\s*(?:\(\s*)?{_NUMBER})+(?:\s*\)|\s*)"
 # An operation or a number, neither stuck to a letter or to more digits:
 # "2x + 3", "4to" and "P4" are not read.
 _ITEM = re.compile(
@@ -170,9 +173,9 @@ _GIVING = (
 )
 # The same result told as what they got: «sumé 7+9+12+14 y me salió 34», "and got 34".
 _GOT = (
-    r"\s*,?\s*(?:(?:y|and)\s+)?(?:al\s+final\s+|en\s+total\s+)?"
+    r"\s*(?:,\s*)?(?:(?:y|and)\s+)?(?:al\s+final\s+|en\s+total\s+)?"
     r"(?:(?:me|nos)\s+(?:sali[oó]|sale|dio|da|qued[oó])|obtuve|obtuvimos|saqu[eé]|"
-    r"(?:i\s+|we\s+)?got|it\s+gave\s+me)\s+"
+    r"(?:i\s+|we\s+)?got|it\s+gave\s+me)\s++"
 )
 _GIVES = re.compile(rf"\s*{_GIVING}\s*|(?P<got>{_GOT})", re.IGNORECASE)
 # What comes before an exercise they bring: «estoy haciendo 3/4 + 1/8 y me da 5»
@@ -195,7 +198,7 @@ _BETWEEN_ADDED = re.compile(r"(?<=\d)(?:,\s|\s)[^\d]*(?=\d)")
 # A line that starts with a number, after a mark of a list or not, says something
 # of its own, but for a result under its "=" ("7 x 8 =", "54, creo", and not "2)
 # 40 x 36" nor "2. Suma") and the second half of an operation cut in two.
-_STARTS_WITH_A_NUMBER = re.compile(r"\s*[-−–*·•]?\s*\d")
+_STARTS_WITH_A_NUMBER = re.compile(r"\s*(?:[-−–*·•]\s*)?\d")
 _CUT_AT_RESULT = re.compile(rf"{_GIVING}$", re.IGNORECASE)
 # Between two numbers that are of two things, and no count: «la primera 24, la segunda 27».
 _OF_ANOTHER = re.compile(
@@ -1866,8 +1869,8 @@ def slips(said: Sequence[tuple[bool, str]], language: str) -> tuple[Slip, ...]:
 
 
 _BESIDE_IT = re.compile(
-    r"\W*(?:(?:primero|luego|despu[eé]s|entonces|ahora|y|hice|first|then|next|now|so|and|i\s+did)"
-    rf"\W+)*(?P<operation>{_OPERATION})\s*[,:;.…]+\s+(?P<number>{_NUMBER})"
+    r"\W*+(?:(?:primero|luego|despu[eé]s|entonces|ahora|y|hice|first|then|next|now|so|and|i\s+did)"
+    rf"\W++)*(?P<operation>{_OPERATION})\s*[,:;.…]+\s+(?P<number>{_NUMBER})"
     # What it is a number of, never a word that takes it back or goes on.
     r"(?:\s+(?!(?:no|not|mal|wrong|o|or|y|e|and|m[aá]s|menos|por|entre|plus|minus|times|veces|"
     r"divided|dividido)\b)[^\W\d_]+)?\W*",
@@ -2227,7 +2230,7 @@ _BESIDE_A_RESULT = frozenset(
     "multiplicacion operacion cuenta suma resta division multiplication operation".split()
 )
 _IS_IT_SO = re.compile(
-    r"[\s,.;]*¿?\s*\b(?:(?:est[aá]\s+)?bien|no|verdad|cierto|s[ií]|correcto|right|correct|"
+    r"[\s,.;]*(?:¿\s*)?\b(?:(?:est[aá]\s+)?bien|no|verdad|cierto|s[ií]|correcto|right|correct|"
     r"is\s+(?:that|it)\s+(?:right|correct))\s*\?",
     re.IGNORECASE,
 )
