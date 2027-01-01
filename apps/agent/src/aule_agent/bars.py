@@ -1725,12 +1725,6 @@ _THEY_GOT = re.compile(
     r"|the (?:answer|total|difference) is)\b",
     re.IGNORECASE,
 )
-# What leaves it for a part of a count, or in doubt: «30 y sigo contando», «no sé, 30».
-_NOT_YET = re.compile(
-    r"\b(?:sigo|seguimos|voy|vamos|van|llev\w+|falta\w*|(?:todavia|aun) no|por ahora|hasta|so far"
-    r"|up to|yet|still \w+ing|keep|left|no (?:lo )?se|no estoy segur[oa]|quizas?|tal vez|maybe"
-    r"|perhaps|not sure|don ?['’]?t know)\b"
-)
 
 
 def gives_another(
@@ -1739,7 +1733,10 @@ def gives_another(
     """The one number that a turn gives plainly as its answer to ``of_it`` and is not what
     the bars come to. "" when it is not plain which that is, or that they answer it, and for
     a number that may be a step: one of those bars, or any other when a total is asked."""
-    if of_it.worth is None or len(of_it.worked) != 1 or _NOT_YET.search(plain(words)):
+    if of_it.worth is None or len(of_it.worked) != 1:
+        return ""
+    # «30 y sigo contando», «no sé, 30».
+    if equal_groups.still_counting(words) or equal_groups.in_doubt(words):
         return ""
     _, given = comes_to(_THEY_GOT.sub(" ", words), asked, of_it, drawn, language)
     read = of_it.bars if of_it.compares else of(drawn)

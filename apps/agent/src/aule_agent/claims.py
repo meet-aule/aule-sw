@@ -1742,6 +1742,62 @@ def of_a_product(
     return checked
 
 
+# Beside a number, that it is surely the total they give. Without any, one that they pass on
+# the way may be where their count is.
+_GIVES_A_TOTAL = re.compile(
+    r"\b(?:son|es|hay|dan?|dio|sal\w+|total|tod[oa]s?|respuesta|resultado|s|are|is|got|makes?|"
+    r"all|altogether|answer)\b"
+)
+# «La 3» is a question of the page, «de 12 en 12» how they count, and −7 another number.
+_NO_TOTAL_AFTER = re.compile(r"(?:\b(?:el|la|los|las|de|en|al?|the|of|in|by|to)|[-−])\s*$")
+
+
+def total_of_groups(words: str, product: tuple[int, int], asked: str, language: str) -> Checked:
+    """The number that a turn gives as the total of the ``product`` the tutor ``asked``
+    (``equal_groups``), with no operation in it: «son 25», «5, 10, 15, 20, 25. son 25».
+    Right or wrong when it is plainly their total, and only named (``last``) when they ask
+    it, doubt it or count past it with no more, and for one below the total said alone, which
+    may be where their count is. Nothing for what is no total: a step, how many groups there
+    are, one of another number of things, or one beside a word that is not known here."""
+    said = plain(_BECAUSE.sub(";", answers.in_digits(_IS_IT_SO.sub(".", words), language)[0]))
+    doubts = equal_groups.in_doubt(said)
+    read = _read(equal_groups.without_doubts(re.sub(r"[¿?]", ";", said)), language)
+    if not read.items or not all(re.fullmatch(r"[1-9]\d*", item.key) for item in read.items):
+        return Checked()
+    worth, number, text = product[0] * product[1], read.items[-1], read.text
+    numbers = [int(item.key) for item in read.items]
+    last = numbers[-1]
+    again = len(numbers) > 1 and last == numbers[-2]
+    way = numbers[: -2 if again else -1]
+    steps = {after - one for one, after in pairwise((*way, last))}
+    counts = steps <= {1, *product} and len(steps) == 1 and last % min(steps) == 0
+    # «10 y 10 son 20».
+    adds = last == worth == sum(way) and any(
+        all(one % step == 0 for one in way) for step in product
+    )
+    counted = {stem(word) for word in re.findall(r"[a-z]+", plain(asked))}
+    if (
+        last in product
+        or (way and not counts and not adds)
+        or _NO_TOTAL_AFTER.search(text[: number.start])
+        or number.value in _denied(text) | answers.not_exactly(words, language)
+        or equal_groups.still_counting(text)
+        or equal_groups.of_others(text)
+        or equal_groups.takes_back(text[number.end :])
+        or equal_groups.counts_the_groups(text, number.shown, language)
+        or not _given_as_it_is(text, number, read.items, counted, language, frozenset({"mi", "my"}))
+    ):
+        return Checked()
+    found = answered(number.shown, f"{product[0]} × {product[1]}")
+    beside = (_PART_ENDS.split(text[: number.start])[-1], _PART_ENDS.split(text[number.end :])[0])
+    gives = _GIVES_A_TOTAL.search(" ; ".join(beside)) is not None
+    asks = re.match(r"[^.,;:!?¿]*\?", said[number.end :]) is not None
+    if found.right or ((gives or (last > worth and not way)) and not asks and not doubts):
+        return found
+    # A count that stops before the total is not over.
+    return Checked() if way and not again and last < worth else Checked(last=number.shown)
+
+
 def _another_result(
     checked: Checked, words: str, asked: str, product: tuple[int, int], language: str
 ) -> str:
@@ -2119,14 +2175,17 @@ class Slip:
         return found if worth is None else {*found, worth}
 
 
-def slips(said: Sequence[tuple[bool | None, str]], language: str) -> tuple[Slip, ...]:
+def slips(
+    said: Sequence[tuple[bool | None, str]], language: str, *, exam: bool = False
+) -> tuple[Slip, ...]:
     """The wrong results at hand in ``said``, the last of the conversation in
     order: whether the learner said it, None for what was posed or drawn.
 
     One is at hand until they tell the right one, the same number is right by
     another operation of theirs, or the tutor asks about other numbers. So is
     the last result of right sums that is not the product the tutor asked
-    (``of_a_product``)."""
+    (``of_a_product``), and another number told as the total of its groups
+    (``total_of_groups``), but for a question of their ``exam``."""
     held: list[Slip] = []
     product: tuple[int, int] | None = None
     just_asked: list[str] = []
@@ -2150,6 +2209,8 @@ def slips(said: Sequence[tuple[bool | None, str]], language: str) -> tuple[Slip,
             checked = check(words, theirs, tutors, language, since=since)
         if not (checked.facts or checked.unsure):
             checked = replace(checked, facts=_beside_its_result(words, language))
+        if product is not None and not (checked.facts or checked.unsure or exam):
+            checked = total_of_groups(words, product, asked, language)
         right = [fact for fact in checked.facts if fact.right]
         results = {answers.value(fact.said) for fact in right}
         kinds = {_kind(fact.expression) for fact in right}
