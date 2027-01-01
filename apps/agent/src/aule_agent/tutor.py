@@ -6783,10 +6783,9 @@ class Tutor(Agent):
                 chars += len(said[-1])
                 called += [call.name for call in _calls_of(chunk)]
                 yield chunk
+        # The model's words: the line after them asks for no drawing and no computation.
+        asked = "".join(said).removesuffix(self._turn_answered().then)
         if tools and chars and not called:
-            # Of the model's words: the line after them asks for no drawing and no
-            # computation.
-            asked = "".join(said).removesuffix(self._turn_answered().then)
             # First, while the exercise open is still the one before.
             self._in_background(self._brings_the_board(asked))
         if tools and chars and self._checker is not None and "pose_exercise" not in called:
