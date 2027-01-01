@@ -280,7 +280,7 @@ async def test_the_open_question_comes_back_after_a_solved_one(language, said, c
     tutor, page, (solved, still_open) = await looking_back(language)
     caplog.set_level("INFO")
 
-    assert await goes_on(tutor, SEEN[language], said) == said
+    assert (await goes_on(tutor, SEEN[language], said)).startswith(said)
     assert page.up == still_open.show == tutor._drawn
     assert page.drawn[-2:] == [solved.show, still_open.show]
     assert "board back on the exam question still open" in caplog.text
@@ -291,7 +291,7 @@ async def test_the_open_question_comes_back_after_a_solved_one(language, said, c
 async def test_a_solved_one_stays_while_the_tutor_is_still_on_it(language, said):
     tutor, page, (solved, _) = await looking_back(language)
 
-    assert await goes_on(tutor, SEEN[language], said) == said
+    assert (await goes_on(tutor, SEEN[language], said)).startswith(said)
     assert page.up == solved.show == tutor._drawn
 
 
@@ -310,7 +310,7 @@ async def test_the_button_gives_the_open_question_once_the_reply_is_on_it(
     room = Room()
     # On an earlier step of the drawing they are left alone, and may ask for it.
     page.reading = page.asked = True
-    assert await goes_on(tutor, SEEN[language], said) == said
+    assert (await goes_on(tutor, SEEN[language], said)).startswith(said)
     assert page.up == solved.show
     page.reading = False
 

@@ -13,6 +13,7 @@ from test_right_answer import Screen
 from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session
 
 from aule_agent import claims
+from aule_agent.next_step import LINES
 from aule_agent.tutor import OpenExercise, Tutor, _Owed
 
 TEAMS = {
@@ -242,7 +243,8 @@ async def test_a_right_answer_cannot_be_refused():
 
     said = words(await asked(tutor, Session(), Model("Todavía no."), "9 más 12 son 21"))
 
-    assert said == "Sí, está bien: 9 más 12 es 21." and len(screen.told) == 1
+    assert said == f"Sí, está bien: 9 más 12 es 21. {LINES['es']['over'][0]}"
+    assert len(screen.told) == 1
 
 
 # --- an exercise open --------------------------------------------------------------

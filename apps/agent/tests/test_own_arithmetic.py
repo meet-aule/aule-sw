@@ -20,6 +20,7 @@ from test_tutor import ALLOW, HAZARD, ScriptedChecker, ScriptedGates, Session, t
 
 from aule_agent import claims
 from aule_agent.claims import Checked, Fact
+from aule_agent.next_step import LINES
 from aule_agent.replies import MEANWHILE, reply
 from aule_agent.tutor import CHECKED_IN_CODE, UNCHECKED, OpenExercise, Tutor
 
@@ -227,7 +228,7 @@ async def test_a_reply_that_refuses_a_verified_answer_is_not_said_kept_or_report
         await handle
         assert handle.exception() is None
 
-    confirmed = "Sí, está bien: 47 por 36 es 1692."
+    confirmed = f"Sí, está bien: 47 por 36 es 1692. {LINES['es']['unsure'][0]}"
     assert shown(tutor.chat_ctx)[-1] == ("assistant", confirmed)
     assert reported[-2:] == [("user", INSISTS), ("assistant", confirmed)]
     # The output gate judged what is said, as it judges any reply.
@@ -249,7 +250,8 @@ async def test_a_reply_that_confirms_a_verified_answer_is_said_as_the_model_wrot
             ("user", INSISTS),
             ("call", "check_answer", INSISTS),
         ]
-    assert shown(tutor.chat_ctx)[-1] == ("assistant", confirms)
+    # With what comes next after it, which it did not ask.
+    assert shown(tutor.chat_ctx)[-1] == ("assistant", f"{confirms} {LINES['es']['unsure'][0]}")
 
 
 async def test_a_reply_to_a_turn_with_a_wrong_step_is_the_models_to_word():
@@ -286,7 +288,8 @@ async def test_a_check_the_model_makes_itself_holds_its_reply_to_the_verdict_too
         await (await tutor.typed("mil seiscientos... noventa y dos"))
 
     heard = [line for role, *line in shown(tutor.chat_ctx) if role == "assistant"]
-    assert heard[-2:] == [[reply(MEANWHILE[0], "es")], ["Sí, está bien: 47 por 36 es 1692."]]
+    confirmed = f"Sí, está bien: 47 por 36 es 1692. {LINES['es']['unsure'][0]}"
+    assert heard[-2:] == [[reply(MEANWHILE[0], "es")], [confirmed]]
 
 
 # 4. What works today stays as it is.
@@ -847,10 +850,11 @@ def test_a_turn_is_verified_whole_only_when_no_number_of_it_is_left_unread():
         "7 x 36 es 252, entonces 47 x 36 es mil... quinientos",
         "7 x 36 es 252, entonces 47 x 36 es mil quinientos",
         "7 x 36 es 252 y 252 : 5 = 50",
-        "1692 creo, o 1700",
     ):
         checked = claims.check(words, before, [], "es")
         assert checked.facts and not checked.right
+    # Two results and none chosen: neither is verified.
+    assert not claims.check("1692 creo, o 1700", before, [], "es").facts
     assert not claims.check(SLIPPED, before, [ASKED], "es").right
 
 
