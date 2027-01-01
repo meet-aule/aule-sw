@@ -42,6 +42,7 @@ from itertools import combinations, islice, pairwise, takewhile
 from . import answers, equal_groups, praise
 from .answers import stem
 from .closing import SENTENCE, plain
+from .verb_first import with_its_sign
 
 # How many facts one turn tells the model, and how many operations at hand a
 # lone number is shown to be the result of.
@@ -749,6 +750,7 @@ def _just_told(text: str, asks: re.Match[str], before: Sequence[_Item]) -> bool:
 def _read(text: str, language: str, at_hand: Sequence[_Item] = ()) -> _Read:
     text, spelled = answers.in_digits(text, language)
     text = _with_signs(_lines_apart(text))
+    text = with_its_sign(text)
     items = tuple(_known(_item(found), text, language) for found in _ITEM.finditer(text))
     # Two numbers that answer two operations are two answers: "56. Espera, 12".
     asked_for = {item.value for item in (*at_hand, *items) if item.operation}
@@ -1345,6 +1347,44 @@ def beside(words: str, expression: str, said: str, language: str) -> Checked:
     known = numbers_said([said], language)
     checked = held(check(words, [], [], language, leave=expression), asked, known=known)
     return checked if checked.aside else Checked()
+
+
+# What the model reads after a right result of a turn put right (``misheard``).
+HEARD_WRONG = " One number of their sum may have been heard wrong: say nothing of it."
+
+
+def misheard(words: str, asked: Sequence[str], last: str, language: str) -> str | None:
+    """A turn with a sum whose result is the answer, put right where one of its numbers
+    may have been heard wrong: 13 + 18, for «sumo 3 y 18 y me da 31». The others are of what
+    was asked, and with one of those in its place it comes to the result they gave.
+    ``asked`` are the operations that answer the question, or the text of one that the turn
+    is known to answer right; ``last`` is what the tutor said since their turn before, which
+    may ask for others, or for none that is read. None for any other turn, and when they
+    tell more sums than one: which of them is off is not plain then."""
+    read = _read(words, language)
+    if len(read.given) != 1:
+        return None
+    [(told, result)] = read.given
+    if told.value == result.value or result.value is None or result.operation:
+        return None
+    posed = [one for one in asked if answers.value(one) is not None]
+    over = [one for one in asked if one not in posed]
+    posed += [item.key for item in _read(last, language).asked]
+    over += [one for one in posed if answers.value(one) == result.value]
+    if not (posed or over) and _last_question(last):
+        over = [last]
+    over = [answers.in_digits(one, language)[0] for one in over]
+    numbers = list(_NUMBERS.finditer(told.key))
+    for question in over:
+        its = {answers.value(number): number for number in _NUMBERS.findall(question)}
+        off = [number for number in numbers if answers.value(number[0]) not in its]
+        if len(off) != 1:
+            continue
+        before, after = told.key[: off[0].start()], told.key[off[0].end() :]
+        for value, number in its.items():
+            if value is not None and answers.value(f"{before}{number}{after}") == result.value:
+                return f"{read.text[: told.start]}{before}{number}{after}{read.text[told.end :]}"
+    return None
 
 
 def _listed(numbers: Sequence[str]) -> str:
