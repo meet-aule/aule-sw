@@ -681,7 +681,7 @@ async def test_a_right_answer_of_the_exam_is_told_by_its_own_line_alone(said):
 )
 async def test_after_a_doubt_a_right_answer_of_the_exam_is_told_once(reply, then):
     tutor, _, marked = reviewing(CRATES, CAKE, checker=ScriptedChecker())
-    assert await hears(tutor, "4 por 6 son 24, ¿por qué?", reply) == reply
+    assert (await hears(tutor, "4 por 6 son 24, ¿por qué?", reply)).startswith(reply)
     assert len(marked) == 1
     assert await hears(tutor, "ah, ya") == then
     assert len(marked) == 1

@@ -11,6 +11,7 @@ from test_right_answer import own_work
 from test_tutor import Session
 
 from aule_agent import claims, equal_groups
+from aule_agent.next_step import LINES
 
 ROWS = {"es": "5 filas de 12, ¿cuántos hay?", "en": "5 rows of 12. How many are there?"}
 PRODUCT = {"es": "¿Cuánto es 5 × 12?", "en": "What is 5 times 12?"}
@@ -85,7 +86,8 @@ async def test_the_right_one_is_approved_at_the_first_go(language):
     reply = {"es": "¡Correcto, 60!", "en": "Correct, 60!"}[language]
     model = Model(reply)
 
-    assert words(await asked(tutor, Session(), model, WELL[language])) == reply
+    said = words(await asked(tutor, Session(), model, WELL[language]))
+    assert said == f"{reply} {LINES[language]['unsure'][0]}"
     assert len(model.asked) == 1
 
 
