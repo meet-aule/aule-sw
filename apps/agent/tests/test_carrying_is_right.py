@@ -88,6 +88,8 @@ def test_what_is_carried_may_be_more_than_ten(turn, expression, result, language
         # Nothing carried, or not a number.
         ("7 más 8 son 5", "7 + 8", "5", "es"),
         ("7 más 8 son 5 y llevo prisa", "7 + 8", "5", "es"),
+        ("7 más 8 son 5 y llevo una hora en esto", "7 + 8", "5", "es"),
+        ("7 más 8 son 5 y va a salir bien", "7 + 8", "5", "es"),
         ("70 más 60 es 30", "70 + 60", "30", "es"),
     ],
 )

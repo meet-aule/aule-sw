@@ -215,6 +215,26 @@ _CARRIED = re.compile(
     r"(?:y|m[aá]s|and|plus|con)\s+(?:1|un[oa]?|one|a)|(?:1|un|one|a)\s+(?:sol|d[oó]lar|dollar))\b",
     re.IGNORECASE,
 )
+# What they say right after a result that it leaves for the next column: «5 y llevo 1»,
+# «son 5, pongo 5 y me llevo una», «5 y 1 que llevo», "5, carry the 1"; or what they borrow.
+_CARRIES = (
+    r"(?:llev(?:o|a|amos|ando)|sub(?:o|imos)|van?|carry(?:ing)?|carried|pid(?:o|en|imos)|"
+    r"prest(?:o|a|an|amos)|debo|borrow(?:ed|ing)?)"
+)
+# «llevo una hora aquí» carries nothing.
+_OF_TIME_OR_WORK = (
+    r"(?:horas?|minutos?|segundos?|rato|d[ií]as?|semanas?|a[ñn]os?|ejercicios?|preguntas?|"
+    r"problemas?|hours?|minutes?|seconds?|days?|weeks?|years?|exercises?|questions?|problems?)"
+)
+_CARRY = re.compile(
+    rf"(?:\s+{_CENTS}\b)?[\s,.;]*(?:(?:y|and)\s+)?"
+    r"(?:(?:i\s+|yo\s+)?(?:pongo|escribo|anoto|dejo|write|put)\s+(?:down\s+)?(?:(?:el|the)\s+)?"
+    r"(?P<put>\d+)[\s,.;]*(?:(?:y|and)\s+)?)?"
+    rf"(?:(?:(?:me|nos|se|yo|i|we)\s+)*{_CARRIES}\s+(?:(?:el|la|the)\s+)?(?P<carried>\d+|un[oa]?|one)"
+    r"|(?P<left>\d+|un[oa]?|one)\s+(?:que\s+(?:me\s+)?llevo|to\s+carry))\b"
+    rf"(?!\s*/|[.,]\d|\s+{_OF_TIME_OR_WORK}\b)",
+    re.IGNORECASE,
+)
 _BETWEEN_ADDED = re.compile(r"(?<=\d)(?:,\s|\s)[^\d]*(?=\d)")
 # A line that starts with a number, after a mark of a list or not, says something
 # of its own, but for a result under its "=" ("7 x 8 =", "54, creo", and not "2)
@@ -649,11 +669,13 @@ def _with_signs(text: str) -> str:
     def joined(two: re.Match[str]) -> str:
         one, other, said = (int(two[name]) for name in ("one", "other", "said"))
         before = _OF_MORE.search(two.string, 0, two.start())
-        if (
-            (before is not None and not before["gives"])
-            # «12 y 5 son 7», what is between them; «10 y 3 son 3».
-            or said in (abs(one - other), one, other)
-            or not _leaves_out(two.string, two.end(), (one, other), said, {10, 100})
+        if (before is not None and not before["gives"]) or (
+            _CARRY.match(two.string, two.end()) is None
+            and (
+                # «12 y 5 son 7», what is between them; «10 y 3 son 3».
+                said in (abs(one - other), one, other)
+                or not _leaves_out(two.string, two.end(), (one, other), said, {10, 100})
+            )
         ):
             return two[0]
         at, to = two.start("joint") - two.start(), two.end("joint") - two.start()
@@ -920,6 +942,22 @@ def _forgets_the_sol(text: str, operation: _Item, result: _Item) -> bool:
     )
 
 
+def _makes_it(operation: _Item, result: _Item, carry: re.Match[str]) -> bool:
+    """Whether a result and what they carry (``_CARRY``) are what a sum comes to: 5 and a ten
+    for 7 + 8, 30 and a hundred for 70 + 60. Of a subtraction, what they borrowed."""
+    exact, said = operation.value, result.value
+    signs = set(re.findall(r"[-+*:/]", operation.key))
+    if exact is None or said is None or len(signs) != 1 or not signs <= {"+", "-"}:
+        return False
+    number = carry["carried"] or carry["left"]
+    carried = int(number) if number.isdigit() else 1
+    lacks = exact - said if signs == {"+"} else said - exact
+    return (carry["put"] is None or int(carry["put"]) == said) and (
+        lacks == carried >= 10
+        or any(lacks == carried * column > 0 and said < column for column in (10, 100, 1000))
+    )
+
+
 def _another_perhaps(read: _Read, operation: _Item, result: _Item) -> bool:
     """Whether a result that differs may be no mistake for how it was said in
     words: "es uno, y 4 más 4 es otro"; "son cuarenta...", which goes on; or a
@@ -1082,6 +1120,17 @@ def check(
         if not right and result.operation and answers.value(result.first) == operation.value:
             # The result, written on into the next step: "5 x 3 = 15 + 2".
             said, right = result.first, True
+        carry = None if right or result.operation else _CARRY.match(words, result.end)
+        if carry is not None and _makes_it(operation, result, carry):
+            # «7 más 8 son 5 y llevo 1» says 15. What they borrowed («2 menos 7 son 5 y pido
+            # 1») makes no result to tell, and is not wrong.
+            told = range(operation.start, carry.end())
+            verified.update(item.start for item in read.items if item.start in told)
+            if operation.value is not None and operation.value > 0:
+                fact = Fact(operation.shown, str(operation.value), True)
+                found.append((result.start, fact))
+                worked.append((fact, operation.value))
+            continue
         if not right and (
             result.value in comes_to or _goes_on_from_another(read, operation, result)
         ):
@@ -1093,6 +1142,7 @@ def check(
                 _ends_there(words, result.end)
                 or _slip(words, operation, result)
                 or _forgets_the_sol(words, operation, result)
+                or carry is not None
             )
         ):
             fact = Fact(operation.shown, said, right)
