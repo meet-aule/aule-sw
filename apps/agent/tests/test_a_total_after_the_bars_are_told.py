@@ -58,10 +58,16 @@ A_STORY = {
         "El martes también suman 12 tapas, porque 8 más 4 da 12.",
         "El martes también suman 13 tapas, porque 9 más 4 da 13.",
         "El martes suman 11 tapas.",
+        "El martes suman 14.",
         "Martes: el Grupo Sol juntó 8 tapas y el Grupo Mar, 4.",
         "El martes, el Grupo Sol, 5, y el Grupo Mar, 8.",
         "El martes el Grupo Sol juntó 8 tapas y el Grupo Mar, 5 más.",
         "El martes juntaron 5 tapas más.",
+        "El martes juntaron 13 más.",
+        # As many as the Grupo Mar has on Thursday.
+        "Martes: el Grupo Sol juntó 8 tapas y el Grupo Mar, 7.",
+        "El martes el Grupo Sol juntó 8 tapas y el Grupo Mar, 7.",
+        "El Grupo Sol juntó 8 tapas y el Grupo Mar, 7.",
         "El martes juntaron 13 menos 5.",
         "El martes suman 13 tapas, pero el Grupo Mar perdió 5.",
         "El martes suman 13 y les regalaron 5.",
@@ -154,9 +160,11 @@ def test_the_numbers_it_tells_are_theirs_to_add(asked):
 
 def test_a_number_after_a_group_and_a_comma_is_of_that_bar():
     line = "El martes el Grupo Sol juntó 8 tapas y el Grupo Mar, {}."
-    for number, right in (("5", True), ("4", False)):
+    # It has 7 on Thursday, and not on Tuesday.
+    for number, right in (("5", True), ("4", False), ("7", False)):
         read = bars.readings(line.format(number), CHART["es"], "es")
         assert [(one.said, one.right) for one in read] == [("8", True), (number, right)]
+        assert read[1].bars == (bars.Bar("Martes", "Grupo Mar", 5, "blue"),)
     for other in ("5 más", "5 veces"):
         read = bars.readings(line.format(other), CHART["es"], "es")
         assert [one.said for one in read] == ["8"]
