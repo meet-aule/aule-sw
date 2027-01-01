@@ -20,7 +20,6 @@ Pure: no IO, and nothing here logs.
 import re
 from collections.abc import Mapping, Sequence
 from fractions import Fraction
-from itertools import takewhile
 from typing import NamedTuple
 
 from . import amounts, answers, asking, bars
@@ -271,12 +270,6 @@ _COUNTS_NAMES = re.compile(
     r"\b(?:cuant[oa]s|how many) (?:dias|meses|semanas|anos|grupos|equipos|days|months|weeks"
     r"|years|groups|teams)\b"
 )
-_LOOK_AT = re.compile(r"\b(?:mir(?:a|e|emos)|observ(?:a|e|emos)|fij(?:ate|emonos) en|look at)\b")
-_SMALL = frozenset(
-    "y e o a al el la los las en de del que cual quien ahora fue es mas menos dia mes barra barras "
-    "and or on in of for the at what which who they about now was is did more less fewer day month "
-    "bar bars".split()
-)
 
 
 def asks_past_it(
@@ -284,27 +277,15 @@ def asks_past_it(
     table: Mapping[str, object],
     chart: Mapping[str, object],
     language: str,
-    *,
     over: Sequence[tuple[bool, str]] = (),
-    before: str = "",
 ) -> bool:
     """Whether a reply asks for a bar of the ``chart`` that the ``table`` made of it does
-    not have: it names one («ahora mira el miércoles»), and asks for its value, asks of it
-    what it had asked of another (``before``, the tutor's last line), or sends the student
-    to look at it. ``over`` is what was said since the table went up, as ``bars.sought``
-    takes it. Not a story of the same day, nor a row to add to the table, unless they are
-    to read it on the chart. A doubt leaves the table."""
-    up, texts = bars.of(chart), _texts(table)
-
-    def there(name: str) -> bool:
-        return any(_names(text, name) for text in texts)
-
-    groups = {bar.series for bar in up if bar.series}
-    # A table of one group may not say which.
-    lacks = {one for one in groups if not there(one)} if any(map(there, groups)) else set()
-    off = [bar for bar in up if not there(bar.label) or bar.series in lacks]
-    names = [_words(one) for one in {bar.label for bar in off if not there(bar.label)} | lacks]
-    names = [one for one in names if len("".join(one)) > 1]
+    not have: it names what the table lacks, and ``bars.sought`` reads the question as one
+    of such a bar. ``over`` is what was said since the table went up, as ``sought`` takes
+    it. Not a story of the same day, nor a row of the table to fill or to add, unless they
+    are to read it on the chart. A doubt leaves the table."""
+    off, lacks = _lacks(table, chart)
+    names = [words for one in lacks if len("".join(words := _words(one))) > 1]
 
     def named(words: Sequence[str]) -> bool:
         return any(set(name) <= set(words) for name in names)
@@ -325,23 +306,53 @@ def asks_past_it(
     names = [name for name in names if name not in given]
     if not named(_words(text)):
         return False
-    lines = [*over, (False, said)]
-    if (asked := bars.sought(lines, chart, language)) is not None:
-        return not set(asked.bars).isdisjoint(off)
-    if not bars.as_drawn(lines, chart, language, of_one=False):
-        return False
-    known = _SMALL.union(*(_words(f"{bar.label} {bar.series}") for bar in up))
-    for sentence in near:
-        read = plain(sentence)
-        for look in _LOOK_AT.finditer(read):
-            if named(list(takewhile(known.__contains__, _words(read[look.end() :])))):
-                return True
-    question = next((_words(one) for one in reversed(near) if asking.asks(one)), [])
-    counted = words_of(chart)
-    return named(question) and all(
-        word in known or word in _words(before) or answers.stem(word) in counted
-        for word in question
-    )
+    asked = bars.sought([*over, (False, said)], chart, language)
+    return asked is not None and not set(asked.bars).isdisjoint(off)
+
+
+# «Mira el gráfico y dime cuántas…», "Look at the chart: how many…?".
+_SENT_TO_IT = re.compile(
+    r"\b(?:(?:mira|observa|fíjate en) (?:el gráfico|la gráfica)|look at the (?:chart|graph))"
+    r"(?: (?:y|and) |: ?)(\W*\w)",
+    re.IGNORECASE,
+)
+
+
+def asked_without_it(
+    said: str,
+    table: Mapping[str, object],
+    chart: Mapping[str, object],
+    language: str,
+    over: Sequence[tuple[bool, str]] = (),
+) -> str:
+    """A reply that sends the student to the ``chart`` to fill a cell of the ``table`` up,
+    without sending them there: «dime cuántas juntó el martes». "" for any other, as one
+    whose question the table does not have."""
+    found = _SENT_TO_IT.search(said)
+    asked = bars.sought([*over, (False, said)], chart, language) if found else None
+    if found is None or asked is None:
+        return ""
+    if not set(asked.bars).isdisjoint(_lacks(table, chart)[0]):
+        return ""
+    first = found[1].upper() if found.group()[0].isupper() else found[1]
+    return said[: found.start()] + first + said[found.end() :]
+
+
+def _lacks(
+    table: Mapping[str, object], chart: Mapping[str, object]
+) -> tuple[frozenset[bars.Bar], set[str]]:
+    """The bars of a chart that a table made of it does not have, and the names of theirs
+    that it does not say."""
+    up, texts = bars.of(chart), _texts(table)
+
+    def there(name: str) -> bool:
+        return any(_names(text, name) for text in texts)
+
+    groups = {bar.series for bar in up if bar.series}
+    # A table of one group may not say which.
+    others = {one for one in groups if not there(one)} if any(map(there, groups)) else set()
+    off = frozenset(bar for bar in up if not there(bar.label) or bar.series in others)
+    return off, {bar.label for bar in off if not there(bar.label)} | others
 
 
 def _texts(table: Mapping[str, object]) -> list[str]:

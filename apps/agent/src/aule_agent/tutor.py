@@ -2893,29 +2893,30 @@ class Tutor(Agent):
         ):
             return None
         table, chart = self._behind
-        # What the tutor said before the student's last message, not ``said`` itself.
-        lines = [
-            (item.role == "user", item.text_content or "")
-            for item in self.chat_ctx.items
-            if item.type == "message" and item.role in ("user", "assistant")
-        ]
-        while lines and not lines[-1][0]:
-            lines.pop()
-        while lines and lines[-1][0]:
-            lines.pop()
         try:
-            asks = chart_tables.asks_past_it(
-                said,
-                table,
-                chart.drawn,
-                self._language,
-                over=self._said_over_it(self.chat_ctx),
-                before=lines[-1][1] if lines else "",
-            )
+            over = self._said_over_it(self.chat_ctx)
+            asks = chart_tables.asks_past_it(said, table, chart.drawn, self._language, over)
         except Exception as error:
             logger.warning("reply not read for the chart", extra={"error": type(error).__name__})
             return None
         return chart if asks else None
+
+    def _asks_for_the_cell(self, written: str, state: backing.State) -> str:
+        """What is said of a reply left with no question because it sent the student to
+        the chart whose place the table up took: the same, asking for the cell alone
+        (``chart_tables.asked_without_it``). "" for any other. Never raises."""
+        if self._behind is None or state.drawn != self._behind[0]:
+            return ""
+        table, chart = self._behind
+        try:
+            asks = chart_tables.asked_without_it(
+                written, table, chart.drawn, self._language, state.over
+            )
+        except Exception as error:
+            logger.warning("reply not read for the table", extra={"error": type(error).__name__})
+            return ""
+        held = backing.resolve(asks, state, asked_again=True) if asks else ""
+        return held if isinstance(held, str) else ""
 
     def _goes_back_to_the_chart(self, turn: _Turn, said: str) -> bool:
         """Owes the board the chart that a table took the place of, when the reply
@@ -6622,6 +6623,8 @@ class Tutor(Agent):
             # The claim only: never what the reply said.
             logger.info("a reply was asked again", extra={"claim": said.claim})
             raise AskAgain(said.note, tool=said.tool)
+        if said is not written and not asking.asks(said):
+            said = self._asks_for_the_cell(written, state) or said
         if said is not written:
             # Counts only: what was left out is never logged.
             logger.info(
