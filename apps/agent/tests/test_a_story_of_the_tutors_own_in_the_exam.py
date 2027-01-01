@@ -13,9 +13,19 @@ from test_board import Page
 from test_checks import calls_in, spoken
 from test_review import BOXES, CAKE, SHARED, reviewing
 from test_tutor import ScriptedChecker, Session
-from test_written import ALIKE, CRATES, FIRST, SECOND, hears, no_wait  # noqa: F401
+from test_written import (  # noqa: F401
+    ALIKE,
+    CRATES,
+    FIRST,
+    SECOND,
+    TEACH,
+    TRUTH,
+    hears,
+    no_wait,
+)
 
-from aule_agent.review import Question
+from aule_agent.review import SETTLED, Question
+from aule_agent.written import DOUBT
 
 STORY = {
     "es": "Hay 4 mesas con 3 vasos en cada una. ¿Cuántos vasos hay en total?",
@@ -97,6 +107,22 @@ async def test_the_one_more_like_it_is_the_exams():
     assert checker.calls == []
 
 
+async def test_a_mistake_they_cannot_correct_is_the_exams_until_code_says_what_is_right():
+    tutor, checker = over((CRATES, CAKE))
+    assert await hears(tutor, "24") == FIRST
+    assert await hears(tutor, "15") == SECOND
+    # The mistake still waits, and the model is not asked: it can tell no story here.
+    assert await hears(tutor, "no sé") == f"{DOUBT} {TEACH.asks}"
+    assert await hears(tutor, "no sé") == TRUTH
+    assert checker.calls == []
+
+    # It was told, and nothing of that question waits: a story is the tutor's own.
+    assert await hears(tutor, "no, otra de mesas", STORY["es"]) == STORY["es"]
+    assert asked(checker, "pose") == ["4 × 3"]
+    await spoken(tutor, Session(), "12")
+    assert asked(checker, "answer") == ["12"]
+
+
 @pytest.mark.parametrize("questions", [(BOXES, TABLES), (BOXES, CAKE, TABLES)])
 @pytest.mark.parametrize(
     "reply",
@@ -114,3 +140,30 @@ async def test_the_next_question_of_the_exam_is_not_the_tutors_own(questions, re
     await spoken(tutor, Session(), "10")
     assert checker.calls == [] and tutor._review.reached
     assert tutor._review.at == len(questions) - 1
+
+
+# In the turn of the exam's right answer, with another of its questions due, a reply that
+# puts that one, or asks why, is asked again once (``Review.goes_over``): one more like it
+# goes first. The second time a fixed line takes its place.
+NEXT_ONE = f"¡Eso es! Ahora la pregunta 7. {TABLES.text}"
+
+
+async def test_the_next_question_put_with_the_right_answer_is_not_posed():
+    tutor, checker = over((BOXES, TABLES))
+    assert await hears(tutor, "24", NEXT_ONE, NEXT_ONE) == SETTLED["es"]
+    assert tutor._review.reached and checker.calls == []
+
+
+@pytest.mark.parametrize("held", [NEXT_ONE, "¡Eso es! ¿Cómo lo pensaste?"])
+async def test_the_story_told_instead_of_the_next_question_is_posed(held):
+    tutor, checker = over((BOXES, TABLES))
+    assert await hears(tutor, "24", held, ANOTHER["es"]) == ANOTHER["es"]
+    assert asked(checker, "pose") == ["4 × 3"]
+
+    # Once it is answered the exam goes on in that same reply, and that one is not posed.
+    await hears(tutor, "12", NEXT_ONE)
+    assert asked(checker, "answer") == ["12"] and asked(checker, "pose") == ["4 × 3"]
+    assert tutor._review.at == 1
+
+    await spoken(tutor, Session(), "10")
+    assert asked(checker, "answer") == ["12"] and tutor._review.reached
