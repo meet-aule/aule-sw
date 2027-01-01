@@ -1,0 +1,198 @@
+"""«Hay 4 mesas con 3 vasos en cada una. ¿Cuántos vasos hay en total?» is 4 × 3, posed or not.
+
+The tutor told the story and did not pose it. Nothing was open, the platform judged no
+answer, and after «3, 6, 9, 12, son 12» the student was asked for the same total again. Code
+poses it now, when the story is so plain that it can only be that product. With any doubt it
+poses nothing: a wrong one would call a right answer wrong. Every story here is invented.
+"""
+
+import pytest
+from test_backing import Model, conversation, step, words
+from test_checks import calls_in, spoken, the_tutor_said
+from test_own_arithmetic import tutor_with
+from test_platform import SESSION, Recorder
+from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session, hear
+
+from aule_agent.platform import Platform
+from aule_agent.script import Reviewed
+from aule_agent.tutor import Tutor
+
+STORY = {
+    "es": "Hay 4 mesas con 3 vasos en cada una. ¿Cuántos vasos hay en total?",
+    "en": "There are 4 tables with 3 glasses on each one. How many glasses are there in all?",
+}
+PLAIN = [
+    ("es", STORY["es"], "4 × 3"),
+    (
+        "es",
+        "¡Muy bien! Hay 4 mesas con 3 vasos en cada mesa. ¿Cuántos vasos hay en total?",
+        "4 × 3",
+    ),
+    ("es", "Imagina 5 cajas. En cada caja hay 6 lápices. ¿Cuántos lápices hay?", "5 × 6"),
+    ("es", "Cada bolsa tiene 7 canicas y hay 4 bolsas. ¿Cuántas canicas son en total?", "4 × 7"),
+    ("es", "Hay cuatro mesas con tres vasos en cada una. ¿Cuántos vasos hay en total?", "4 × 3"),
+    ("es", "Va otra: hay 6 filas de 5 sillas. ¿Cuántas sillas hay en total?", "6 × 5"),
+    ("es", "Hay 4 mesas con 4 vasos en cada una. ¿Cuántos vasos hay en total? Con calma.", "4 × 4"),
+    ("en", STORY["en"], "4 × 3"),
+    ("en", "There are 4 bags with 7 marbles in each bag. How many marbles are there?", "4 × 7"),
+    ("en", "Great! There are 5 boxes. Each box has 6 pencils. How many pencils in all?", "5 × 6"),
+]
+DOUBTFUL = [
+    # Something is left over, missing, taken away or shared out, or there are two steps.
+    ("es", "Hay 4 mesas con 3 vasos en cada una y sobran 2. ¿Cuántos vasos hay en total?"),
+    ("es", "Hay 4 mesas con 3 vasos en cada una. Se rompe uno. ¿Cuántos vasos quedan?"),
+    ("es", "Hay 4 mesas con 3 vasos en cada una. Una está vacía. ¿Cuántos vasos hay en total?"),
+    ("es", "Reparte 12 vasos en 4 mesas. ¿Cuántos vasos hay en cada una?"),
+    ("es", "Hay 4 mesas con 3 vasos más en cada una. ¿Cuántos vasos hay en total?"),
+    ("es", "Ana tiene 3 vasos más que Luis, que tiene 4. ¿Cuántos vasos tiene Ana?"),
+    ("es", "Hay 4 mesas con 3 vasos en cada una y 2 jarras. ¿Cuántos vasos hay en total?"),
+    ("en", "There are 4 tables with 3 glasses on each. 2 break. How many glasses are left?"),
+    ("en", "Share 12 glasses among 4 tables. How many glasses are on each one?"),
+    # Money, and what was and is no more.
+    ("es", "Hay 4 cajas de 3 soles. ¿Cuántos soles son en total?"),
+    ("es", "Ana compra 4 cajas. Cada caja cuesta 3 soles. ¿Cuánto paga en total?"),
+    ("en", "There are 4 bags with 3 coins in each. How many coins are there?"),
+    ("es", "Había 4 mesas con 3 vasos en cada una. ¿Cuántos vasos hay ahora?"),
+    ("en", "There were 4 tables with 3 glasses in each. How many glasses are there now?"),
+    # The total is not what it asks, or not all that it asks.
+    ("es", "Hay 4 mesas con 3 vasos en cada una. ¿Cuántas mesas hay?"),
+    ("es", "Hay 4 mesas con 3 vasos en cada una. ¿Cuántos vasos hay en cada mesa?"),
+    ("es", "Hay 4 mesas con 3 vasos en cada una. ¿Cuántas sillas hay en total?"),
+    ("es", "Hay 4 mesas con 3 vasos en cada una. ¿Cuántos hay en total? ¿Cómo lo harías?"),
+    ("es", "Hay 4 mesas con 3 vasos en cada una. ¿Cuántos vasos hay? Primero dime cuántas mesas."),
+    ("es", "Hay 4 mesas con 3 vasos en cada una."),
+    # Groups of two kinds, a single one, or one of a single thing.
+    ("es", "Hay 4 mesas. Cada caja tiene 3 vasos. ¿Cuántos vasos hay en total?"),
+    ("es", "Hay 4 mesas con 3 vasos en cada caja. ¿Cuántos vasos hay en total?"),
+    ("en", "There are 4 tables. Each box has 3 glasses. How many glasses are there in all?"),
+    ("es", "Hay 1 mesa con 3 vasos. ¿Cuántos vasos hay en total?"),
+    ("es", "Hay 4 mesas con 1 vaso en cada una. ¿Cuántos vasos hay en total?"),
+    # Another number in the reply, or one of them said again.
+    ("es", "¡Sí, son 30! Ahora: hay 4 mesas con 3 vasos en cada una. ¿Cuántos vasos hay?"),
+    ("es", "Hay 4 mesas con 3 vasos en cada una. ¿Cuántos vasos hay en total? Son 12."),
+    ("es", "Hay 4 mesas con 3 vasos en cada una. ¿Cuántos vasos hay? Cuenta de 3 en 3."),
+]
+
+
+def posed(checker):
+    return [expression for kind, expression, *_ in checker.calls if kind == "pose"]
+
+
+# --- through the tutor's reply and the student's turn --------------------------
+
+
+@pytest.mark.parametrize(
+    ("language", "words_said"),
+    [
+        ("es", "3, 6, 9, 12, son 12"),
+        ("es", "12 vasos"),
+        ("es", "3 + 3 = 6, 6 + 3 = 9, 9 + 3 = 12"),
+        ("en", "3, 6, 9, 12, it's 12"),
+        ("en", "12"),
+    ],
+)
+async def test_the_answer_to_a_story_nobody_posed_is_judged_the_first_time(language, words_said):
+    send = Recorder(
+        {"exercise": 7, "say": "Ask it and wait."},
+        {"verdict": "correct", "closed": True, "say": "Correct. Say so."},
+    )
+    platform = Platform(SESSION, send)
+    tutor = Tutor(language=language, gates=ScriptedGates(*[ALLOW] * 8), checker=platform)
+    await hear(tutor, Session(), "Ya." if language == "es" else "Ready.")
+    reply = await step(tutor, Model(STORY[language]), conversation(("user", "Ya.")))
+    assert words(reply) == STORY[language]
+    await the_tutor_said(tutor, STORY[language])
+
+    turn_ctx, _ = await spoken(tutor, Session(), words_said)
+
+    paths = [(path, body.get("expression", body.get("said"))) for _, path, body in send.calls]
+    assert paths[0] == ("/v1/agent/session/exercises", "4 × 3")
+    assert paths[1][0] == "/v1/agent/session/answers" and "12" in paths[1][1]
+    assert turn_ctx.items[-1].output == "Correct. Say so."
+    assert platform.exercise is None and len(paths) == 2
+
+
+async def test_a_wrong_answer_to_it_is_a_try_as_any_other():
+    checker = ScriptedChecker(posed="Ask it.", judged="Not yet. Give one hint.")
+    tutor = await tutor_with(STORY["es"], checker=checker)
+    await tutor._pose_what_was_asked(STORY["es"])
+
+    turn_ctx, _ = await spoken(tutor, Session(), "son 9 vasos")
+
+    assert [call for call in checker.calls if call[0] == "answer"] == [("answer", "son 9 vasos")]
+    assert turn_ctx.items[-1].output == "Not yet. Give one hint."
+
+
+# --- what is posed, and what is not -------------------------------------------
+
+
+@pytest.mark.parametrize(("language", "reply", "product"), PLAIN)
+async def test_the_plainest_story_is_posed(language, reply, product):
+    checker = ScriptedChecker(posed="Ask it.")
+    tutor = Tutor(language=language, gates=ScriptedGates(ALLOW), checker=checker)
+
+    await tutor._pose_what_was_asked(reply)
+
+    assert posed(checker) == [product] and checker.brought == [False]
+    call, output = calls_in(tutor.chat_ctx)
+    assert call.name == "pose_exercise" and output.output == "Ask it."
+
+
+@pytest.mark.parametrize(("language", "reply"), DOUBTFUL)
+async def test_with_any_doubt_nothing_is_posed(language, reply):
+    checker = ScriptedChecker(posed="Ask it.")
+    tutor = Tutor(language=language, gates=ScriptedGates(ALLOW), checker=checker)
+
+    await tutor._pose_what_was_asked(reply)
+
+    assert checker.calls == [] and calls_in(tutor.chat_ctx) == []
+    # The same tutor does pose one: it is this story that is in doubt.
+    await tutor._pose_what_was_asked(STORY[language])
+    assert posed(checker) == ["4 × 3"]
+
+
+@pytest.mark.parametrize(
+    ("said", "expected"),
+    [
+        # Theirs, in one message or in two.
+        (("Mi problema dice que hay 4 mesas con 3 vasos en cada una",), []),
+        (("Tengo 4 mesas", "y 3 vasos en cada mesa"), []),
+        # Their numbers of something else, as in the count of another one.
+        (("Quiero practicar",), ["4 × 3"]),
+        (("3, 6, 9, 12, son 12", "y 4 grupos"), ["4 × 3"]),
+    ],
+)
+async def test_a_story_of_the_students_own_stays_with_the_model(said, expected):
+    checker = ScriptedChecker(posed="Ask it.")
+    lines = [line for words_said in said for line in ("Cuéntame.", words_said)]
+    tutor = await tutor_with(*lines, checker=checker)
+
+    await tutor._pose_what_was_asked(STORY["es"])
+
+    assert posed(checker) == expected
+
+
+async def test_in_a_session_over_their_exam_the_questions_are_the_platforms():
+    checker = ScriptedChecker(posed="Ask it.")
+    tutor = Tutor(
+        language="es",
+        gates=ScriptedGates(ALLOW),
+        checker=checker,
+        reviewed=Reviewed(show=None),
+    )
+
+    await tutor._pose_what_was_asked(STORY["es"])
+    assert posed(checker) == []
+    # What is asked as a computation is posed there as before.
+    await tutor._pose_what_was_asked("¿Cuánto es 4 por 3?")
+    assert posed(checker) == ["4 × 3"]
+
+
+async def test_with_an_exercise_open_no_story_takes_its_place():
+    checker = ScriptedChecker(posed="Ask it.")
+    tutor = Tutor(language="es", gates=ScriptedGates(ALLOW), checker=checker)
+    await tutor._pose_what_was_asked("¿Cuánto es 5 por 6?")
+
+    await tutor._pose_what_was_asked(STORY["es"])
+
+    assert posed(checker) == ["5 × 6"]
