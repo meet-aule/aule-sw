@@ -224,6 +224,36 @@ def test_in_doubt_nothing_is_added(language, heard, asked):
     assert said == (LINES[language]["unsure"][0] if asked else "")
 
 
+@pytest.mark.parametrize(
+    ("heard", "asks"),
+    [
+        ("¿está bien o está mal?", True),
+        ("está bien o mal", True),
+        ("¿Está bien?", True),
+        ("pero ¿está bien o no?", True),
+        ("no me dijiste si está bien", True),
+        ("dime si mi respuesta es correcta", True),
+        ("¿lo hice bien, Aule?", True),
+        ("is it right or wrong?", True),
+        ("Is that right?", True),
+        ("am I right?", True),
+        ("tell me if it is right", True),
+        # It agrees, or has an answer or something else with it.
+        ("está bien", False),
+        ("sí, está bien", False),
+        ("ok", False),
+        ("¿es 10, está bien?", False),
+        ("¿está bien si paramos?", False),
+        ("¿está bien si uso la barra?", False),
+        ("¿bien o te ayudo?", False),
+        ("that's right", False),
+        ("is it okay to stop?", False),
+    ],
+)
+def test_who_asks_only_whether_they_are_right_is_read(heard, asks):
+    assert next_step.asks_if_right(heard) is asks
+
+
 # Read by what looks for an exercise in a reply, a line is none.
 @pytest.mark.parametrize("language", ["es", "en"])
 def test_no_line_is_taken_for_an_exercise(language):

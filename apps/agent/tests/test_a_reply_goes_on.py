@@ -187,6 +187,77 @@ async def test_a_right_answer_is_told_so_and_not_asked_whether_to_stop(
     assert [line for line, *_ in session.said] == [f"{solved} {goes_on}"]
 
 
+async def insists(tutor, said):
+    """What is heard after a turn that the model only answers with end_session."""
+    session = Session()
+    await spoken(tutor, session, said)
+    assert await end_session(tutor, session) == NOT_ENDED and session.said == []
+    assert await end_session(tutor, session) == ToolResult(SESSION_GOES_ON, reply_required=False)
+    ((line, *_),) = session.said
+    await after(tutor, line)
+    return line
+
+
+IF_RIGHT = {"es": "¿está bien o está mal?", "en": "is it right or wrong?"}
+
+
+# Regression: #976. A right mean was followed by whether to stop, and so was «¿está bien o
+# está mal?». That was read as a yes with a doubt: the second one closed the session.
+@pytest.mark.parametrize("language", ["es", "en"])
+async def test_who_asks_if_it_was_right_is_told_so_each_time(language):
+    checker = ScriptedChecker(judged="Correct. Say so.", closes=True, right=True)
+    checker.exercise = OpenExercise(8, "40 ÷ 4")
+    tutor, _ = talking(language, checker=checker)
+    closed = []
+    tutor.on_goodbye = lambda: closed.append("closed")
+
+    lines = [await insists(tutor, said) for said in ("10", *[IF_RIGHT[language]] * 2)]
+
+    assert all(line.startswith(SOLVED[language]) for line in lines)
+    assert all(one != other for one, other in itertools.pairwise(lines)) and closed == []
+
+
+async def test_after_whether_to_stop_they_are_told_so_too():
+    checker = ScriptedChecker(judged="Correct. Say so.", closes=True, right=True)
+    tutor, _, _ = reviewing(BOXES, checker=checker)
+    closed, session = [], Session()
+    tutor.on_goodbye = lambda: closed.append("closed")
+    await spoken(tutor, Session(), "24")
+    checker.exercise = OpenExercise(8, "5 × 7")
+    await spoken(tutor, session, "35")
+    # The exam ends on it: told that it is right, and then asked.
+    assert await end_session(tutor, session) == ToolResult(STOP_ASKED, reply_required=False)
+    asked = [line for line, *_ in session.said]
+    assert asked == [SOLVED["es"], REPLIES["stop_for_today"]["es"]]
+    await after(tutor, *asked)
+
+    for _ in range(2):
+        assert (await insists(tutor, IF_RIGHT["es"])).startswith(SOLVED["es"])
+    assert closed == []
+
+
+# The model goes on, and its reply does not say it either.
+async def test_the_reply_after_a_refused_end_says_that_it_was_right():
+    checker = ScriptedChecker(judged="Correct. Say so.", closes=True, right=True)
+    checker.exercise = OpenExercise(8, "40 ÷ 4")
+    tutor, _ = talking(checker=checker)
+    for said in ("10", IF_RIGHT["es"]):
+        session = Session()
+        await spoken(tutor, session, said)
+        assert await end_session(tutor, session) == NOT_ENDED
+        model = Model(*["El promedio reparte todo por igual."] * 2)
+        assert (await replying(tutor, model, said)).startswith(f"{SOLVED['es']} El promedio")
+        assert model.steps == []
+
+
+async def test_who_was_wrong_is_never_told_that_it_was_right():
+    checker = ScriptedChecker(judged="Incorrect. Give one hint.")
+    checker.exercise = OpenExercise(8, "40 ÷ 4")
+    tutor, _ = talking(checker=checker)
+    for said in ("9", IF_RIGHT["es"]):
+        assert SOLVED["es"] not in await insists(tutor, said)
+
+
 # Code did not read it as right: the model is to say how it went.
 async def test_an_answer_that_code_did_not_check_is_not_asked_whether_to_stop():
     tutor, _ = talking()

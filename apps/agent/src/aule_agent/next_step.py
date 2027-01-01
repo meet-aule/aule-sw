@@ -249,6 +249,32 @@ def not_now(heard: str, language: str) -> bool:
     return not of_the_work and (_OF_THEIR_OWN.search(said) is not None or len(said.split()) > _LONG)
 
 
+# «¿Está bien o está mal?», «pero dime si está bien», "was that right?": with nothing else
+# beside it. Said with neither a question mark nor an «o», «está bien» agrees.
+_IT_ES = r"(?:mi respuesta |la respuesta |lo que (?:dije|puse|hice) |es[oa] )?"
+_IS_IT_ES = rf"{_IT_ES}(?:(?:esta|estaba|estuvo|es|era|lo hice|quedo|salio) )?"
+_SO_OR_NOT_ES = r"(?:bien|mal|correct[oa]|incorrect[oa])"
+_IS_IT_EN = r"(?:(?:is|was) (?:it|that|this|my answer) |am i |did i get (?:it|that) )?"
+_SO_OR_NOT_EN = r"(?:right|wrong|correct|incorrect|ok(?:ay)?)"
+_IF_RIGHT = re.compile(
+    r"(?P<before>(?:(?:y|pero|entonces|ok(?:ay)?|ya|si|profe|aule|oye|and|but|so|yes|hey) )*"
+    r"(?P<told>(?:no me (?:dijiste|has dicho|dices)|dime|me dices|quiero saber|tell me"
+    r"|you didn t (?:say|tell me)) (?:si|if|whether) )?)"
+    rf"(?:{_IS_IT_ES}{_SO_OR_NOT_ES}(?P<or>(?: o (?:no|{_IS_IT_ES}{_SO_OR_NOT_ES}))?)"
+    rf"|{_IS_IT_EN}{_SO_OR_NOT_EN}(?P<or_en>(?: or (?:not|{_IS_IT_EN}{_SO_OR_NOT_EN}))?)"
+    r"|(?:it|that|my answer) (?:is|was) (?:right|wrong|correct)(?P<or_it>(?: or not)?))"
+    r"(?: (?:aule|profe|dime|por favor|porfa|please))*"
+)
+
+
+def asks_if_right(heard: str) -> bool:
+    """Whether all that the student's turn does is ask whether their answer is right."""
+    asked = _IF_RIGHT.fullmatch(" ".join(re.findall(r"\w+", _bare(heard))))
+    if asked is None:
+        return False
+    return "?" in heard or any(asked[part] for part in ("told", "or", "or_en", "or_it"))
+
+
 # --- the line ------------------------------------------------------------------------
 
 

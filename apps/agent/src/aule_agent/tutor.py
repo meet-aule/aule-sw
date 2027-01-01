@@ -442,6 +442,12 @@ class _Turn:
     asked_to_stop: bool = False
     # Whether they ask for one more first: it is not the turn to stop in.
     one_more: bool = False
+    # Whether all it does is ask if their answer is right (``next_step.asks_if_right``),
+    # and whether code had found it so: in the turn before, or before others that only ask.
+    asks_if_right: bool = False
+    right_before: bool = False
+    # Whether an end was refused in it, so that its reply says first that they are right.
+    told_first: bool = False
     # The line said after its reply, which left them nothing to do (``next_step``).
     then: str = ""
     # Its reply before it was said short (``Tutor._short``): what is left out
@@ -469,6 +475,11 @@ class _Turn:
     # said (``Review.follows``): not before, as it may never be.
     exam_reply: str = ""
     follows: Review | None = None
+
+    @property
+    def answered_right(self) -> bool:
+        """Whether code found right what they answer in it, or what it asks about."""
+        return self.right_told or (self.asks_if_right and self.right_before)
 
 
 @dataclass(frozen=True, eq=False)
@@ -2081,7 +2092,7 @@ class Tutor(Agent):
         just answered is right, or, with only a mistake said for them to
         correct, what is. "" when nothing is due."""
         review = turn.review
-        if turn.right_told or (review and (review.right or review.news == "reached")):
+        if turn.answered_right or (review and (review.right or review.news == "reached")):
             return SOLVED[self._language]
         return review.owes if review is not None else ""
 
@@ -2173,21 +2184,29 @@ class Tutor(Agent):
             return None
         # That it happened only: never the question nor what was said.
         logger.info("an end nothing backed goes on", extra={"exam": bool(due)})
-        if not stays and turn.held_to_it:
-            # It insists: a fixed line goes on in its place.
+        if due or (stays and not turn.answered_right):
+            return due or NOT_ENDED
+        if turn.held_to_it:
+            # It insists: a fixed line goes on in its place, and not the one just said.
             turn.end_asked = True
-            ways = next_step.LINES[self._language]
-            turn.then = ways["over"][1] if turn.right_told else ways["unsure"][0]
+            lines, last = next_step.LINES[self._language], self._last_line()
+            ways = lines["over"][1:] if turn.answered_right else lines["unsure"]
+            turn.then = next(way for way in ways if not last.endswith(way))
             self._in_background(self._says(f"{self._due_of_the_exam(turn)} {turn.then}".strip()))
             return ToolResult(SESSION_GOES_ON, reply_required=False)
-        turn.held_to_it = turn.held_to_it or not stays
-        return due or NOT_ENDED
+        turn.held_to_it = True
+        if turn.answered_right:
+            turn.told_first, turn.to_tell = True, turn.to_tell or ""
+        return NOT_ENDED
 
     def _answers_the_work(self, turn: _Turn) -> bool:
-        """Whether the turn answers the work, and not whether to stop: they are
-        told first how it went. Not the answer that ends the exam: that one is
-        said to be right, and then they are asked (``_due_of_the_exam``)."""
+        """Whether the turn answers the work, and not whether to stop, or asks
+        whether it is right: they are told first how it went. Not the answer
+        that ends the exam: that one is said to be right, and then they are
+        asked (``_due_of_the_exam``)."""
         review = turn.review
+        if turn.asks_if_right:
+            return True
         if turn.to_the_work or (review and (review.right or review.news == "reached")):
             return False
         return turn.right_told or answers.mentions_quantity(turn.heard, self._language)
@@ -2285,6 +2304,7 @@ class Tutor(Agent):
         that request and the one after the gates carry the same notes."""
         turn.may_stop = farewell.speaks_of_stopping(text)
         turn.one_more = farewell.one_more_first(text)
+        turn.asks_if_right = next_step.asks_if_right(text)
         half_agreed, self._half_agreed = self._half_agreed, False
         if not self._asked_whether_to_stop():
             last = self._last_line()
@@ -2296,7 +2316,8 @@ class Tutor(Agent):
                 self._stays = self._stays or farewell.answer_to_stopping(text) == "no"
             self._stays = self._stays and not turn.one_more
             return
-        answer = farewell.answer_to_stopping(text)
+        # «¿Está bien o está mal?» was read as a yes with a doubt: asked twice, it closed.
+        answer = "" if turn.asks_if_right else farewell.answer_to_stopping(text)
         if answer == "maybe" and half_agreed:
             # They are asked again once, and never the same twice running.
             answer = "yes"
@@ -2575,6 +2596,7 @@ class Tutor(Agent):
             passed=passed,
             review=self._review and self._review.again(),
             that=self._turn.misread.whose if self._turn.misread else (),
+            right_before=self._turn.answered_right,
         )
         _ANSWERING.set((self, self._turn))
         return self._turn
@@ -6666,9 +6688,9 @@ class Tutor(Agent):
         if review is not None and not review.done:
             return review.comes_next(said, self._language)
         if self._checker is not None and (exercise := self._checker.exercise) is not None:
-            still = not (turn.right_told or self._asked_something_else(exercise))
+            still = not (turn.answered_right or self._asked_something_else(exercise))
             return ("open" if still else "unsure"), 0
-        return ("over" if review is not None or turn.right_told else "unsure"), 0
+        return ("over" if review is not None or turn.answered_right else "unsure"), 0
 
     def _says_it_is_right(self, turn: _Turn, said: str) -> str:
         """The reply to a turn whose answer code found right, which has to say
@@ -6676,8 +6698,9 @@ class Tutor(Agent):
         not knowing. Asked again once, as a reply that goes over an answered
         question of the exam is (``_backed``), and then with the same fixed
         lines: before what it says, or in place of one that refuses the answer.
-        A session over their exam has its own rule (``review``)."""
-        if turn.to_tell is None or turn.review is not None:
+        A session over their exam has its own rule (``review``), unless an end was
+        refused in the turn."""
+        if turn.to_tell is None or (turn.review is not None and not turn.told_first):
             return said
         if claims.takes(said, turn.to_tell, self._language):
             turn.to_tell = None
