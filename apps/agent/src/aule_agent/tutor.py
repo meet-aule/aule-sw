@@ -3790,7 +3790,7 @@ class Tutor(Agent):
                     verified = step
                     if not step.facts and (exercise is None or (off_it and not brought)):
                         verified = self._asked_of_a_bar(turn, words)
-                    # Their answer to what was asked of the bars, when it is not that.
+                    # Their answer to what was asked aloud, when code cannot judge it.
                     another = verified.last if not verified.facts else ""
                     if not verified.facts:
                         verified = claims.check(
@@ -3801,7 +3801,13 @@ class Tutor(Agent):
                             leave=posed,
                             last="" if answers_a_line else self._said_since_the_student("\n"),
                             asked=self._said_since_the_student(shown=False) if alone else None,
+                            since=None if answers_a_line else self._asked_since(),
                         )
+                    if not (verified.facts or verified.unsure or another) and (
+                        exercise is None or (off_it and not brought)
+                    ):
+                        total = self._total_of_groups(turn, words)
+                        verified, another = total if total.facts else verified, total.last
                     verified = _said_exactly(verified, words, self._language)
                     if answers_a_line:
                         # What was asked is not at hand either: a right sum
@@ -3814,7 +3820,7 @@ class Tutor(Agent):
                         if not another:
                             return []
                         # No verdict: told nothing, the model may say that it is right.
-                        logger.info("an answer over the chart was not checked")
+                        logger.info("an answer was not checked")
                         said = words[: answers.MAX_SAID_CHARS]
                         return await self._kept_check(said, claims.not_checked(another).strip())
                     await self._verified_in_the_exam(turn)
@@ -3859,6 +3865,39 @@ class Tutor(Agent):
             )
             return []
 
+    def _product_asked(
+        self, said: Sequence[tuple[bool, str]]
+    ) -> tuple[str, tuple[int, int] | None]:
+        """What the tutor told last in ``said``, all the conversation, and the product
+        it asks, None for anything else (``equal_groups.last_asked``)."""
+        recent = [*said[-WORK_AT_HAND_MESSAGES:]]
+        while recent and recent[-1][0]:
+            # The student's turn may be in the conversation already.
+            recent.pop()
+        return equal_groups.last_asked(recent, self._language)
+
+    def _total_of_groups(self, turn: _Turn, words: str) -> claims.Checked:
+        """The student's answer to how many there are in the equal groups that the
+        tutor asked aloud (``claims.total_of_groups``), when they say no operation:
+        told nothing, the model said that 25 was right for 4 rows of 5. Not of a
+        question of the exam, nor of the exercise open, which the platform judges."""
+        if turn.after_a_stop or self._after_a_fixed_line() or self._is_of_the_exam(turn):
+            return claims.Checked()
+        told, product = self._product_asked(
+            [
+                (item.role == "user", item.text_content or "")
+                for item in self.chat_ctx.items
+                if item.type == "message" and item.role in ("user", "assistant")
+            ]
+        )
+        exercise = self._checker.exercise if self._checker is not None else None
+        if product is None or (
+            exercise is not None
+            and (exercise.probe or answers.value(exercise.expression) == product[0] * product[1])
+        ):
+            return claims.Checked()
+        return claims.total_of_groups(words, product, told, self._language)
+
     def _held_to_the_question(
         self, turn: _Turn, verified: claims.Checked, words: str
     ) -> claims.Checked:
@@ -3877,10 +3916,7 @@ class Tutor(Agent):
             for item in self.chat_ctx.items
             if item.type == "message" and item.role in ("user", "assistant")
         ]
-        recent = said[-WORK_AT_HAND_MESSAGES:]
-        while recent and recent[-1][0]:
-            recent.pop()
-        told, product = equal_groups.last_asked(recent, self._language)
+        told, product = self._product_asked(said)
         answer = claims.of_a_product(verified, words, told, product, self._language)
         if answer.aside:
             return answer
@@ -4642,6 +4678,22 @@ class Tutor(Agent):
                 tutors += [question.text, f"exam question {question.number}"]
         return theirs[::-1], tutors[::-1]
 
+    def _asked_since(self) -> claims.Since | None:
+        """The product the tutor asked last, and which of the lines at hand
+        (``_work_at_hand``) are from before it. None while a question of their exam
+        is open: what answers it was asked before any other."""
+        if self._review is not None and not (self._review.done or self._review.reached):
+            return None
+        said: list[tuple[bool | None, str]] = []
+        for item in reversed(self.chat_ctx.items):
+            if len(said) >= WORK_AT_HAND_MESSAGES:
+                break
+            if item.type == "message" and item.role in ("user", "assistant"):
+                said.append((item.role == "user", item.text_content or ""))
+            elif item.type == "function_call" and item.name == "show":
+                said.append((None, "\n".join(_shown_lines(item.arguments))))
+        return claims.asked_since(said[::-1], self._language)
+
     def _words_answered(self, chat_ctx: llm.ChatContext) -> str:
         """The student's words that a reply asked with ``chat_ctx`` answers, "" when it
         answers a page of exercises as a model copied it."""
@@ -4657,7 +4709,7 @@ class Tutor(Agent):
         answered included (``claims.slips``); with ``words``, those of a turn
         that is not in the conversation yet. Never raises: a reply is not lost
         to it."""
-        said: list[tuple[bool, str]] = []
+        said: list[tuple[bool | None, str]] = []
         for item in chat_ctx.items:
             if item.type == "message" and item.id in self._homework:
                 # A page of exercises as a model copied it, not what they say.
@@ -4665,22 +4717,22 @@ class Tutor(Agent):
             if item.type == "message" and item.role in ("user", "assistant"):
                 said.append((item.role == "user", item.text_content or ""))
             elif item.type == "function_call" and item.name == "show":
-                said.append((False, "\n".join(_shown_lines(item.arguments))))
+                said.append((None, "\n".join(_shown_lines(item.arguments))))
             elif item.type == "function_call" and item.name == "pose_exercise":
                 with contextlib.suppress(ValueError, AttributeError):
-                    said.append((False, str(json.loads(item.arguments).get("expression", ""))))
+                    said.append((None, str(json.loads(item.arguments).get("expression", ""))))
         said = [*said[-WORK_AT_HAND_MESSAGES:], *([(True, words)] if words else [])]
         # What the problem at hand has: the drawing up and the exam's question.
-        given = [(False, claims.numbers_in(self._up(turn)[1]))]
+        given: list[tuple[bool | None, str]] = [(None, claims.numbers_in(self._up(turn)[1]))]
         if turn.review is not None:
             # A mistake said on purpose is no number of the problem.
             said = [
                 (own, line if own else turn.review.without_mistakes(line)) for own, line in said
             ]
             if not (turn.review.done or turn.review.reached):
-                given.append((False, turn.review.asked.text))
+                given.append((None, turn.review.asked.text))
         try:
-            found = claims.slips([*given, *said], self._language)
+            found = claims.slips([*given, *said], self._language, exam=self._is_of_the_exam(turn))
         except Exception as error:
             logger.warning("slips not read", extra={"error": type(error).__name__})
             return ()
@@ -4762,7 +4814,9 @@ class Tutor(Agent):
                 told += self._slips_told(turn, turn.words, exercise, told)
             if told == UNCHECKED and not of_it and not turn.after_a_stop:
                 with contextlib.suppress(Exception):
-                    verified = claims.check(said, *self._work_at_hand(), self._language)
+                    verified = claims.check(
+                        said, *self._work_at_hand(), self._language, since=self._asked_since()
+                    )
                     verified = _said_exactly(verified, f"{turn.words}\n{said}", self._language)
                     if verified.facts:
                         turn.verified = self._held_to_the_question(turn, verified, said)
@@ -5539,6 +5593,7 @@ class Tutor(Agent):
                 *self._work_at_hand(),
                 self._language,
                 last=self._said_since_the_student(),
+                since=self._asked_since(),
             ).facts
             wrong = [fact for fact in facts if not fact.right]
             if wrong:

@@ -432,12 +432,42 @@ _TAKES_BACK = re.compile(
 _ASKS_IF_SO = re.compile(r"¿? *\b(?:no|verdad|cierto|right|si) *\?")
 
 
-# What leaves a number for a part of a count, or in doubt: «30 y sigo contando», «no sé, 30».
-_NOT_YET = re.compile(
-    r"\b(?:sigo|seguimos|voy|vamos|van|llev\w+|falta\w*|(?:todavia|aun) no|por ahora|hasta|so far"
-    r"|up to|yet|still \w+ing|keep|left|no (?:lo )?se|no estoy segur[oa]|quizas?|tal vez|maybe"
-    r"|perhaps|not sure|don ?['’]?t know)\b"
+# What leaves a number for where a count is, and not its end: «llevo 15», "15 so far".
+_STILL_COUNTING = re.compile(
+    r"\b(?:sigo|seguimos|voy|vamos|van|llev\w+|falta\w*|(?:todavia|aun) no|por ahora|hasta|so far|"
+    r"up to|yet|still \w+ing|keep|left)\b"
 )
+_IN_DOUBT = re.compile(
+    r"\b(?:no (?:lo )?se|no estoy segur[oa]|quizas?|tal vez|maybe|perhaps|not sure|"
+    r"don ?['’]?t know)\b"
+)
+
+
+def still_counting(said: str) -> bool:
+    """Whether the number that the student says may be a part of what they count."""
+    return _STILL_COUNTING.search(plain(said)) is not None
+
+
+def in_doubt(said: str) -> bool:
+    """Whether the student says that they do not know, or are not sure."""
+    return _IN_DOUBT.search(plain(said)) is not None
+
+
+def without_doubts(said: str) -> str:
+    """What the student says, in ``plain`` letters and as long as it was, with no more of
+    their doubt than a pause."""
+    return _IN_DOUBT.sub(lambda doubt: ";".ljust(len(doubt[0])), said)
+
+
+def counts_the_groups(said: str, number: str, language: str) -> bool:
+    """Whether ``number``, in what the student says, is how many groups there are or how many
+    are in one: «6 filas», «cada fila tiene 6», "6 in each row"."""
+    it, one = rf"\b{re.escape(number)}\b(?![.,/]\d)", r"\b(?:cada|each|every|per)\b"
+    said = answers.in_digits(plain(said), language)[0]
+    return (
+        re.search(rf"{it} {_GROUP[language]}\b|{it}[^.,;:!?\d]*{one}|{one}[^.,;:!?\d]*{it}", said)
+        is not None
+    )
 
 
 def takes_back(said: str) -> bool:
@@ -449,7 +479,7 @@ def plainly_given(words: str, number: str, language: str) -> bool:
     """Whether ``number``, one that a turn says, is given as the answer in it: not a part of
     a count («llevo 17»), in doubt («no sé, 30»), or taken back after it («30, me equivoqué»)."""
     after = answers.in_digits(words, language)[0].rpartition(number)[2]
-    return not _NOT_YET.search(plain(words)) and not takes_back(after)
+    return not (still_counting(words) or in_doubt(words) or takes_back(after))
 
 
 def of_others(said: str) -> bool:
