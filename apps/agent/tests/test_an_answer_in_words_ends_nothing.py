@@ -27,6 +27,8 @@ ANSWERS = [
     ("es", RED, "red"),
     ("es", "¡Muy bien! Ahora lee esta oración en voz alta: «The cat is black.»", "ok"),
     ("es", "Ahora lee esta oración en voz alta: «The cat is black.»", "the cat is black"),
+    ("es", "Muy bien. Ahora repite: blue.", "ok"),
+    ("en", "Now read: el sol sale.", "ok"),
     ("en", "How do you say «cat» in Spanish?", "gato"),
     ("en", "Repeat after me: «perro».", "perro"),
     # Reading and writing.
@@ -60,7 +62,7 @@ async def test_they_are_told_how_it_went_and_not_asked_whether_to_stop(language,
 
 # «Mejor sigamos con tu tarea. ¿En qué te ayudo?» was all that followed.
 @pytest.mark.parametrize("earlier", ["", "dame otro"])
-@pytest.mark.parametrize(("language", "asked", "said"), ANSWERS[1:5])
+@pytest.mark.parametrize(("language", "asked", "said"), ANSWERS[1:7])
 async def test_with_an_empty_reply_after_it_the_line_goes_on(language, asked, said, earlier):
     tutor, _ = talking(language)
     if earlier:
@@ -91,7 +93,12 @@ async def test_a_reply_that_only_offers_to_stop_gives_way_to_the_line():
         ("es", [RED], "ya no quiero más", STOP_ASKED),
         ("es", [RED], LEAVING["es"], SESSION_CLOSING),
         ("en", ["What is «rojo» in English?"], "I'm tired", STOP_ASKED),
+        ("es", [RED], "me aburro", STOP_ASKED),
+        ("en", ["What is «rojo» in English?"], "I'm bored", STOP_ASKED),
         # A no to going on, and what is said to an offer to stop.
+        ("es", ["¿Quieres seguir?"], "no", STOP_ASKED),
+        ("es", ["¡Muy bien! ¿Quieres seguir con más ejercicios?"], "no quiero", STOP_ASKED),
+        ("en", ["Do you want to keep going?"], "no thanks", STOP_ASKED),
         ("es", [LINES["es"]["over"][0]], "no", STOP_ASKED),
         ("es", ["¿Tienes alguna duda?"], "no, gracias", STOP_ASKED),
         ("en", ["Any other questions?"], "nope", STOP_ASKED),
@@ -130,6 +137,10 @@ async def test_the_end_of_the_exam_is_asked_about_as_before():
         ("¿Cómo se dice «thank you» en español?", "gracias", True),
         ("¿Cuál es la idea principal?", "no sé", True),
         ("¿Quieres una pista?", "no", True),
+        ("Do you want another example?", "no", True),
+        ("¿Hay otra palabra que rime con «gato»?", "no", True),
+        ("¿Cómo se sentía el zorro?", "aburrido", True),
+        ("¿Quieres seguir?", "sí", True),
         ("Traduce «blue».", "azul", True),
         ("Spell «house» for me.", "h o u s e", True),
         ("¿Algo más?", "nada", False),
@@ -140,3 +151,42 @@ async def test_the_end_of_the_exam_is_asked_about_as_before():
 )
 def test_what_answers_the_tutor(line, said, answers):
     assert answers_it(said, line) is answers
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "¿Quieres seguir?",
+        "¿Quieres seguir con más ejercicios?",
+        "¿Quieres otra?",
+        "¿Quieres que sigamos?",
+        "¿Seguimos?",
+        "¿Vamos con otra?",
+        "¿Hacemos otra?",
+        "Do you want to keep going?",
+        "Do you want another one?",
+        "Want to try one more?",
+        "Shall we do another?",
+        "Ready for the next one?",
+    ],
+)
+def test_a_no_to_going_on_is_no_answer_to_the_work(line):
+    for no in ("no", "nop", "ya no", "no quiero", "mejor no", "no thanks", "I don't want to"):
+        assert not answers_it(no, line), no
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Repite: good morning.",
+        "Lee: the sun is hot.",
+        "Ahora repite: blue.",
+        "Escribe: I am ten years old.",
+        "Repeat: the sky is blue.",
+        "Now say: perro.",
+    ],
+)
+def test_what_follows_a_colon_is_asked_of_them(line):
+    assert answers_it("ok", line)
+    # Not when the tutor only tells them so.
+    assert not answers_it("ok", "Mira: 5 por 3 son 15.")
