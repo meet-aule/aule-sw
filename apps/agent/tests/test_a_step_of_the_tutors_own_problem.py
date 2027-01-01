@@ -90,7 +90,7 @@ async def test_the_exams_own_question_keeps_its_note(questions):
 
 
 async def test_the_note_is_the_same_once_their_answer_took_the_exam_on():
-    # The checker finds it right, and from there the turn is of the exam's next question.
+    # The checker finds it right, and from there what waits is the exam's next question.
     checker = ScriptedChecker(judged="Correct. Say so.", closes=True, right=True)
     tutor, _, _ = reviewing(RULER, NEXT_ONE, checker=checker)
     await spoken(tutor, Session(), WELL_DONE["es"][0])
@@ -103,7 +103,7 @@ async def test_the_note_is_the_same_once_their_answer_took_the_exam_on():
 
     turn = tutor._turn
     assert checker.calls == [("answer", "5,40")]
-    assert turn.review.news == "next" and tutor._is_of_the_exam(turn)
+    assert turn.review.news == "next" and turn.review.being_answered
     told = calls_in(turn_ctx)[-1].output
     assert told == f"{VERIFIED} Right: 3,80 + 1,60 = 5,40. {ONLY_THE_SUM}"
     assert tutor._facts_told(turn) == told
