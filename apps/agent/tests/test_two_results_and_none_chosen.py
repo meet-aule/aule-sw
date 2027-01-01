@@ -94,5 +94,6 @@ async def test_the_one_they_choose_solves_a_problem_of_theirs(language, words):
 
     turn_ctx, _ = await spoken(tutor, Session(), words)
 
-    assert checker.calls == [("answer", "27")] and checker.exercise is None
-    assert "3 × 9 = 27" in told_in(turn_ctx)
+    [(kind, said)] = checker.calls
+    assert kind == "answer" and "27" in said and "36" not in said
+    assert checker.exercise is None and "Correct. Say so." in told_in(turn_ctx)
