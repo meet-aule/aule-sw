@@ -78,6 +78,7 @@ from . import (
     mascot_voice,
     not_yet,
     notice,
+    prices,
     right_answer,
     visuals,
 )
@@ -1726,6 +1727,8 @@ class Tutor(Agent):
         # like it: code registered it from the tutor's own words
         # (``_pose_what_was_asked``), or it was open when the answer was reached.
         self._a_step: int | None = None
+        # The exercise open that code took from a story of prices (``prices``), by its id.
+        self._of_prices: int | None = None
         # The greeting said, when it asks about the student's day.
         self._asked_their_day = ""
         # Whether the student was asked whether to stop, and said no; and
@@ -4038,6 +4041,8 @@ class Tutor(Agent):
                 return
             expression = answers.asked_computation(said, self._language)
             expression = expression or self._told_in_groups(said)
+            of_prices = expression is None
+            expression = expression or self._told_in_prices(said)
             if expression is None:
                 return
             async with self._checking:
@@ -4048,6 +4053,7 @@ class Tutor(Agent):
                 )
                 opened = checker.exercise
                 self._a_step = opened.id if opened is not None else None
+                self._of_prices = self._a_step if of_prices else None
                 self._note_the_pose(opened)
             posed = _pose_pair(expression, told or UNCHECKED)
             context = self.chat_ctx.copy()
@@ -4083,6 +4089,18 @@ class Tutor(Agent):
             return None
         theirs = self._told_by_the_student(before=drawn)
         return None if drawn_groups.is_theirs(drawn, theirs, language) else product
+
+    def _told_in_prices(self, said: str) -> str | None:
+        """The sum of two prices that a reply ends by asking, or the change of a payment
+        (``prices.asked``). None for what the student told or has in their homework, and
+        for a question of their exam."""
+        if self._asks_of_the_exam(said):
+            return None
+        operation = prices.asked(said, self._language)
+        if operation is None:
+            return None
+        theirs = self._told_by_the_student()
+        return None if prices.is_theirs(said, theirs, self._language) else operation
 
     def _drawn_to_count(self) -> Mapping[str, object] | None:
         """The drawing up, None while another, or none, is on its way there."""
@@ -4180,12 +4198,17 @@ class Tutor(Agent):
         platform asked, or a pose of something else was not taken, both until
         the exercise is posed again; or what the tutor said and showed since
         the student's last message names numbers other than the exercise's
-        own and its steps' (``answers.names_other_numbers``). The student's
+        own and its steps' (``answers.names_other_numbers``), or asks for a part of a
+        story of prices («¿cuántos soles hay?», ``prices.asks_a_part``). The student's
         reply answers that, and is left to the model, whose own check still
         reaches the platform when it may be a step (``_is_left_behind``)."""
         return (
             exercise.aside
             or exercise.id == self._posed_elsewhere
+            or (
+                exercise.id == self._of_prices
+                and prices.asks_a_part(self._said_since_the_student(shown=False), self._language)
+            )
             or (
                 answers.names_other_numbers(
                     answers.without_the_denied(

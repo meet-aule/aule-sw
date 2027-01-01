@@ -213,6 +213,34 @@ async def test_the_answer_is_judged_the_first_time(language, story, expression, 
 
 
 @pytest.mark.parametrize(
+    ("asks", "words", "goes"),
+    [
+        # A part of the work is no try at the whole, right or wrong.
+        ("Primero junta los soles. ¿Cuántos hay?", "5", []),
+        ("¿Cuánto suman los céntimos?", "130", []),
+        ("Casi. Suma solo los soles.", "4", []),
+        ("¿Cuántos años tienes?", "10", []),
+        # The whole again is.
+        ("Casi. ¿Cuánto cuestan los dos?", "6,30", ["6,30"]),
+        ("Casi. ¿Cuánto te sale ahora?", "6,30", ["6,30"]),
+        ("Casi. Revisa los céntimos.", "6,30", ["6,30"]),
+    ],
+)
+async def test_a_part_of_the_sum_is_no_try_at_it(asks, words, goes):
+    tutor, checker = over("es")
+    await tutor._pose_what_was_asked(BOTH["es"])
+    await the_tutor_said(tutor, BOTH["es"])
+    context = tutor.chat_ctx.copy()
+    context.add_message(role="user", content=["a ver"])
+    await tutor.update_chat_ctx(context)
+    await the_tutor_said(tutor, asks)
+
+    await spoken(tutor, Session(), words)
+
+    assert sent(checker) == goes
+
+
+@pytest.mark.parametrize(
     ("words", "goes"),
     [
         ("6 con 30", "6,30"),
