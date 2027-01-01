@@ -192,6 +192,16 @@ _BETWEEN_ADDED = re.compile(r"(?<=\d)(?:,\s|\s)[^\d]*(?=\d)")
 # 40 x 36" nor "2. Suma") and the second half of an operation cut in two.
 _STARTS_WITH_A_NUMBER = re.compile(r"\s*[-−–*·•]?\s*\d")
 _CUT_AT_RESULT = re.compile(rf"{_GIVING}$", re.IGNORECASE)
+# Between two numbers that are of two things, and no count: «la primera 24, la segunda 27».
+_OF_ANOTHER = re.compile(
+    r"\b(?:primer[oa]?|segund[oa]|tercer[oa]?|cuart[oa]|quint[oa]|[uú]ltim[oa]|para|faltan?|"
+    r"quedan?|first|second|third|fourth|fifth|last|for|need|left)\b",
+    re.IGNORECASE,
+)
+# Right before a number they give as their result, whatever came before it: "son 25".
+_GIVES_NEXT = re.compile(
+    rf"(?:{_GIVING}|{_GOT}|\b(?:hay|there\s+are|it['’]?s|that['’]?s))\s*$", re.IGNORECASE
+)
 _RESULT_BELOW = re.compile(rf"\s*-?{_NUMBER}(?:\s*[.,;!?…]*\s*|,?\s+[^\W\d][^\d]*)")
 _CUT_AT_SIGN = re.compile(rf"\d\s*(?:[+*×·÷x]|\b(?:{_WORD_SIGN}))$", re.IGNORECASE)
 # These also close a title ("Reto 5:", "3 -"): the line below says its result.
@@ -1054,7 +1064,10 @@ def check(
     lone: list[bool] = []
     at_hand = [*before, *(item for item in read.items if item.operation)]
     counted = {stem(word) for line in (*theirs, *tutors, last) for word in _words_in(line)}
+    passed = _passed_over(read, at_hand)
     for number in read.alone:
+        if number.start in passed:
+            continue
         if (
             number.start in read.spelled
             and number.value not in results
@@ -1124,6 +1137,66 @@ def check(
         aside=aside,
         unsure=tuple(unsure),
     )
+
+
+def _passed_over(read: _Read, at_hand: Sequence[_Item]) -> set[int]:
+    """Where the numbers start that a count goes through, right or wrong: the 27 of
+    «9, 18, 27, 36. son 36, es 3 x 9» comes to 3 × 9 and is not their answer. The one it
+    ends in is, unless they give another right after: «9, 18, 27. son 25». Numbers that
+    answer an operation each are no count: «24, 27, 30» for 3 × 8, 3 × 9 and 3 × 10."""
+    said = [item for item in read.items if not item.operation and item.value is not None]
+    worth = {operation.value for operation in at_hand}
+    # A result given for an operation of its own is not one of the count.
+    theirs = {result.start for _, result in read.given}
+    passed: set[int] = set()
+    for start in range(len(said)):
+        for after in said[start + 1 : start + 3]:
+            count = _count_from(read.text, said, start, after, theirs)
+            if len(count) < 3 or worth.issuperset(item.value for item in count):
+                continue
+            passed.update(item.start for item in count[:-1])
+            last = count[-1]
+            then = next((item for item in said if item.start > last.start), None)
+            own = {
+                number
+                for operation in at_hand
+                if operation.value == last.value
+                for number in (last.value, *_numbers(operation.key))
+            }
+            if (
+                then is not None
+                and then.start not in theirs
+                and then.value not in own
+                and _GIVES_NEXT.search(read.text, last.end, then.start)
+            ):
+                passed.add(last.start)
+    return passed
+
+
+def _count_from(
+    text: str, said: Sequence[_Item], start: int, after: _Item, theirs: Set[int]
+) -> list[_Item]:
+    """The numbers that go up or down in equal steps from one to ``after`` and on, with the
+    step said between them or not: «9, 18, 27», «9 y 9 son 18 y 9 son 27». One of
+    ``theirs`` goes on from none («27. y 4 x 9 es 36»), nor does one of something
+    else («son 15, y para 20 me faltan 5»)."""
+    count = [said[start]]
+    assert after.value is not None and count[0].value is not None
+    step = after.value - count[0].value
+    following, ahead = after.value, list(said[start + 1 :])
+    while step and ahead:
+        if ahead[0].value != following and ahead[0].value == step == count[0].value:
+            ahead.pop(0)
+        if (
+            not ahead
+            or ahead[0].value != following
+            or ahead[0].start in theirs
+            or _OF_ANOTHER.search(text, count[-1].end, ahead[0].start)
+        ):
+            break
+        count.append(ahead.pop(0))
+        following += step
+    return count
 
 
 def _in_steps(read: _Read) -> dict[int, bool]:
@@ -2225,6 +2298,29 @@ def result_beside_its_working(words: str, expression: str, told: str, language: 
         if any(last.value == worth - step for step in steps):
             return None
     return result.shown
+
+
+def result_of_theirs(facts: Sequence[Fact], expression: str) -> Fact | None:
+    """What a turn's facts give as the result of ``expression``, a problem the student
+    brought: the last one told for it, or for an operation that comes to the same, as the
+    sum its parts end in. Not a sum they went on from: in «8 + 8 = 16, 16 + 8 = 24,
+    24 + 8 = 32. es 3 x 8» the 24 is a step on the way to 32."""
+    worth, posed = answers.value(expression), _ITEM.fullmatch(expression.strip())
+    if worth is None:
+        return None
+    for index in range(len(facts) - 1, -1, -1):
+        fact = facts[index]
+        given, of_it = answers.value(fact.said), _ITEM.fullmatch(fact.expression)
+        if given is None or answers.value(fact.expression) != worth:
+            continue
+        itself = posed is not None and of_it is not None and _same(_item(posed), _item(of_it))
+        if itself or not any(
+            _kind(later.expression) == _kind(fact.expression) != ""
+            and given in _numbers(later.expression)
+            for later in facts[index + 1 :]
+        ):
+            return fact
+    return None
 
 
 def _outside(text: str, items: Sequence[_Item]) -> str:

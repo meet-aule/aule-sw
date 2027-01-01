@@ -207,8 +207,10 @@ With no exercise open, or while the tutor is off the one that is, what the
 student states of their own arithmetic is verified in code the same way
 ([claims.py](src/aule_agent/claims.py)) and joins the conversation as the same
 `check_answer` pair: which of their results are right and which are wrong,
-never a result they did not give, and never one they put right in the same
-turn ("son 54, no, 56"). With the exercise open, the platform's verdict is of the
+never a result they did not give, never one they put right in the same
+turn ("son 54, no, 56"), and never a number they only passed over in a count: the 27 of
+«9, 18, 27, 36. son 36, es 3 x 9» is right for 3 × 9 and is not their answer
+(`claims._passed_over`). With the exercise open, the platform's verdict is of the
 answer alone, and a wrong step of theirs is told after it, in the same output.
 Said with the exercise and its working («8 y 8 y 8, 24 fichas. es 3 x 8»), the one result
 they give goes to the platform alone, right or wrong (`claims.result_beside_its_working`);
