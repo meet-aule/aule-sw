@@ -10,12 +10,18 @@ but the chart's own numbers does not go up over it (``refusal``). The student ma
 for one, or take the tutor's offer (``wanted``); and one with a gap to fill, or with
 anything that the chart does not have, is an exercise of its own. A doubt draws it.
 
+A table made of the chart's bars (``comes_from``) may then be up while the tutor asks for
+a bar that only the chart has, and the student has nowhere to read it: that chart is the
+one to put back (``asks_past_it``).
+
 Pure: no IO, and nothing here logs.
 """
 
 import re
 from collections.abc import Mapping, Sequence
 from fractions import Fraction
+from itertools import takewhile
+from typing import NamedTuple
 
 from . import amounts, answers, asking, bars
 from .closing import SENTENCE, plain
@@ -144,22 +150,36 @@ def refusal(drawn: Mapping[str, object], up: Mapping[str, object] | None) -> str
     return _REFUSED if _only_tells(drawn, up) else ""
 
 
+class _Told(NamedTuple):
+    """What a table tells of a chart: the bars it gives the number of, how many of its
+    numbers are of none, and whether it has a cell to fill."""
+
+    given: frozenset[bars.Bar]
+    others: int
+    gaps: bool
+
+
 def _only_tells(table: Mapping[str, object], up: Mapping[str, object] | None) -> bool:
     """Whether every number of a table is of a bar of the chart, and in its place: two at
     least, with no gap. A total beside them changes nothing."""
+    told = None if "respond" in table else _told(table, up)
+    return told is not None and len(told.given) > 1 and not (told.others or told.gaps)
+
+
+def _told(table: Mapping[str, object], up: Mapping[str, object] | None) -> _Told | None:
+    """What a table tells of the chart ``up``; None when either is something else."""
     chart, headers, cells = bars.of(up), table.get("headers"), table.get("cells")
-    if table.get("kind") != "table" or "respond" in table or not chart:
-        return False
+    if table.get("kind") != "table" or not chart:
+        return None
     if not isinstance(headers, list) or not isinstance(cells, list):
-        return False
-    title, given = str(table.get("title") or ""), set()
+        return None
+    title, given, others, gaps = str(table.get("title") or ""), set(), 0, False
     names = {name for bar in chart for name in (bar.label, bar.series) if name}
     for row in cells:
         if not isinstance(row, list) or len(row) != len(headers):
-            return False
+            return None
         texts = [str(cell) for cell in row]
-        if not all(re.search(r"\w", text) for text in texts):
-            return False
+        gaps = gaps or not all(re.search(r"\w", text) for text in texts)
         values = {
             at: number
             for at, text in enumerate(texts)
@@ -172,8 +192,8 @@ def _only_tells(table: Mapping[str, object], up: Mapping[str, object] | None) ->
             if any(bar.value == number for bar in of_it):
                 given.update(bar for bar in of_it if bar.value == number)
             elif of_it or not _WORKED_OUT.search(plain(" ".join(told))):
-                return False
-    return len(given) > 1
+                others += 1
+    return _Told(frozenset(given), others, gaps)
 
 
 def _bars_told(chart: Sequence[bars.Bar], told: Sequence[str], title: str) -> list[bars.Bar]:
@@ -206,3 +226,106 @@ def _value(text: str) -> Fraction | None:
 
 def _words(text: str) -> list[str]:
     return re.findall(r"[^\W_]+", plain(text))
+
+
+# --- a bar asked that the table does not have -----------------------------------------
+
+
+def comes_from(table: Mapping[str, object], chart: Mapping[str, object] | None) -> bool:
+    """Whether a table is made of the bars of a chart, with cells to fill or none: most of
+    its numbers are theirs, or, with no number yet, it names what the chart is of."""
+    told = _told(table, chart)
+    if told is None or chart is None:
+        return False
+    if told.given or told.others:
+        return len(told.given) > told.others
+    of_it = {str(chart.get("title") or ""), *(bar.series for bar in bars.of(chart))} - {""}
+    return any(_names(text, name) for text in _texts(table) for name in of_it)
+
+
+_CHART = re.compile(r"\b(?:grafic[oa]s?|barras?|charts?|graphs?|bars?)\b")
+# What is asked for is a cell of the table, or one more row of it.
+_FILLS = re.compile(
+    r"\b(?:(?:agreg|anad|complet|(?:re)?llen)(?:[ae]s?|[aei]r|[ae]l[oa]s?|[ae]mos|ue(?:s|mos)?)"
+    r"|pon(?! atencion)(?:es|er|gas?|gamos|drias?|l[aeo]s?)?|van? en"
+    r"|(?:en|a|de|con) (?:tu|la|esta|esa) (?:tabla|fila|casilla|celda)"
+    r"|(?:una|otra|la) fila|(?:continu|sig|segu)\w* (?:la|tu|esta) tabla"
+    r"|fill|complete|put(?! together)|goes in|(?:a|another|the) row"
+    r"|(?:in|to|into|on|with|continue) (?:your|the|this) (?:table|row|cell))\b"
+)
+# «¿Cuántos días hay entre el lunes y el miércoles?»
+_COUNTS_NAMES = re.compile(
+    r"\b(?:cuant[oa]s|how many) (?:dias|meses|semanas|anos|grupos|equipos|days|months|weeks"
+    r"|years|groups|teams)\b"
+)
+_LOOK_AT = re.compile(r"\b(?:mir(?:a|e|emos)|observ(?:a|e|emos)|fij(?:ate|emonos) en|look at)\b")
+_SMALL = frozenset(
+    "y e o a al el la los las en de del que cual quien ahora fue es mas menos dia mes barra barras "
+    "and or on in of for the at what which who they about now was is did more less fewer day month "
+    "bar bars".split()
+)
+
+
+def asks_past_it(
+    said: str,
+    table: Mapping[str, object],
+    chart: Mapping[str, object],
+    language: str,
+    *,
+    over: Sequence[tuple[bool, str]] = (),
+    before: str = "",
+) -> bool:
+    """Whether a reply asks for a bar of the ``chart`` that the ``table`` made of it does
+    not have: it names one («ahora mira el miércoles»), and asks for its value, asks of it
+    what it had asked of another (``before``, the tutor's last line), or sends the student
+    to look at it. ``over`` is what was said since the table went up, as ``bars.sought``
+    takes it. Not a story of the same day, nor a row to add to the table, unless they are
+    to read it on the chart. A doubt leaves the table."""
+    up, texts = bars.of(chart), _texts(table)
+
+    def there(name: str) -> bool:
+        return any(_names(text, name) for text in texts)
+
+    groups = {bar.series for bar in up if bar.series}
+    # A table of one group may not say which.
+    lacks = {one for one in groups if not there(one)} if any(map(there, groups)) else set()
+    off = [bar for bar in up if not there(bar.label) or bar.series in lacks]
+    names = [_words(one) for one in {bar.label for bar in off if not there(bar.label)} | lacks]
+    names = [one for one in names if len("".join(one)) > 1]
+
+    def named(words: Sequence[str]) -> bool:
+        return any(set(name) <= set(words) for name in names)
+
+    sentences = SENTENCE.findall(said)
+    first = next((at for at, one in enumerate(sentences) if named(_words(one))), None)
+    if first is None:
+        return False
+    near = sentences[first:]
+    text = plain(" ".join(near))
+    if (_FILLS.search(text) and not _CHART.search(text)) or _COUNTS_NAMES.search(text):
+        return False
+    lines = [*over, (False, said)]
+    if (asked := bars.sought(lines, chart, language)) is not None:
+        return not set(asked.bars).isdisjoint(off)
+    if not bars.as_drawn(lines, chart, language, of_one=False):
+        return False
+    known = _SMALL.union(*(_words(f"{bar.label} {bar.series}") for bar in up))
+    for sentence in near:
+        read = plain(sentence)
+        for look in _LOOK_AT.finditer(read):
+            if named(list(takewhile(known.__contains__, _words(read[look.end() :])))):
+                return True
+    question = next((_words(one) for one in reversed(near) if asking.asks(one)), [])
+    counted = words_of(chart)
+    return named(question) and all(
+        word in known or word in _words(before) or answers.stem(word) in counted
+        for word in question
+    )
+
+
+def _texts(table: Mapping[str, object]) -> list[str]:
+    """What a table says, each text apart: its title, its headers and its cells."""
+    headers, cells = table.get("headers"), table.get("cells")
+    rows = [headers, *(cells if isinstance(cells, list) else [])]
+    told = [str(one) for row in rows if isinstance(row, list) for one in row]
+    return [str(table.get("title") or ""), *told]
