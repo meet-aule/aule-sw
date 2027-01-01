@@ -1815,7 +1815,7 @@ def slips(said: Sequence[tuple[bool, str]], language: str) -> tuple[Slip, ...]:
     (``of_a_product``)."""
     held: list[Slip] = []
     product: tuple[int, int] | None = None
-    just_asked: list[str] = []
+    asked, just_asked = "", list[str]()
     theirs: list[str] = []
     tutors: list[str] = []
     for own, words in said:
@@ -1829,7 +1829,7 @@ def slips(said: Sequence[tuple[bool, str]], language: str) -> tuple[Slip, ...]:
         if just_asked:
             asked, just_asked = "\n".join(just_asked), []
             product = equal_groups.asked_still(asked, product, language)
-        held = [replace(one, now=_says_it_again(one, words, language)) for one in held]
+        held = [replace(one, now=_says_it_again(one, words, asked, language)) for one in held]
         checked = check(words, theirs, tutors, language) if numbers else Checked()
         if not (checked.facts or checked.unsure):
             checked = replace(checked, facts=_beside_its_result(words, language))
@@ -1865,9 +1865,10 @@ def slips(said: Sequence[tuple[bool, str]], language: str) -> tuple[Slip, ...]:
     return tuple(held)
 
 
-def _says_it_again(slip: Slip, words: str, language: str) -> bool:
+def _says_it_again(slip: Slip, words: str, asked: str, language: str) -> bool:
     """Whether a later turn gives that wrong number again, and no other: «son 25», after
-    being sent back to it. Not one that denies it, asks about it or gives it its sign."""
+    being sent back to it. Not one that denies it, asks about it or gives it its sign, nor
+    when what the tutor ``asked`` last has other numbers: it may be right for those."""
     read = _read(words, language)
     return (
         len(read.items) == 1
@@ -1875,6 +1876,8 @@ def _says_it_again(slip: Slip, words: str, language: str) -> bool:
         and not _below_zero(read.text, read.items[0])
         and "?" not in _IS_IT_SO.sub(" ", words)
         and not _they_deny(read.text)
+        and _numbers(answers.in_digits(asked, language)[0])
+        <= _numbers(f"{slip.expression} ; {slip.said}")
     )
 
 

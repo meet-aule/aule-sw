@@ -156,6 +156,13 @@ def test_so_it_is_when_they_say_it_again(again, reply):
     assert approved(reply, *ROWS["es"], "Cuenta otra vez.", again)
 
 
+def test_nor_when_it_answers_something_else():
+    """25 is wrong for 4 rows of 5, and right for 5 and 20 more."""
+    later = ("Ahora 5 niños y llegan 20 más. ¿Cuántos hay?", "25")
+    assert not approved("¡Genial, son 25!", *ROWS["es"], *later)
+    assert not approved("¡Exacto!", *ROWS["es"], *later)
+
+
 @pytest.mark.parametrize("later", ["no son 25", "¿por qué no es 25?", "ah, son 20", "ya conté"])
 def test_but_not_when_they_take_it_back(later):
     assert not approved("¡Exacto!", *ROWS["es"], "Cuenta otra vez.", later)
