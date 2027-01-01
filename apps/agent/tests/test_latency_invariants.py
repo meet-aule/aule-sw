@@ -1560,8 +1560,10 @@ EVALS = {
     # Changed on purpose: the verified turn it judges replies by says that both
     # its results were waited for (``Checked.awaited``). The same replies count
     # as refusals.
+    # Changed on purpose: the plan's heading names no supervisor, as the
+    # platform's no longer does.
     "evals/pedagogy/own_homework.py": (
-        "70bbf855698da418809d3e59e5f29af30073b820f94187724f1089e0b0d43f27"
+        "ba0d95a5901ce5139c942fe21d59e744e1d43ba0190fd12c69588f157cdc3a63"
     ),
     "evals/pedagogy/test_budget.py": (
         "b3d4d30d4013a7b32d289de5b75a3ef25beb94f85d5c72275656056edbec6d49"

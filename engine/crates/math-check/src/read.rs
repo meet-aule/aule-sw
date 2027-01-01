@@ -14,8 +14,9 @@
 //!    what was taken back ("no, cinco") and without what only explains
 //!    ("porque…") or is part of a calculation ("5 más 7").
 //! 3. When nothing tells which number is meant, none is picked: two numbers
-//!    joined by "o", a claim denied, digits that are not a number. A turn that
-//!    is not judged costs the student nothing; a wrong guess would.
+//!    joined by "o", a claim denied, digits that are not a number, a number
+//!    that is not quite the one said ("32 y algo", "casi 32"). A turn that is
+//!    not judged costs the student nothing; a wrong guess would.
 //!
 //! The rules for picking come from what the agent, the platform and the
 //! session engine each did before this crate, and from their tests
@@ -90,6 +91,8 @@ enum Tok {
     Pause {
         end: bool,
     },
+    /// The number before it is not quite the one said: "casi 32", "32 y algo".
+    Loose,
 }
 
 const MARKERS: &[&str] = &[
@@ -329,6 +332,14 @@ fn negated(tok: Tok) -> Tok {
             other: other.map(flip),
         },
         tok => tok,
+    }
+}
+
+/// "32 negativo" is -32, and so is "menos 32 negativo".
+fn below_zero(tok: Tok) -> Tok {
+    match &tok {
+        Tok::Num { text, .. } if !text.starts_with('-') => negated(tok),
+        _ => tok,
     }
 }
 
@@ -643,13 +654,107 @@ impl Reader<'_> {
     /// "kilos y medio", "hora y media" at `at`: a unit, then the half of the
     /// number before it.
     fn half_after_unit(&self, at: usize) -> bool {
-        let unit = self.word(at).is_some_and(|unit| {
+        self.unit_at(at)
+            && self.word(at + 1) == Some("y")
+            && matches!(self.word(at + 2), Some("medio" | "media"))
+    }
+
+    /// A word that may be what the number before it counts.
+    fn unit_at(&self, at: usize) -> bool {
+        self.word(at).is_some_and(|unit| {
             !MARKERS.contains(&unit)
                 && self.denominator(unit).is_none()
                 && self.cardinal(&[unit]).is_none()
-        });
-        unit && self.word(at + 1) == Some("y")
-            && matches!(self.word(at + 2), Some("medio" | "media"))
+        })
+    }
+
+    /// Whether what stands before the number at `at` makes it another one, or
+    /// none in particular: "casi 32", "más de 32", "al menos 32". "Unos tres
+    /// cuartos" is how a fraction is said, and "unos 32" is not a `whole` 32.
+    fn nearly(&self, at: usize, whole: bool) -> bool {
+        let before = |back: usize| at.checked_sub(back).and_then(|at| self.word(at));
+        // "Al menos 32", "más o menos 32": here it is no sign.
+        let signed = matches!(self.word(at), Some("menos" | "minus"));
+        match (before(2), before(1)) {
+            (_, Some("al")) | (Some("mas"), Some("o")) => signed,
+            (Some("what" | "how"), Some("about")) => false,
+            (
+                _,
+                Some(
+                    "casi" | "aproximadamente" | "almost" | "nearly" | "about" | "around" | "under"
+                    | "roughly" | "approximately",
+                ),
+            ) => true,
+            (_, Some("unos" | "unas")) => whole,
+            (Some("mas" | "menos" | "cerca" | "alrededor"), Some("de"))
+            | (Some("more" | "less" | "fewer"), Some("than"))
+            | (Some("close"), Some("to")) => true,
+            // "Casi son 32", "casi un 32".
+            (Some("casi" | "almost" | "nearly"), Some(word)) => {
+                MARKERS.contains(&word) || FILLERS.contains(&word)
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether what follows the number that ends at `at` does: "32 y algo",
+    /// "32 latas y pico", "32 or so", "32 más o menos".
+    fn and_some(&self, at: usize) -> bool {
+        let tail = |from: usize| {
+            let parts = |at: &usize| {
+                matches!(
+                    self.raw.get(*at),
+                    Some(Raw::Pause { .. } | Raw::Dash { .. })
+                )
+            };
+            let start = from + (from..self.raw.len()).take_while(parts).count();
+            let words: Vec<&str> = (start..start + 3).map_while(|at| self.word(at)).collect();
+            let length = match words[..] {
+                ["y", "un", few]
+                    if ["poc", "poq", "pel"]
+                        .iter()
+                        .any(|few_of| few.starts_with(few_of)) =>
+                {
+                    3
+                }
+                ["and", "a", "bit" | "little"] | ["mas", "o", "menos"] | ["more", "or", "less"] => {
+                    3
+                }
+                ["y", "algo" | "pico" | "piquito" | "tanto" | "tantos" | "tanta" | "tantas", ..]
+                | ["and", "some" | "something", ..]
+                | ["o", "asi" | "mas" | "menos", ..]
+                | ["or", "so" | "more" | "less", ..] => 2,
+                ["something" | "ish", ..] => 1,
+                _ => return false,
+            };
+            // After a pause it may open a sentence: "32. Y algo no entiendo".
+            start == from
+                || matches!(self.raw.get(start + length), None | Some(Raw::Pause { .. }))
+                || matches!(self.word(start + length), Some("mas" | "more"))
+        };
+        tail(at) || (self.unit_at(at) && tail(at + 1))
+    }
+
+    /// Whether another amount goes with the number that ends at `at`: "32 mil",
+    /// "32 con 5", "32, y medio", "32 y 4 más". What was left over does not:
+    /// "32 y 1 sobra".
+    fn and_another(&self, at: usize) -> bool {
+        if matches!(
+            self.word(at),
+            Some("mil" | "millon" | "millones" | "hundred" | "thousand" | "million")
+        ) {
+            return true;
+        }
+        let paused = matches!(self.raw.get(at), Some(Raw::Pause { end: false }));
+        let joined = at + usize::from(paused);
+        if !matches!(self.word(joined), Some("y" | "con" | "and" | "with")) {
+            return false;
+        }
+        let Some((Tok::Num { .. }, next)) = self.number_at(joined + 1) else {
+            return false;
+        };
+        matches!(self.raw.get(next), None | Some(Raw::Pause { .. }))
+            || matches!(self.word(next), Some("mas" | "more"))
     }
 
     /// A number said in words at `at`.
@@ -772,8 +877,8 @@ impl Reader<'_> {
                 return (Some(Tok::Op), at + length);
             }
         }
-        // "menos tres"
-        if matches!(word, "menos" | "minus") {
+        // "menos tres", "negative three"
+        if matches!(word, "menos" | "minus" | "negativo" | "negative") {
             if let Some((tok, next)) = self.number_at(at + 1) {
                 return (Some(negated(tok)), next);
             }
@@ -796,7 +901,8 @@ impl Reader<'_> {
         let mut toks: Vec<Tok> = Vec::new();
         let mut at = 0;
         while at < self.raw.len() {
-            let after_number = toks.last().is_some_and(is_num);
+            let last = toks.iter().rev().find(|tok| **tok != Tok::Loose);
+            let after_number = last.is_some_and(is_num);
             let (tok, next) = match &self.raw[at] {
                 Raw::Bad => (Some(Tok::Bad), at + 1),
                 Raw::Digits(_) => match self.number_at(at) {
@@ -819,7 +925,23 @@ impl Reader<'_> {
                 Raw::Pause { end } => (Some(Tok::Pause { end: *end }), at + 1),
                 Raw::Word(_) => self.word_at(at, after_number),
             };
+            let called = matches!(self.word(next), Some("negativo" | "negativa" | "negative"));
+            let (tok, next) = match tok {
+                Some(tok) if is_num(&tok) && called => (Some(below_zero(tok)), next + 1),
+                tok => (tok, next),
+            };
+            let loose = match &tok {
+                Some(Tok::Num { text, .. }) => {
+                    self.nearly(at, number::is_digits(text))
+                        || self.and_some(next)
+                        || self.and_another(next)
+                }
+                _ => false,
+            };
             toks.extend(tok);
+            if loose {
+                toks.push(Tok::Loose);
+            }
             at = next.max(at + 1);
         }
         toks
@@ -839,6 +961,8 @@ enum Picked {
 fn pick(toks: &[Tok], strict: bool) -> Picked {
     // What follows "porque" explains; it is not the answer.
     let mut kept: Vec<Tok> = Vec::new();
+    // Where in `kept` are the numbers that are not quite the ones said.
+    let mut loose: Vec<usize> = Vec::new();
     let mut explaining = false;
     for tok in toks {
         match tok {
@@ -848,6 +972,7 @@ fn pick(toks: &[Tok], strict: bool) -> Picked {
                 kept.push(tok.clone());
             }
             _ if explaining => {}
+            Tok::Loose => loose.push(kept.len().saturating_sub(1)),
             _ => kept.push(tok.clone()),
         }
     }
@@ -928,6 +1053,7 @@ fn pick(toks: &[Tok], strict: bool) -> Picked {
     }
 
     let chosen = |at: usize| match &span[at] {
+        _ if loose.contains(&(start + at)) => Picked::Nothing,
         Tok::Num { text, other } => Picked::Number(text.clone(), other.clone()),
         _ => Picked::Nothing,
     };
