@@ -114,7 +114,7 @@ _AS_AN_OPERATION = re.compile(r"(?:#|\b\d+) *(?:mas|plus|menos|minus|[-+−]) *(
 # All that may ask for the result again, whatever the exercise: «¿cuánto te sale ahora?».
 _AGAIN = frozenset(
     "que cuanto cual te sale salio da dio ahora entonces otra vez de nuevo lo intentas intentamos "
-    "pruebas es la tu respuesta resultado what do did you get now so try again is your the answer "
+    "pruebas es la tu respuesta resultado how much what do did you get now so try again is your the answer "
     "want to it can s".split()
 )
 _PAID = re.compile(
