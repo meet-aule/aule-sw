@@ -1167,6 +1167,10 @@ def check(
         and not answers.mentions_quantity(re.sub(r"\d+", " ", words), language)
     )
     facts = [fact for _, fact in sorted(found, key=lambda pair: pair[0])]
+    unverified = ""
+    if facts and leave is None:
+        # The answer to the exercise open is the platform's to judge.
+        unverified = _unverified_answer(words, [*facts, *unsure], tutors, last, language)
     direct = all(lone) and bool(lone or awaited)
     offered = ""
     question = _last_question(asked or "")
@@ -1197,16 +1201,14 @@ def check(
         )
     return Checked(
         tuple(facts[-MAX_FACTS:]),
-        whole,
+        # «4:40» is no division left open.
+        whole and not unverified,
         direct,
         tuple(awaited),
         offered,
         aside=aside,
         unsure=tuple(unsure),
-        # The answer to the exercise open is the platform's to judge.
-        last=_unverified_answer(words, [*facts, *unsure], "\n".join((*tutors, last)), language)
-        if facts and leave is None
-        else "",
+        last=unverified,
     )
 
 
@@ -1636,11 +1638,15 @@ def told(facts: Sequence[Fact], *, direct: bool = True, aside: str = "", last: s
             "If that is what they are answering, tell them now that it is right; "
             "do not ask them to work it out again."
         )
-    if last:
-        parts.append(
-            f"Their answer, {last}, was not checked: work it out before you say right or wrong."
-        )
-    return " ".join(parts)
+    return " ".join(parts) + not_checked(last)
+
+
+def not_checked(last: str) -> str:
+    """What the note of a turn ends with when they give an answer, ``last``, that is none
+    of what was verified in it (``Checked.last``)."""
+    if not last:
+        return ""
+    return f" Their answer, {last}, was not checked: work it out before you say right or wrong."
 
 
 def _proved(reply: str, offered: str, language: str) -> Fact | None:
@@ -2486,6 +2492,16 @@ _MIXED = re.compile(
     r"(?![\w/])",
     re.IGNORECASE,
 )
+# What makes a question one of prices, where «cuatro cuarenta» and 4:40 are 4,40. Not «el
+# Equipo Sol».
+_OF_PRICES = re.compile(
+    rf"\bs/|\$|\d\s+(?:{_COINS}|{_CENTS})\b|\b(?:cuestan?|costs?|vuelto|precios?|prices?)\b",
+    re.IGNORECASE,
+)
+_OF_HOURS = re.compile(r"\b(?:horas?|time|o['’]?clock)\b", re.IGNORECASE)
+_WITH_A_COLON = re.compile(r"(?<![\w.,/:])(\d{1,3}):(\d\d)(?![\w/:]|[.,]\d)")
+_PIECES = re.compile(r"\d+|[^\W\d_]+")
+_SIGNS_BESIDE = re.compile(rf"\s*(?:{_OPERATOR}|[/.,]\d|\d)", re.IGNORECASE)
 _BECAUSE = re.compile(r"\b(?:porque|because)\b", re.IGNORECASE)
 _THEY_GOT = re.compile(rf"{_GOT}(?=\d)", re.IGNORECASE)
 # What gives a number as the answer, and does not only stand before it as in «y 8».
@@ -2499,12 +2515,48 @@ _OF_THEM_ALL = frozenset("they re both ambos ambas junto juntos junta juntas".sp
 _UNITS = " soles dolares dollars euros metros centimetros meters kilos gramos litros horas minutos"
 
 
-def _unverified_answer(words: str, facts: Sequence[Fact], told: str, language: str) -> str:
+def _as_prices(text: str, language: str) -> str:
+    """``text``, an answer about prices, with those said in two numbers as one: «cuatro
+    cuarenta», «4 40» and 4:40 are 4,40. Not two that go on in a sum or in a list."""
+    point = "," if language == "es" else "."
+    text = _WITH_A_COLON.sub(rf"\1{point}\2", text)
+    pieces = list(_PIECES.finditer(text))
+
+    def number(at: int) -> tuple[int, int] | None:
+        """The one that starts at a piece, in digits or in words, and the piece after it."""
+        for end in range(min(at + 3, len(pieces)), at, -1):
+            said = text[pieces[at].start() : pieces[end - 1].end()]
+            value = int(said) if said.isdecimal() else answers.spoken_integer(said, language)
+            if value is not None:
+                return value, end
+        return None
+
+    at, written, kept = 0, "", 0
+    while at < len(pieces):
+        coins = number(at)
+        cents = number(coins[1]) if coins and coins[1] < len(pieces) else None
+        if coins is None or cents is None:
+            at = coins[1] if coins else at + 1
+            continue
+        between = text[pieces[coins[1] - 1].end() : pieces[coins[1]].start()]
+        end = pieces[cents[1] - 1].end()
+        if between.isspace() and 9 < cents[0] < 100 and not _SIGNS_BESIDE.match(text, end):
+            written += f"{text[kept : pieces[at].start()]}{coins[0]}{point}{cents[0]}"
+            at, kept = cents[1], end
+        else:
+            at = coins[1]
+    return written + text[kept:]
+
+
+def _unverified_answer(
+    words: str, facts: Sequence[Fact], tutors: Sequence[str], last: str, language: str
+) -> str:
     """The result that a turn gives as its answer and is none of its ``facts``: the last one
     after its operations, or the one it starts with, before them. "" when there is none, and
     for a number that only goes with the rest («y llevo 1») or that they do not stand by.
-    ``told`` is what the tutor said, for what the result may count and for the words of its
-    question, which may give it: «los dos cuestan 4,30»."""
+    ``tutors`` are the tutor's lines and ``last`` what it said since their turn before, for
+    what the result may count and for the words of its question, which may give it: «los dos
+    cuestan 4,30»."""
     point = "," if language == "es" else "."
     in_two: dict[str, str] = {}
 
@@ -2520,6 +2572,13 @@ def _unverified_answer(words: str, facts: Sequence[Fact], told: str, language: s
         return written
 
     text = _THE_TWO.sub(r"\1", answers.in_digits(words, language)[0])
+    told = "\n".join((*tutors, last))
+    question, of_it = _last_question(told), answers.in_digits(last, language)[0]
+    if not re.search(r"\d", of_it):
+        # «¿Y cuánto es en total?», of what was told before.
+        of_it = answers.in_digits(told, language)[0]
+    if _OF_PRICES.search(of_it) and not _OF_HOURS.search(question):
+        text = _as_prices(text, language)
     because = _BECAUSE.search(text) is not None
     text = _BECAUSE.sub(";", _IS_IT_SO.sub(".", re.sub(r"\b([Ss]/)(?=\d)", r"\1 ", text)))
     read = _read(_MIXED.sub(mixed, _PRICE.sub(price, text)), language)
@@ -2543,7 +2602,7 @@ def _unverified_answer(words: str, facts: Sequence[Fact], told: str, language: s
     known.update(*(_numbers(operation.key) for operation in operations))
     counted = {stem(word) for word in _words_in(plain(told + _UNITS))}
     # By how they start, as «cuesta» asks for what «cuestan» gives.
-    asks = {word[:4] for word in _words_in(plain(_last_question(told))) if len(word) > 3}
+    asks = {word[:4] for word in _words_in(plain(question)) if len(word) > 3}
     asked = {word for word in _words_in(text) if word[:4] in asks | {"cues", "cost"}}
 
     numbers = [item for item in read.items if not item.operation and item.start not in results]
