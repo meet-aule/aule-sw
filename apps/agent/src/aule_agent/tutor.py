@@ -1605,6 +1605,8 @@ class Tutor(Agent):
         # The drawing put up last, though the screen may not have taken it, and the
         # reply last asked of the model to put one up (``refresh_board``).
         self._sent: board_refresh.Sent | None = None
+        # The last table made of the bars of a chart, and that chart, whose place it took.
+        self._behind: tuple[dict[str, object], board_refresh.Sent] | None = None
         # What the board is owed goes up by one hand at a time: the tutor's own, in the
         # background or at a turn, or the button's.
         self._delivering = asyncio.Lock()
@@ -1941,6 +1943,7 @@ class Tutor(Agent):
                             # Validation and the output gate succeeded. Reserve before sending.
                             turn.board_used, turn.posed_over = True, ""
                             owed, self._owed = self._owed, None
+                            self._keeps_the_chart(turn, raw_arguments)
                             at, before = self._board_at, turn.view.revision
                             applied = await self._replace_board(turn, visual, raw_arguments)
                             if counting:
@@ -2866,8 +2869,13 @@ class Tutor(Agent):
         turn = self._turn_answered()
         try:
             left = self._leaves_the_exams_drawing(turn, said)
-            changed = self._goes_back_to_the_exam(turn, said, left=left) or (
-                not self._board_is_kept(turn, left=left) and self._goes_with(turn, said, left=left)
+            changed = (
+                self._goes_back_to_the_exam(turn, said, left=left)
+                or self._goes_back_to_the_chart(turn, said)
+                or (
+                    not self._board_is_kept(turn, left=left)
+                    and self._goes_with(turn, said, left=left)
+                )
             )
         except Exception as error:
             logger.warning("reply not read for the board", extra={"error": type(error).__name__})
@@ -2939,6 +2947,95 @@ class Tutor(Agent):
         self._owes_the_board(turn, {"replace": dict(show)}, dict(show), waits=True)
         # That it happened only: never the question nor what was said.
         logger.info("board back on the exam question still open")
+        return True
+
+    def _keeps_the_chart(self, turn: _Turn, drawn: dict[str, object]) -> None:
+        """Keeps the chart whose place a table made of its bars takes, or takes from
+        another such table: the tutor may still ask for a bar that only the chart has.
+        Never raises."""
+        up, sent = self._up(turn)[1], self._sent
+        if self._behind is not None and up == self._behind[0]:
+            sent = self._behind[1]
+        elif sent is None or sent.drawn != up:
+            return
+        try:
+            if chart_tables.comes_from(drawn, sent.drawn):
+                self._behind = dict(drawn), sent
+        except Exception as error:
+            logger.warning("table not read", extra={"error": type(error).__name__})
+
+    def _chart_asked(self, turn: _Turn, said: str) -> board_refresh.Sent | None:
+        """The chart to put back up for the reply ``said``: it asks for a bar that the
+        table up, made of that chart, does not have (``chart_tables.asks_past_it``).
+        None with an exam going on, whose drawings code puts up. Never raises."""
+        owed, review = self._owed, self._review
+        up = self._up(turn)[1] if owed is None else owed.drawn
+        if (
+            self._behind is None
+            or up != self._behind[0]
+            or self._board is None
+            or self._engine is not None
+            or turn.board_legacy
+            or turn is not self._turn
+            or turn.board_interrupted
+            or (owed is not None and owed.step)
+            or (review is not None and not review.done)
+        ):
+            return None
+        table, chart = self._behind
+        # What the tutor said before the student's last message, not ``said`` itself.
+        lines = [
+            (item.role == "user", item.text_content or "")
+            for item in self.chat_ctx.items
+            if item.type == "message" and item.role in ("user", "assistant")
+        ]
+        while lines and not lines[-1][0]:
+            lines.pop()
+        while lines and lines[-1][0]:
+            lines.pop()
+        try:
+            asks = chart_tables.asks_past_it(
+                said,
+                table,
+                chart.drawn,
+                self._language,
+                over=self._said_over_it(self.chat_ctx),
+                before=lines[-1][1] if lines else "",
+            )
+        except Exception as error:
+            logger.warning("reply not read for the chart", extra={"error": type(error).__name__})
+            return None
+        return chart if asks else None
+
+    def _asks_for_the_cell(self, written: str, state: backing.State) -> str:
+        """What is said of a reply left with no question because it sent the student to
+        the chart whose place the table up took: the same, asking for the cell alone
+        (``chart_tables.asked_without_it``). "" for any other. Never raises."""
+        if self._behind is None or state.drawn != self._behind[0]:
+            return ""
+        table, chart = self._behind
+        try:
+            asks = chart_tables.asked_without_it(
+                written, table, chart.drawn, self._language, state.over
+            )
+        except Exception as error:
+            logger.warning("reply not read for the table", extra={"error": type(error).__name__})
+            return ""
+        held = backing.resolve(asks, state, asked_again=True) if asks else ""
+        return held if isinstance(held, str) else ""
+
+    def _goes_back_to_the_chart(self, turn: _Turn, said: str) -> bool:
+        """Owes the board the chart that a table took the place of, when the reply
+        ``said`` asks for a bar only it has (``_chart_asked``), though the table went
+        up in this very turn. It waits for the student to leave the board alone, as
+        they may be filling the table. Whether it does."""
+        chart = self._chart_asked(turn, said)
+        if chart is None:
+            return False
+        turn.board_used = True
+        self._owes_the_board(turn, chart.change, chart.drawn, waits=True)
+        # That it happened only: never what was asked or drawn.
+        logger.info("board back on the chart a table took the place of")
         return True
 
     def _goes_with(self, turn: _Turn, said: str, *, left: bool = False) -> bool:
@@ -6628,12 +6725,23 @@ class Tutor(Agent):
             # All it did was offer to stop: the line goes on in its place.
             goes_on = self._with_what_comes_next(turn, self._says_it_is_right(turn, ""))
             return goes_on or reply("declined", self._language)
+        if (chart := self._chart_asked(turn, written)) is not None:
+            # It goes back up with this reply (``_goes_back_to_the_chart``).
+            state = replace(
+                state,
+                showing=str(chart.drawn["kind"]),
+                drawn=chart.drawn,
+                as_drawn=bars.as_drawn(state.over, chart.drawn, self._language),
+            )
         said = backing.resolve(written, state, asked_again=turn.asked_again)
         if isinstance(said, backing.Again):
             turn.asked_again = True
             # The claim only: never what the reply said.
             logger.info("a reply was asked again", extra={"claim": said.claim})
             raise AskAgain(said.note, tool=said.tool)
+        if said is not written and "?" not in said:
+            # «Ahora te toca una tabla» is left, which asks for nothing.
+            said = self._asks_for_the_cell(written, state) or said
         if said is not written:
             # Counts only: what was left out is never logged.
             logger.info(

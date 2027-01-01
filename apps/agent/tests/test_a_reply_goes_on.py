@@ -5,7 +5,10 @@ import itertools
 
 import pytest
 from livekit.agents import ToolResult, llm
+from test_a_bar_past_the_table import says, with_the_table
+from test_a_table_over_the_chart import chart
 from test_backing import Model
+from test_board import Page
 from test_checks import spoken
 from test_end_session import closing_tutor, end_session
 from test_review import BOXES, CAKE, replying, reviewing
@@ -357,6 +360,17 @@ async def test_who_goes_on_is_offered_to_stop_no_more(language, said, praise, go
     line = LINES[language]["unsure"]
     assert await hears(tutor, heard[language], f"{praise} {fixed}") == f"{praise} {line[0]}"
     assert await hears(tutor, heard[language], fixed) == line[1]
+
+
+# The offer is out before the board is read: as the last question, it hid the bar asked for.
+@pytest.mark.parametrize("offer", [" ¿Quieres que paremos por hoy?", " ¿O paramos aquí?"])
+async def test_without_the_offer_the_chart_goes_back_up_for_the_bar_asked(offer):
+    page = Page()
+    tutor = await with_the_table(page)
+    asks = "¡Muy bien! ¿Cuántas tapas juntó el Grupo Sol el miércoles?"
+
+    assert await says(tutor, "Seis, dame otra.", f"{asks}{offer}") == asks
+    assert page.up == chart()
 
 
 @pytest.mark.parametrize(

@@ -423,6 +423,11 @@ anything that the chart does not have. The reply after a refusal is said with th
 is not held for a table again. When the student brought the problem, from homework, a photo or
 their own words with a table's numbers, «la tabla» may be theirs, and none of this applies.
 
+Once a table made of the chart's bars is up, the tutor may ask for one that only the chart has.
+Code puts that same chart back, with no call to the model, as the reply that asks ends, and
+when the student is not writing on the table. A cell the table has, one more row for it, or a
+story of the same day leave the table up, and nothing but the model puts a table back.
+
 A student ends a session by asking. A goodbye or a request to stop that is all
 of a turn is read by rule ([farewell.py](src/aule_agent/farewell.py)) and
 answered with the fixed farewell, with no model. So is one that asks whether they
