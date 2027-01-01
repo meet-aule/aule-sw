@@ -1725,11 +1725,15 @@ _THEY_GOT = re.compile(
     r"|the (?:answer|total|difference) is)\b",
     re.IGNORECASE,
 )
-# What leaves it for a part of a count, or in doubt: «30 y sigo contando», «no sé, 30».
-_NOT_YET = re.compile(
-    r"\b(?:sigo|seguimos|voy|vamos|van|llev\w+|falta\w*|(?:todavia|aun) no|por ahora|hasta|so far"
-    r"|up to|yet|still \w+ing|keep|left|no (?:lo )?se|no estoy segur[oa]|quizas?|tal vez|maybe"
-    r"|perhaps|not sure|don ?['’]?t know)\b"
+# What the two bars of a difference come to, said for what it is, «el total es 11», «hay 11»,
+# and not as how many more, «hay 11 más»; and as a step before it, «11 y ahora resto».
+_IS_THE_TOTAL = re.compile(
+    r"\btotal\b|\b(?:hay|habia|tienen|have|there (?:are|were|is)|\w+[ai]e?ron)\b"
+    r"(?!.*\b(?:mas|more)\b)"
+)
+_A_STEP = re.compile(
+    r"\b(?:primero|first)\b|\d.*\b(?:ahora|luego|despues|now|next|then|rest[aeo]\w*|quit[aeo]\w*"
+    r"|subtract\w*|take away)\b"
 )
 
 
@@ -1738,15 +1742,19 @@ def gives_another(
 ) -> str:
     """The one number that a turn gives plainly as its answer to ``of_it`` and is not what
     the bars come to. "" when it is not plain which that is, or that they answer it, and for
-    a number that may be a step: one of those bars, or any other when a total is asked."""
-    if of_it.worth is None or len(of_it.worked) != 1 or _NOT_YET.search(plain(words)):
+    a number that may be a step: one of those bars, or any other when a total is asked. What
+    the two of a difference come to is given by who adds them in place of comparing, unless
+    they say that it is the total or go on from it."""
+    if of_it.worth is None or len(of_it.worked) != 1:
         return ""
     _, given = comes_to(_THEY_GOT.sub(" ", words), asked, of_it, drawn, language)
-    read = of_it.bars if of_it.compares else of(drawn)
-    if answers.value(given) in {None, of_it.worth, *of_it.numbers, *(bar.value for bar in read)}:
+    if not given or not equal_groups.plainly_given(words, given, language):
         return ""
-    after = answers.in_digits(words, language)[0].rpartition(given)[2]
-    return "" if equal_groups.takes_back(after) else given
+    other = {of_it.worth, *(bar.value for bar in (of_it.bars if of_it.compares else of(drawn)))}
+    said = plain(answers.in_digits(words, language)[0])
+    if not of_it.compares or _IS_THE_TOTAL.search(said) or _A_STEP.search(said):
+        other |= of_it.numbers
+    return "" if answers.value(given) in other else given
 
 
 # What may stand before «juntó 7 más», or after «la» in «la diferencia es 7», and is nobody.
