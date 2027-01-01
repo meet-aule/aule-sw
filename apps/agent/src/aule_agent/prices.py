@@ -122,9 +122,7 @@ _KEEPING = {
     ]
     for language in _ONE
 }
-_OF_WHAT_IS_LEFT = re.compile(
-    "|".join(rf"\b{_LEFT[language].format(whose='[a-z]+')}\b" for language in _LEFT)
-)
+_OF_WHAT_IS_LEFT = re.compile(rf"\b(?:{_LEFT['es']}|{_LEFT['en']})\b".replace("{whose}", "[a-z]+"))
 _OF_CHANGE = re.compile(r"\b(?:vuelto|devuelven?|devolveran?|change)\b")
 # All that each question may say, besides the things of its story.
 _SAYS_OF_BOTH = frozenset(
