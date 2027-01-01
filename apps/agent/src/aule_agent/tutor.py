@@ -5503,6 +5503,12 @@ class Tutor(Agent):
         self._drew = False
         # A turn of its own, with no words to check: a button is never stopped.
         turn = self._starts_a_turn(passed=True)
+        if self._review is not None:
+            turn.review = self._review.pressed(
+                self._said_since_the_student(),
+                self._language,
+                posed=self._posed_since_the_student(),
+            )
         await self._interrupt(wait=UNCUT_WAIT_SECONDS)
         # Made before the check, so it goes before it in the conversation.
         message = llm.ChatMessage(role="user", content=[board_answers.SENT[self._language]])
