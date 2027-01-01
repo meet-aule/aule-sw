@@ -112,7 +112,7 @@ async def test_the_board_does_not_go_back_and_forth():
     tutor = await with_the_table(page)
     await says(tutor, "Seis.", WEDNESDAY["es"])
     sent = len(page.drawn)
-    await says(tutor, "Siete.", "¡Muy bien! ¿Cuántas tapas juntó el Grupo Sol el jueves?")
+    await says(tutor, "Siete.", "¡Muy bien! ¿Y el jueves?")
     await says(tutor, "Cuatro.", "¡Eso es! ¿Cuántas tapas juntó el Grupo Mar el viernes?")
     assert page.up == chart() and len(page.drawn) == sent
 
@@ -132,8 +132,6 @@ async def test_a_reply_that_names_the_chart_is_said_and_no_other_is_drawn():
         # The table goes on.
         "¡Muy bien! ¿Qué día crees que falta?",
         "¡Muy bien! Agrega el miércoles a tu tabla.",
-        # No plain question of a bar.
-        "¡Muy bien! Ahora mira el miércoles.",
         # What they are asked is on it.
         "Casi. ¿Cuántas tapas juntó el Grupo Mar el martes?",
         # A story of the same day.
@@ -182,7 +180,7 @@ async def test_the_chart_does_not_go_back_over_a_table_of_something_else():
     tutor = await practising(page, chart())
     reply = "Una tabla de páginas leídas. ¿Cuántas crees que van el martes?"
     await says(tutor, "Listo.", reply, other)
-    await says(tutor, "Quince.", "¡Muy bien! ¿Cuántas tapas juntó el Grupo Sol el miércoles?")
+    await says(tutor, "Quince.", "¡Muy bien! ¿Y el miércoles?")
     assert page.up == other
 
 
@@ -207,24 +205,38 @@ def test_a_table_made_of_the_bars_of_the_chart(drawn, made):
 
 
 def past_it(said, language="es", drawn=None):
-    over = [(False, TUESDAY[language]), (True, SIX[language])]
     return chart_tables.asks_past_it(
-        said, drawn or filled(language), chart(language), language, over
+        said,
+        drawn or filled(language),
+        chart(language),
+        language,
+        over=[(False, TUESDAY[language]), (True, SIX[language])],
+        before=TUESDAY[language],
     )
 
 
 @pytest.mark.parametrize(
     ("language", "said"),
     [
+        ("es", "¡Muy bien! ¿Y el miércoles?"),
+        ("es", "¡Muy bien! ¿Y el Grupo Mar el miércoles?"),
+        ("es", "¿Y cuántas juntó el miércoles?"),
         ("es", "Ahora el miércoles: ¿cuántas tapas juntó el Grupo Sol?"),
         ("es", "Vamos con el miércoles. ¿Cuántas juntó el Grupo Sol?"),
+        ("es", "Correcto: 6 tapas. Ahora mira el miércoles."),
+        ("es", "Mira la barra del miércoles. ¿Hasta dónde llega?"),
         ("es", "¿Cuántas tapas más juntó el Grupo Sol el miércoles que el martes?"),
+        ("es", "¿Qué grupo juntó más tapas el jueves?"),
         ("es", "¡Muy bien, ya completaste la tabla! ¿Cuántas tapas juntó el Grupo Sol el jueves?"),
         # The number told is of another bar.
-        ("es", "El miércoles juntó 7. ¿Cuántas tapas juntó el Grupo Sol el jueves?"),
+        ("es", "El miércoles el Grupo Sol juntó 7 tapas. ¿Y el jueves?"),
         # A row to add, which they are to read on the chart.
         ("es", "Agrega el miércoles. Mira el gráfico: ¿cuántas tapas juntó el Grupo Sol?"),
+        ("en", "Very good! And on Wednesday?"),
+        ("en", "And how many did they collect on Wednesday?"),
         ("en", "Now Wednesday: how many caps did the Sun group collect?"),
+        ("en", "Look at the bar for Wednesday. How high does it go?"),
+        ("en", "Which group collected more caps on Thursday?"),
     ],
 )
 def test_a_bar_that_only_the_chart_has(language, said):
@@ -237,10 +249,6 @@ def test_a_bar_that_only_the_chart_has(language, said):
         # On the table, or of all it has.
         ("es", "¿Cuántas tapas juntó el Grupo Sol el lunes?"),
         ("es", "¿Cuántas tapas juntó el Grupo Sol en total?"),
-        # Of another bar, which the question leaves for them to tell, or none.
-        ("es", "¡Muy bien! ¿Y el Grupo Mar el miércoles?"),
-        ("es", "Mira la barra del miércoles. ¿Hasta dónde llega?"),
-        ("en", "Very good! And on Wednesday?"),
         # The table goes on.
         ("es", "Agrega el miércoles a tu tabla. ¿Cuántas tapas juntó el Grupo Sol?"),
         ("es", "¿Qué número pones en el miércoles?"),

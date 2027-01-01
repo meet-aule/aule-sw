@@ -20,6 +20,7 @@ Pure: no IO, and nothing here logs.
 import re
 from collections.abc import Mapping, Sequence
 from fractions import Fraction
+from itertools import takewhile
 from typing import NamedTuple
 
 from . import amounts, answers, asking, bars
@@ -270,6 +271,12 @@ _COUNTS_NAMES = re.compile(
     r"\b(?:cuant[oa]s|how many) (?:dias|meses|semanas|anos|grupos|equipos|days|months|weeks"
     r"|years|groups|teams)\b"
 )
+_LOOK_AT = re.compile(r"\b(?:mir(?:a|e|emos)|observ(?:a|e|emos)|fij(?:ate|emonos) en|look at)\b")
+_SMALL = frozenset(
+    "y e o a al el la los las en de del que cual quien ahora fue es mas menos dia mes barra barras "
+    "and or on in of for the at what which who they about now was is did more less fewer day month "
+    "bar bars".split()
+)
 
 
 def asks_past_it(
@@ -277,13 +284,17 @@ def asks_past_it(
     table: Mapping[str, object],
     chart: Mapping[str, object],
     language: str,
+    *,
     over: Sequence[tuple[bool, str]] = (),
+    before: str = "",
 ) -> bool:
     """Whether a reply asks for a bar of the ``chart`` that the ``table`` made of it does
-    not have: it names what the table lacks, and ``bars.sought`` reads the question as one
-    of such a bar. ``over`` is what was said since the table went up, as ``sought`` takes
-    it. Not a story of the same day, nor a row of the table to fill or to add, unless they
-    are to read it on the chart. A doubt leaves the table."""
+    not have: it names one («ahora mira el miércoles»), and asks for its value, asks of it
+    what it had asked of another (``before``, the tutor's last line), or sends the student
+    to look at it. ``over`` is what was said since the table went up, as ``bars.sought``
+    takes it. Not a story of the same day, nor a row to add to the table, unless they are
+    to read it on the chart. A doubt leaves the table."""
+    up = bars.of(chart)
     off, lacks = _lacks(table, chart)
     names = [words for one in lacks if len("".join(words := _words(one))) > 1]
 
@@ -306,8 +317,23 @@ def asks_past_it(
     names = [name for name in names if name not in given]
     if not named(_words(text)):
         return False
-    asked = bars.sought([*over, (False, said)], chart, language)
-    return asked is not None and not set(asked.bars).isdisjoint(off)
+    lines = [*over, (False, said)]
+    if (asked := bars.sought(lines, chart, language)) is not None:
+        return not set(asked.bars).isdisjoint(off)
+    if not bars.as_drawn(lines, chart, language, of_one=False):
+        return False
+    known = _SMALL.union(*(_words(f"{bar.label} {bar.series}") for bar in up))
+    for sentence in near:
+        read = plain(sentence)
+        for look in _LOOK_AT.finditer(read):
+            if named(list(takewhile(known.__contains__, _words(read[look.end() :])))):
+                return True
+    question = next((_words(one) for one in reversed(near) if asking.asks(one)), [])
+    counted = words_of(chart)
+    return named(question) and all(
+        word in known or word in _words(before) or answers.stem(word) in counted
+        for word in question
+    )
 
 
 # «Mira el gráfico y dime cuántas…», "Look at the chart: how many…?".

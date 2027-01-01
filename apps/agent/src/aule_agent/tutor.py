@@ -2893,9 +2893,25 @@ class Tutor(Agent):
         ):
             return None
         table, chart = self._behind
+        # What the tutor said before the student's last message, not ``said`` itself.
+        lines = [
+            (item.role == "user", item.text_content or "")
+            for item in self.chat_ctx.items
+            if item.type == "message" and item.role in ("user", "assistant")
+        ]
+        while lines and not lines[-1][0]:
+            lines.pop()
+        while lines and lines[-1][0]:
+            lines.pop()
         try:
-            over = self._said_over_it(self.chat_ctx)
-            asks = chart_tables.asks_past_it(said, table, chart.drawn, self._language, over)
+            asks = chart_tables.asks_past_it(
+                said,
+                table,
+                chart.drawn,
+                self._language,
+                over=self._said_over_it(self.chat_ctx),
+                before=lines[-1][1] if lines else "",
+            )
         except Exception as error:
             logger.warning("reply not read for the chart", extra={"error": type(error).__name__})
             return None
