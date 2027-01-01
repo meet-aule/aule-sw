@@ -5,8 +5,12 @@ was, word for word. Every price, name and number here is invented."""
 
 import pytest
 from test_a_right_sum_of_other_numbers import checked
+from test_checks import calls_in, spoken, the_tutor_said
+from test_review import reviewing
+from test_tutor import ScriptedChecker, Session
 
 from aule_agent import claims
+from aule_agent.review import Question
 
 SHOP = "Un cuaderno cuesta S/ 3,80 y un lápiz, S/ 1,60. ¿Cuánto cuestan los dos?"
 SHOP_IN_ENGLISH = "A notebook costs $3.80 and a pencil, $1.60. How much do they cost together?"
@@ -46,6 +50,11 @@ def not_checked(answer):
         (SHOP, "3 más 1 son 4, entonces 4 con 40", "4,40"),
         (SHOP, "3 más 1 son 4, ¿entonces sale 4,40?", "4,40"),
         (SHOP, "3 más 1 son 4, entonces S/4,40", "4,40"),
+        # As a price is said, and as a transcript may write it.
+        (SHOP, "Tres más uno son cuatro, entonces cuatro cuarenta", "4,40"),
+        (SHOP, "3 más 1 son 4, entonces cuestan cuatro cuarenta y cinco", "4,45"),
+        (SHOP, "3 más 1 son 4, entonces 4 40", "4,40"),
+        (SHOP, "3 más 1 son 4, entonces 4:40", "4,40"),
         (SHOP, "3 más 1 son 4, y quedan 40 céntimos, 4 soles 40", "4,40"),
         (CHANGE, "20 menos 13 son 7, entonces me queda 6,30", "6,30"),
         # Whole numbers.
@@ -74,6 +83,8 @@ async def test_a_last_result_that_nothing_verified_is_named(line, turn, answer):
         (SHOP_IN_ENGLISH, "3 plus 1 is 4 and 80 plus 60 is 140, so they cost $4.40", "4.40"),
         (SHOP_IN_ENGLISH, "Three plus one is four, so four dollars and forty cents", "4.40"),
         (SHOP_IN_ENGLISH, "3 plus 1 is 4, so they're 4.40 in all", "4.40"),
+        (SHOP_IN_ENGLISH, "Three plus one is four, so four forty-five", "4.45"),
+        (SHOP_IN_ENGLISH, "3 plus 1 is 4, so it's 4:40", "4.40"),
         (SUM_IN_ENGLISH, "20 plus 10 is 30, so it's 42", "42"),
         (SUM_IN_ENGLISH, "20 plus 10 is 30, then I added it all and got 42", "42"),
         (CAPS_IN_ENGLISH, "7 plus 8 is 15, so there are 35 caps in all", "35"),
@@ -140,6 +151,16 @@ async def test_a_wrong_step_is_still_told_first(line, turn, answer, language):
             IT_ANSWERS,
             "es",
         ),
+        (
+            SHOP,
+            "3,80 más 1,60 es 5,40, entonces cinco cuarenta",
+            "3,80 + 1,60 = 5,40",
+            ONLY_THE_SUM,
+            "es",
+        ),
+        # An hour, or two numbers, when nothing was asked of prices.
+        (SUM, "20 más 10 son 30, entonces 4:40", "20 + 10 = 30", ONLY_THE_SUM, "es"),
+        (CAPS, "20 más 10 son 30, entonces cuatro cuarenta", "20 + 10 = 30", ONLY_THE_SUM, "es"),
         # A step, and no answer yet.
         (SUM, "20 más 10 son 30", "20 + 10 = 30", ONLY_THE_SUM, "es"),
         (SUM_IN_ENGLISH, "20 plus 10 is 30", "20 + 10 = 30", ONLY_THE_SUM, "en"),
@@ -218,3 +239,83 @@ def test_the_answer_to_the_exercise_open_is_the_platforms_to_judge():
 
     assert claims.check(turn, [], asked, "es").last == "42"
     assert claims.check(turn, [], asked, "es", leave="27 + 18").last == ""
+
+
+# --- in a session over their exam ---------------------------------------------------
+
+RULER = Question(
+    4, "Una regla cuesta S/ 12,40 y un borrador, S/ 3,25. ¿Cuánto cuestan?", "S/ 15,65"
+)
+RULER_IN_ENGLISH = Question(
+    4, "A ruler costs $12.40 and an eraser, $3.25. How much do they cost?", "$15.65"
+)
+NEXT_ONE = Question(9, "¿Cuánto es 6 por 3?", "18")
+MAY_BE_A_STEP = "Say that it answers exam question 4 only if it does: it may be just a step."
+
+
+async def in_the_exam(*turns, questions, language="es"):
+    """What the model reads of the last of ``turns`` in a session over an exam: each is what
+    the tutor said before it, "" when it only put the question, and what the student says."""
+    tutor, _, marked = reviewing(*questions, checker=ScriptedChecker(), language=language)
+    for line, said in turns:
+        if line:
+            await the_tutor_said(tutor, line)
+        before = len(marked)
+        turn_ctx, message = await spoken(tutor, Session(), said)
+        made = calls_in(turn_ctx)
+        turn_ctx.items.append(message)
+        await tutor.update_chat_ctx(turn_ctx)
+    return made[-1].output, len(marked) - before
+
+
+@pytest.mark.parametrize(
+    ("question", "said", "answer", "language"),
+    [
+        (RULER, "12 más 3 son 15, entonces 15,55", "15,55", "es"),
+        (RULER, "Doce más tres son quince, entonces quince cincuenta y cinco", "15,55", "es"),
+        (RULER_IN_ENGLISH, "12 plus 3 is 15, so 15.55", "15.55", "en"),
+    ],
+)
+async def test_over_the_exams_own_question_the_answer_is_named_too(
+    question, said, answer, language
+):
+    told, marks = await in_the_exam(("", said), questions=(question,), language=language)
+
+    assert told == (
+        f"{VERIFIED} Right: 12 + 3 = 15. {IT_ANSWERS} {MAY_BE_A_STEP}{not_checked(answer)}"
+    )
+    assert marks == 0
+
+
+@pytest.mark.parametrize("questions", [(RULER,), (RULER, NEXT_ONE)])
+async def test_the_answer_that_the_sheet_finds_right_was_checked(questions):
+    told, marks = await in_the_exam(("", "12 más 3 son 15, entonces 15,65"), questions=questions)
+
+    assert "was not checked" not in told and marks == 1
+
+
+@pytest.mark.parametrize("questions", [(RULER,), (RULER, NEXT_ONE)])
+@pytest.mark.parametrize("answer", ["4,40", "5,40"])
+async def test_a_problem_of_the_tutors_own_after_it_is_told_as_any_other(questions, answer):
+    told, marks = await in_the_exam(
+        ("", "15,65"),
+        (
+            f"¡Muy bien, es correcto! Ahora uno parecido. {SHOP}",
+            f"3 más 1 son 4, entonces {answer}",
+        ),
+        questions=questions,
+    )
+
+    assert told.startswith(f"{VERIFIED} Right: 3 + 1 = 4.") and marks == 0
+    assert told.endswith(not_checked(answer))
+
+
+async def test_an_answer_that_was_verified_is_not_named_there_either():
+    told, _ = await in_the_exam(
+        ("", "15,65"),
+        (f"¡Muy bien, es correcto! Ahora uno parecido. {SHOP}", "3,80 más 1,60 es 5,40"),
+        questions=(RULER,),
+    )
+
+    assert told.startswith(f"{VERIFIED} Right: 3,80 + 1,60 = 5,40.")
+    assert "was not checked" not in told
