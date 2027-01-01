@@ -1,10 +1,12 @@
 """What two prices that the tutor tells come to: «Un jugo cuesta S/ 4,70 y un pan, S/ 1,60.
 ¿Cuánto cuestan los dos?» is 4,70 + 1,60, and «Pagas con S/ 20 algo de S/ 12,60. ¿Cuánto te
-dan de vuelto?» is 20 - 12,60.
+dan de vuelto?» and «Tienes S/ 20 y compras un libro de S/ 12,60. ¿Cuánto te queda?» are
+20 - 12,60. So is what they ask with no story, «¿Cuánto es S/ 4,70 más S/ 1,60?».
 
 The student's answer is judged against it, so only the plainest: two prices and no other
-number, one thing for each, and the question of both together or of the change. With three
-things, with «dos jugos» or with any doubt it is none, and the story stays with the model.
+number, one thing for each, and the question of both together, of the change or of what is
+left. With three things, with «dos jugos» or with any doubt it is none, and the story stays
+with the model.
 
 Pure: no IO, and nothing here logs.
 """
@@ -48,8 +50,8 @@ _TWO_OF_THEM = re.compile(r"\b(?:los|las) dos\b")
 _NOT_ALL = re.compile(r"\b(?:no|ni|ya|sin|nunca|solo|not|already|without|never|only)\b|n['’]t\b")
 # «Si compras…», that only puts the case. Any other «si» may change it.
 _SUPPOSES = re.compile(
-    r"\b(?:si (?=(?:compras?|llevas?|pagas?|das?|entregas?)\b)"
-    r"|if (?=(?:you|he|she|they) (?:buy|pay|give)))"
+    r"\b(?:si (?=(?:compras?|llevas?|pagas?|das?|entregas?|tienes?|l[oa] compras?)\b)"
+    r"|if (?=(?:you|he|she|they) (?:buy|pay|give|have|has)))"
 )
 # What stands before the name of one thing. «A» is no article in Spanish.
 _ONE = {"es": "(?:un|una|el|la)", "en": "(?:an?|the)"}
@@ -82,6 +84,47 @@ _LEADS_TO_IT = re.compile(
     r"(?:(?:si (?:compras?|llevas?) (?:(?:los|las) dos|ambos|ambas)"
     r"|if (?:you|he|she|they) buys? (?:both|them both))[\s.,;:¿]*)?"
 )
+# What is left of the money someone has, when the same one buys: «Ana tiene S/ 20 y Luis
+# compra…» is another story. By who has it: what they do, and how the question names them.
+_KEEPS = {
+    "es": (
+        ("tienes|tenias", "compras|compraste", "gastas|gastaste", "tu", "te"),
+        ("tiene|tenia", "compra|compro", "gasta|gasto", "el|ella", "le"),
+    ),
+    "en": (
+        ("you have|you had", "buy|bought", "spend|spent", "you", "you"),
+        ("has|had", "buys|bought", "spends|spent", "he|she", "he|she"),
+    ),
+}
+_LEFT = {
+    "es": r"cuanto (?:(?:dinero|plata) )?(?:{whose}) (?:queda|quedara|quedaria|sobra|sobrara)",
+    "en": r"how much (?:money )?(?:(?:do|does|will|did) (?:{whose}) have left|is left|will be left)"
+    r"(?: over)?",
+}
+_LEFT_AFTER = {
+    "es": r"(?: (?:ahora|al final|despues de (?:la compra|comprarl[oa]|pagar(?:l[oa])?)))?",
+    "en": r"(?: (?:now|at the end|after (?:buying|paying for) it))?",
+}
+_KEEPING = {
+    language: [
+        re.compile(
+            rf"(?P<before>.*)\b(?:{has}) #[ .,;]*(?:"
+            rf"(?:(?:y|and) )?(?:(?:{who}) )?(?:"
+            rf"(?:[ts]e )?(?:{buys}) {_ONE[language]} [a-z]+(?: de [a-z]+)?"
+            r" (?:de|a|por|en|for|at|that costs?|que (?:cuesta|vale)) #"
+            rf"|(?:{spends}) #(?: (?:en|on) {_ONE[language]} [a-z]+)?)"
+            rf"|(?:(?:y|and) )?{_ONE[language]} [a-z]+(?: de [a-z]+)? (?:cuesta|vale|costs?) #"
+            rf"[ .,;]*(?:si l[oa] (?:{buys})|if (?:{who}) (?:{buys}) it)"
+            r")[ .,;¿]*(?:(?:entonces|ahora|then|so|now)[ ,¿]*)?"
+            rf"(?P<asks>{_LEFT[language].format(whose=whose)}){_LEFT_AFTER[language]} ?\?\s*"
+        )
+        for has, buys, spends, who, whose in _KEEPS[language]
+    ]
+    for language in _ONE
+}
+_OF_WHAT_IS_LEFT = re.compile(
+    "|".join(rf"\b{_LEFT[language].format(whose='[a-z]+')}\b" for language in _LEFT)
+)
 _OF_CHANGE = re.compile(r"\b(?:vuelto|devuelven?|devolveran?|change)\b")
 # All that each question may say, besides the things of its story.
 _SAYS_OF_BOTH = frozenset(
@@ -109,6 +152,20 @@ _A_PART = re.compile(
     r"\b(?:soles|centimos?|enter[oa]s?|decimal(?:es)?|primero|antes|solo|solamente|parte|falt\w+|"
     r"dollars?|cents?|whole|first|before|only|part|missing)\b"
 )
+# An operation of two prices with no story: «¿cuánto es S/ 4,70 más S/ 1,60?».
+_ADDS = frozenset({"mas", "plus", "+"})
+_LEADS = r"(?:(?:y|ahora|entonces|a ver|bien|listo|and|now|so|then|ok|okay|what about)[ ,:¿]+)*"
+_OPERATES = "mas|menos|plus|minus|[-+−]"
+_OUTRIGHT = {
+    language: re.compile(
+        rf"¿?{_LEADS}¿?(?:{amount} # (?P<sign>{_OPERATES}) #"
+        rf"|# (?P<led>{_OPERATES}) #[ ,:¿]+{amount}) ?\?"
+    )
+    for language, amount in (
+        ("es", r"(?:cuanto (?:es|son|da|dan|sera|seria|suman?|te (?:da|sale)))"),
+        ("en", r"(?:how much (?:is|are|does it make|do you get)|what(?: is|['’]s))"),
+    )
+}
 # The whole as an operation: «¿cuánto es S/ 20 menos S/ 12,60?».
 _AS_AN_OPERATION = re.compile(r"(?:#|\b\d+) *(?:mas|plus|menos|minus|[-+−]) *(?:#|\d+\b)")
 # All that may ask for the result again, whatever the exercise: «¿cuánto te sale ahora?».
@@ -137,6 +194,9 @@ def asked(reply: str, language: str) -> str | None:
     if split is None:
         return None
     sentences, question, after = split
+    outright = _asked_outright(question, after, language)
+    if outright is not None:
+        return outright
     for start in range(len(sentences), -1, -1):
         story = f"{''.join(sentences[start:])}{question}"
         prices = _prices(story)
@@ -149,6 +209,26 @@ def asked(reply: str, language: str) -> str | None:
             return None
         return _operation(story, len(story) - len(question), prices, language)
     return None
+
+
+def _asked_outright(question: str, after: str, language: str) -> str | None:
+    """The sum or the difference of two prices that a ``question`` asks with no story."""
+    asks = _OUTRIGHT[language].fullmatch(" ".join(_PRICE.sub("#", question).split()))
+    prices = _prices(question)
+    if (
+        asks is None
+        or len(prices) != 2
+        or len({price.coins for price in prices} - {""}) > 1
+        or not all(price.cents for price in prices)
+        or answers.mentions_quantity(after, language)
+        or sets_a_part(after)
+    ):
+        return None
+    first, second = prices
+    adds = (asks["sign"] or asks["led"]) in _ADDS
+    if not adds and first.cents <= second.cents:
+        return None
+    return f"{_written(first, language)} {'+' if adds else '-'} {_written(second, language)}"
 
 
 def is_theirs(reply: str, said: Sequence[str], language: str) -> bool:
@@ -175,6 +255,8 @@ def asks_a_part(said: str, language: str) -> bool:
     if _A_PART.search(question):
         return True
     words = set(re.findall(r"[a-z]+", _AS_AN_OPERATION.sub(" ", question, count=1)))
+    if _OF_WHAT_IS_LEFT.match(question.strip()):
+        return False
     whole = _BOTH.search(question) or _OF_CHANGE.search(question)
     known = _SAYS_OF_BOTH | _SAYS_OF_CHANGE | {*re.findall(r"[a-z]+", told), "la"}
     return not (words <= _AGAIN or (whole and words <= known))
@@ -230,6 +312,7 @@ def _told_otherwise(story: str, after: str, prices: Sequence[_Price], language: 
     if len(prices) != 2 or len(coins) != 1 or not all(price.cents for price in prices):
         return True
     rest = _TWO_OF_THEM.sub(" ", _SUPPOSES.sub(" ", f"{_PRICE.sub(' # ', story)} {after}"))
+    rest = _OF_WHAT_IS_LEFT.sub(" ", rest, count=1)
     return (
         answers.mentions_quantity(rest, language)
         or equal_groups.changes(rest)
@@ -254,6 +337,10 @@ def _operation(story: str, asks_at: int, prices: Sequence[_Price], language: str
     """The sum of the two, or what is left of the one they pay with, as the question of the
     ``story``, whose sentence starts at ``asks_at``, asks it."""
     first, second = prices
+    told = " ".join(_PRICE.sub("#", story).split())
+    if any(keeps.fullmatch(told) for keeps in _KEEPING[language]):
+        kept = first.cents > second.cents
+        return f"{_written(first, language)} - {_written(second, language)}" if kept else None
     asks = _ASKS[language].search(story, max(asks_at, story.rfind("¿")))
     if asks is None:
         return None

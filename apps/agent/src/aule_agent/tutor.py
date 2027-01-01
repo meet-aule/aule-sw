@@ -4113,10 +4113,12 @@ class Tutor(Agent):
         if self._of_a_story is None or self._of_a_story[0] != exercise.id:
             return False
         said = self._said_since_the_student(shown=False)
+        reader = self._of_a_story[1]
         asked = answers.asked_computation(said, self._language)
-        if asked is not None and answers.value(asked) == answers.value(exercise.expression):
-            return False
-        return bool(self._of_a_story[1].asks_a_part(said, self._language))
+        asked = asked or reader.asked(said, self._language)
+        if asked is not None:
+            return answers.value(asked) != answers.value(exercise.expression)
+        return bool(reader.asks_a_part(said, self._language))
 
     def _drawn_to_count(self) -> Mapping[str, object] | None:
         """The drawing up, None while another, or none, is on its way there."""
