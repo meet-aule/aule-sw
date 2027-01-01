@@ -48,6 +48,7 @@ GUESSES = [
         "Te diste cuenta de que faltaba una fila.",
     ),
     ("Te diste cuenta tú misma del cambio.", "Te diste cuenta del cambio."),
+    ("Te diste cuenta tú solo del cambio.", "Te diste cuenta del cambio."),
     ("Te diste cuenta por ti mismo de que sobraba 1.", "Te diste cuenta de que sobraba 1."),
     (
         "Te diste cuenta del error tú mismo, contando las filas.",
@@ -61,7 +62,9 @@ GUESSES = [
     ("Cuando terminaste tú misma viste el 14.", "Cuando terminaste tú viste el 14."),
     ("Lo dijiste tú misma: son 14.", "Lo dijiste tú: son 14."),
     ("Ahora explícamelo tú mismo.", "Ahora explícamelo tú."),
+    ("Me lo contaste tú misma.", "Me lo contaste tú."),
     ("¡Fuiste tú misma!", "¡Fuiste tú!"),
+    ("¡Fuiste tú solo!", "¡Fuiste tú!"),
     ("¿Quién lo resolvió? ¡Tú misma!", "¿Quién lo resolvió? ¡Tú!"),
     ("Lo sacaste por ti misma.", "Lo sacaste por tu cuenta."),
     ("Confía en ti mismo.", "Confía en ti."),

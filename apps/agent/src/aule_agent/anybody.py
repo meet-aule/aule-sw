@@ -136,6 +136,28 @@ _THEIRS = re.compile(
     r"|tienes|lograste|te (?:animas|atreves|toca|gustar[íi]a))\b",
     re.IGNORECASE,
 )
+# A verb of theirs: «corregiste», «has contado», «compruébalo», «no lo compruebas».
+_THEIR_VERB = re.compile(
+    rf"\b(?:(?!(?:contra|chi|tri|exi|insi|consi|resi|asi)ste\b)\w+[ai]ste|has \w+|{_DID}"
+    r"|\w*[áéíó]\w*[aei](?:l[oae]s?|me)"
+    r"|(?:lo|la|te|me|no|que|si|cuando|ya) \w{3,}[ae]s"
+    r"|haz|intenta|prueba|suma|resta|cuenta|dibuja|corrige|comprueba|revisa|escribe|completa"
+    r"|calcula|resuelve|encuentra|busca|descubre|termina|sigue|arma|pon|mide|ordena|marca)\b",
+    re.IGNORECASE,
+)
+# What they said, saw, chose or were is not done with help or without: «lo dijiste tú».
+_NOT_A_TASK = re.compile(
+    r"\b(?:dijiste|dices|digas|dilo|d[íi]melo|explic\w+|expl[íi]c\w+|cu[ée]nta(?:me)?lo"
+    r"|me (?:l[oa]s? )?contaste|preguntaste|viste|ves|mira|m[íi]ral[oa]s?|sabes|eleg\w+"
+    r"|elig\w+|el[íi]ge\w*|escog\w+|esc[óo]ge\w*|decid\w+|fuiste|eres|ser[áa]s) $",
+    re.IGNORECASE,
+)
+# «Cuando terminaste tú misma viste el 14»: it goes with the verb after it.
+_ITS_VERB = re.compile(
+    r" (?:(?:ya|no|también|me|te|se|l[oa]s?|les?) )*"
+    r"(?:\w+[ai]ste|has|puedes|sabes|vas|dices|haces|ves|eres|est[áa]s|tienes|quieres)\b",
+    re.IGNORECASE,
+)
 # What a clause may open with before its «tú».
 _OPENS = frozenset("y e o pero que si cuando porque como ahora ya también tambien".split())
 _LAST_CLAUSE = re.compile(r"[^.!?…¡¿,;:—\n]*$")
@@ -154,26 +176,38 @@ def _after(found: re.Match[str]) -> str:
     return found.string[found.end() : found.end() + 12]
 
 
-def _on_their_own(before: str, after: str, left: str) -> str:
-    """«Por tu cuenta», or what does not say «cuenta» twice: of «te diste cuenta sola de
-    que…» only what is ``left``."""
-    if "cuenta" not in before.lower():
-        return "por tu cuenta"
-    return left if re.match(r" del?\b", after) else "sin ayuda"
+def _on_their_own(before: str) -> str:
+    """«Por tu cuenta», or what does not say «cuenta» twice."""
+    return "sin ayuda" if "cuenta" in before.lower() else "por tu cuenta"
 
 
 def _you_alone(found: re.Match[str]) -> str:
     """«Lo hiciste tú sola» is by themselves; «tú sola lo viste» needs no more than «tú»."""
-    before, after = _before(found), _after(found)
+    before = _before(found)
     words = before.lower().split()
-    if re.match(r"\s*\w", after) and (not words or words[-1] in _OPENS):
+    if re.match(r"\s*\w", _after(found)) and (not words or words[-1] in _OPENS):
         return "tú"
-    return _on_their_own(before, after, "tú")
+    return _on_their_own(before)
+
+
+def _you_yourself(found: re.Match[str]) -> str:
+    """«Corregiste el total tú misma» is by themselves too, and only what comes after a
+    verb of theirs: «y tú misma lo viste», «lo dijiste tú misma» need no more than «tú»."""
+    before, after = _before(found), found.string[found.end() :][:40]
+    if before == " " and not re.match(r" ?\w", after):
+        # «Lo armaste, paso a paso, tú misma.»
+        before = re.split(r"[.!?…¡¿\n]", found.string[: found.start()][-90:])[-1]
+    words = before.lower().split()
+    if not words or words[-1] in _OPENS or _NOT_A_TASK.search(before):
+        return "tú"
+    if _ITS_VERB.match(after):
+        return "tú"
+    theirs = _THEIR_VERB.search(before) or _THEIRS.search(before)
+    return _on_their_own(before) if theirs else "tú"
 
 
 def _did_alone(found: re.Match[str]) -> str:
-    did = found["did"]
-    return f"{did} {_on_their_own(did, _after(found), '')}".rstrip()
+    return f"{found['did']} {_on_their_own(found['did'])}"
 
 
 def _to_do_alone(found: re.Match[str]) -> str:
@@ -237,14 +271,19 @@ _PUTS = _each(
         r"\g<was> tú quien",
     ),
     (r"\btú (?P<was>eres|fuiste) (?P<g>la|el) que\b", r"tú \g<was> quien"),
+    # «Te diste cuenta tú sola de que…»: nothing in its place.
+    (r"(?<=\bcuenta) tú (?P<g>sol[oa]|solit[oa])(?= del?\b)", ""),
+    (rf"(?<=\bcuenta) {_ALONE}(?= del?\b)", ""),
+    (rf"(?<=\bcuenta) (?:tú|por ti) mism{_G}(?= del?\b)", ""),
+    (rf"\b(?P<was>fuiste|eres|ser[áa]s) tú {_ALONE}", r"\g<was> tú"),
     (rf"\btú {_ALONE}", _you_alone),
     (
         rf"\b(?P<did>{_DID}(?: todo| casi todo| muy bien| bien)?) {_ALONE}",
         _did_alone,
     ),
     (rf"\b(?P<did>{_TO_DO_IT}(?: todo)?) {_ALONE}", _to_do_alone),
-    (rf"\bpor ti mism{_G}", lambda found: _on_their_own(_before(found), _after(found), "tú")),
-    (rf"(?<!\bsé )\btú mism{_G}", "tú"),
+    (rf"\bpor ti mism{_G}", lambda found: _on_their_own(_before(found))),
+    (rf"(?<!\bsé )\btú mism{_G}", _you_yourself),
     (rf"\bti mism{_G}", "ti"),
     (rf"\bcontigo mism{_G}", "contigo"),
     (r"\ba ti (?P<g>sola|solita|solito)\b", "a ti"),
