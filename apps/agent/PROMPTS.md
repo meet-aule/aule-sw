@@ -106,7 +106,8 @@ in order, are:
    and the rule has the tutor ask. A session the engine runs has no plan to follow, and its
    tutor is still told the method with the profile.
 4. Tutor name and family tone preferences, quoted as data; preset tone in English.
-5. The latest supervisor guidance, replacing the previous guidance.
+5. The latest supervisor guidance, replacing the previous guidance. Like the plan, it does not
+   say who wrote it: what the tutor's model reads, it may say to the student.
 6. Current [session engine rules](../../engine/crates/aule-core/src/conversacion.rs),
    when the engine permits conversation. Those restrictions govern the current
    stage: for example, screening permits vocabulary clarification but no solving

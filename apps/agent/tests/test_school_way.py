@@ -67,7 +67,7 @@ def test_the_schools_way_comes_first_in_every_session(language):
 def test_the_rule_is_every_students_and_what_is_theirs_comes_after_it(language):
     method = "Their school teaches math with the method «Método de ejemplo»: «Resumen inventado.»"
     plan = (
-        "Plan for this session, from the supervisor:\n- Work on fractions.add: Due. Start with: "
+        "Plan for this session:\n- Work on fractions.add: Due. Start with: "
         f"Ask.\n  {LABEL} it, to follow in your own words (do not read it out): «Guía inventada.» "
         "On the board: «fraction_bars inventado.» Avoid: «Aviso inventado.»"
     )
