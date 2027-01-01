@@ -135,14 +135,20 @@ in order, are:
 8. In a session over the student's exam, one line of where it is (`review.Review.line`):
    the question at hand, whether its right answer has been said, the next one, or that
    none is left. Code follows it: it reads the student's words against the sheet's key,
+   and so what the model has checked as their answer, before the checker, which calls no
+   answer of the sheet wrong (`Review.passed`),
    takes the checker's word for the one more like it, and goes on when they ask for
-   another question or say it was asked already. A reply that asks about another question
+   another question or say it was asked already. An exercise that the tutor sets by itself
+   once the question is answered comes first: what is written waits until it says that they
+   have it, or offers to go on. A reply that asks about another question
    by itself takes it there too (`Review.taken_up`): one made of numbers has them in its own
    operation or order, since a step of the one at hand may have the same. An answer said with
-   a doubt counts once the reply takes it and says it of what was asked, or says that they are
-   right and puts a later question, which then gives way to what comes next. Worked out aloud,
-   it is the last value they try and confirm, after a fixed line too. Before any reply is said the board has
-   the question at hand, or no drawing when it has none to send. A sum or a problem with no
+   a doubt counts once the reply takes it («sí, la moda es 14») and says it of what was asked,
+   not of a step of it, or says that they are right and puts a later question, which then gives
+   way to what comes next. Of two sums with neither chosen code asks which one, and decides
+   nothing. Worked out aloud, it is the last value they try and confirm, after a fixed line too.
+   Before any reply is said the board has the question at hand, or no drawing when it has none to
+   send. A sum or a problem with no
    number of the question is another one's: the line says so and asks the question again in
    that reply. When a right answer is what moves it on, the line asks first for a sentence
    that says so. Words it does not read are never called wrong: an option that ends in a
@@ -393,17 +399,20 @@ it. No sentence of the policy was added.
 
 A chart is held to the days or months its request names in the same way
 ([groups.py](src/aule_agent/groups.py)): asked for «de lunes a viernes», "from January to
-April" or «lunes, martes y jueves», one with a single name under it is refused with a tool
-output that names them, by the same once a turn, and the next one goes up as it is. Only a
-request for a chart is read, and nothing in doubt: a day named apart, one or another, the
-total of them all, or a week told of something else.
+April" or «lunes, martes y jueves», one with a single name under it, or with some of them and
+not the rest, is refused with a tool output that names them and what is missing, by the same
+once a turn, and the next one goes up as it is. Only a request for a chart is read, and nothing
+in doubt: a day named apart or taken out, one or another, the total of them all, a week told of
+something else, or more of them than a chart holds.
 
 A table does not take the place of the chart of bars that the student reads
 ([chart_tables.py](src/aule_agent/chart_tables.py)). «La tabla», said over a chart, is the
 chart, and the reply is not asked again to draw one. A table with nothing but the chart's own
 numbers is refused, by the same once a turn, with a tool output that says why; it is drawn when
 the student asks for one or takes the tutor's offer, and so is one with a gap to fill or with
-anything that the chart does not have.
+anything that the chart does not have. The reply after a refusal is said with the chart up, and
+is not held for a table again. When the student brought the problem, from homework, a photo or
+their own words with a table's numbers, «la tabla» may be theirs, and none of this applies.
 
 Once a table made of the chart's bars is up, the tutor may ask for one that only the chart has.
 Code puts that same chart back, with no call to the model, as the reply that asks ends, and
