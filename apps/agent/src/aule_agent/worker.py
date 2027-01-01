@@ -6,9 +6,11 @@ The worker only joins rooms that ask for it by name (explicit dispatch).
 
 import asyncio
 import contextlib
+import faulthandler
 import json
 import logging
 import os
+import signal
 import sys
 import time
 from dataclasses import replace
@@ -344,7 +346,28 @@ PUSH_TO_TALK_TURNS: dict[str, Any] = {
 HEARING_CONTEXT: dict[str, Any] = {"forward_chat_context": False}
 
 
+def say_where_it_hangs() -> None:
+    """Has a job process that hangs write where it was, every thread of it, before it is
+    killed. LiveKit sends SIGUSR1 to one that answers nothing for 60 seconds, and kills it
+    half a second later (livekit-agents 1.9.7). On Linux it forks the process with its own
+    handler left out, so the signal ended it with nothing written.
+
+    Files, lines and names of functions only, never a value: nothing a child said. It goes
+    to the error output as it is now. Hosted by LiveKit, a job's own is moved to a file that
+    is not collected for a session that is not recorded, and none of ours is."""
+    asks = getattr(signal, "SIGUSR1", None)
+    if asks is None:
+        return
+    # A handler that was there runs after it; with none, the process goes on.
+    with contextlib.suppress(OSError):
+        faulthandler.register(
+            asks, file=os.dup(2), all_threads=True, chain=callable(signal.getsignal(asks))
+        )
+
+
 def prewarm(proc: JobProcess) -> None:
+    # First, as the rest of this may hang too.
+    say_where_it_hangs()
     # A job process has its logging set up by now: what a child says is kept
     # out of it from the first record on.
     keep_personal_fields_out()
