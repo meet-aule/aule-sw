@@ -121,8 +121,11 @@ START = "¿Por dónde empezarías?"
 CLEAR = "¿Quedó claro?"
 # To the number of the answer with no sign, which the hearing may have lost.
 SIGN = "¿{0} o menos {0}?"
-# In place of a reply that gave the answer away twice, with no hint left.
+# In place of a reply that gave the answer away twice, with no hint left: to look at the
+# question again, and then to leave it, which no later session is known to take up.
 IN_PARTS = "Vamos por partes: ¿qué te dice la pregunta, y qué te pide?"
+LEAVE_IT = "¿Dejamos esta por ahora y vamos con {}?"
+LEFT = "Dejemos esta por ahora."
 
 
 # --- how they answer the mistake ---------------------------------------------------

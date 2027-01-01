@@ -40,7 +40,7 @@ from fractions import Fraction
 from itertools import chain, pairwise
 from typing import Literal
 
-from . import answers, bars, claims, expressions, greater, praise, visuals
+from . import answers, bars, claims, expressions, greater, next_step, praise, visuals
 from . import written as texts
 from .asking import asks
 from .closing import SENTENCE, plain
@@ -286,6 +286,11 @@ class Review:
     # The hints said, and whether they have said the right answer, in any words.
     given: tuple[str, ...] = ()
     uttered: bool = False
+    # How many times they were only asked to go by parts, whether they were ever asked to
+    # leave the question, and whether that was the last thing they were asked.
+    parts: int = 0
+    offered: bool = False
+    leaving: bool = False
     # Whether the tutor has told them that it is right.
     praised: bool = False
     # Their turns after the mistake, and whether one said that it is wrong.
@@ -393,6 +398,7 @@ class Review:
             none_left="",
             torn="",
             owed="",
+            leaving=False,
             coded=False,
             before=None,
         )
@@ -533,6 +539,8 @@ class Review:
         given = not now.reached and _gives_it(words, question, language)
         if given and (not to_a_line or _works_on(words, question, language)):
             return replace(now, reached=True, news="reached")
+        if self.leaving and not to_a_line and self._takes_leave(words, language):
+            return replace(now._left(), before=replace(self, before=None))
         named = not now.reached and _has_the_key(words, question, language)
         # «Ya te dije que 5 × 6 es 30, entonces…»: they tell it again to go on with it.
         still_open = now.step == "question" and not now.reached
@@ -695,6 +703,47 @@ class Review:
         if not hint or hint in self.given:
             return self, ""
         return self._after_code(replace(self, given=(*self.given, hint))), hint
+
+    def stuck(self) -> tuple["Review", str]:
+        """What is said in place of a reply that gave the answer away twice, and where the
+        session is then: a hint they have not heard, to go by parts, an offer to leave the
+        question, and then the next one. Who goes on with it, and is not at the same wrong
+        answer nor at a loss, is asked to go by parts once more."""
+        follows, hint = replace(self, option="", unsigned="").hinted()
+        if hint:
+            return follows, hint
+        if not self.parts or (self.offered and self.parts == 1 and not self.read):
+            return replace(self, parts=self.parts + 1), texts.IN_PARTS
+        if not self.offered:
+            return replace(self._after_code(self), offered=True, leaving=True), self._offer
+        after, words = self._left().follows(hurry=False)
+        return replace(after, before=self), f"{texts.LEFT} {words}"
+
+    @property
+    def _offer(self) -> str:
+        """The question whether to leave the one at hand."""
+        after = self.questions[self.at + 1 :]
+        then = f"la pregunta {after[0].number}" if after else "otra cosa"
+        return texts.LEAVE_IT.format(then)
+
+    def _takes_leave(self, words: str, language: str) -> bool:
+        """Whether they agree to leave the question at hand, as they were just asked."""
+        said, after = _bare(words), self.questions[self.at + 1 :]
+        return (
+            next_step.answer_to_another(words, self._offer) == "yes"
+            or _LEAVES_IT.search(said) is not None
+            or asks_to_go_on(said, asking="?" in words, still_open=True)
+            or bool(after and _asks_which(words, after[0].number, language))
+        )
+
+    def _left(self) -> "Review":
+        """Past the question at hand, left still open, with the next one for code to put, or
+        what they want to do instead for it to ask."""
+        still_open = self.step == "question" and not self.reached
+        after = replace(self._next(), left=self if still_open else None)
+        if after._past:
+            return replace(after, none_left=WHAT_NOW["es"])
+        return replace(after, put=True)
 
     def _corrected(self, teach: texts.Teach) -> tuple["Review", str]:
         """What answers their answer to the mistake: at their second one, or
@@ -3398,6 +3447,13 @@ _THAT_ONE = re.compile(r"\b(?:cual|esa|la (?:que sigue|siguiente|proxima|otra))\
 _OF_IT = re.compile(
     r"(?:(?:ok|si|ya|y|pero|a ver|cual|que|de|es|era|dice|decia|trata|trataba|pregunta|aule|profe"
     r"|esa|la (?:que sigue|siguiente|proxima|otra))(?: |$))*"
+)
+
+
+# «Mejor la dejamos», «sí, déjala», of the question they were asked whether to leave. Not
+# «la dejamos en 10», of their answer.
+_LEAVES_IT = re.compile(
+    r"(?<!\bno )\b(?:la dej[ae]mos|dejala|dejarla|dej[ae]mosla)\b(?! (?:asi|como|en)\b)"
 )
 
 
