@@ -70,8 +70,13 @@ async def test_with_nothing_open_a_number_passed_over_is_not_told_right(
 
     turn_ctx, _ = await spoken(tutor, Session(), words)
 
-    assert calls_in(turn_ctx) == []
-    assert tutor._turn.reported == ()
+    if result is None:
+        assert calls_in(turn_ctx) == [] and tutor._turn.reported == ()
+        return
+    # The result they give beside its operation is judged by it, and is wrong.
+    assert f"Wrong: {expression} = {result}." in told_in(turn_ctx)
+    assert "Right" not in told_in(turn_ctx)
+    assert tutor._turn.reported == ({"expression": expression, "said": result, "right": False},)
 
 
 @pytest.mark.parametrize(("language", "words", "expression", "result"), PASSED)
@@ -87,7 +92,11 @@ async def test_a_number_passed_over_does_not_solve_a_problem_of_theirs(
     assert checker.exercise is not None
     assert checker.calls == ([] if result is None else [("answer", result)])
     told = [item.output for item in calls_in(turn_ctx) if item.type == "function_call_output"]
-    assert told == ([] if result is None else ["Not yet. Give one hint."])
+    if result is None:
+        assert told == []
+        return
+    assert len(told) == 1 and told[0].endswith("Not yet. Give one hint.")
+    assert f"Wrong: {expression} = {result}." in told[0] and "Right" not in told[0]
 
 
 @pytest.mark.parametrize(("language", "words"), GIVEN)

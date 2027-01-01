@@ -94,7 +94,7 @@ async def test_so_it_is_when_the_question_is_not_read(question):
 
 @pytest.mark.parametrize(("language", "said"), WITH_ITS_OPERATION)
 def test_no_reply_says_that_it_is_right(language, said):
-    reply = {"es": "¡Muy bien, son 18!", "en": "Great, it's 18!"}[language]
+    reply = {"es": "¡Muy bien, son 18!", "en": "Yes, it's 18!"}[language]
     lines = (*BEFORE[language], FIVE_THREES[language], said)
 
     assert approved(reply, *lines, language=language)
