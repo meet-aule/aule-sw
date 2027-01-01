@@ -2464,11 +2464,16 @@ class Tutor(Agent):
         return review.go_on
 
     def _facts_told(self, turn: _Turn) -> str:
-        """What the model reads of the sums code verified in the turn."""
-        verified = turn.verified
-        if turn.review is not None:
-            return turn.review.told(claims.told(verified.facts))
-        return claims.told(verified.facts, direct=verified.direct, aside=verified.aside)
+        """What the model reads of the sums code verified in the turn. In a session over
+        an exam too it ends with the answer that none of them is, whoever asked: the
+        exam's own, or the tutor. Not one that the sheet has just found right."""
+        verified, review = turn.verified, turn.review
+        if review is not None:
+            last = "" if review.news == "reached" else verified.last
+            return review.told(claims.told(verified.facts)) + claims.not_checked(last)
+        return claims.told(
+            verified.facts, direct=verified.direct, aside=verified.aside, last=verified.last
+        )
 
     def _solved_in_the_exam(self, turn: _Turn, expression: str, *, whole: bool) -> None:
         """What an answer code found right changes of the session over the
