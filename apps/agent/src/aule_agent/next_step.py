@@ -337,11 +337,13 @@ def answer_to_another(heard: str, before: str) -> Literal["yes", "no", ""]:
     """What they answer to the tutor's line ``before``, when it ended on an offer to go
     on, of these lines or in the model's own words: «¿Vamos con otro?». "" for any other
     line, or when it is neither."""
-    offered = any(map(wants_more, SENTENCE.findall(before.strip())[-1:]))
-    if not offered or farewell.offers_to_stop(before):
+    if farewell.offers_to_stop(before):
         return ""
-    answer = farewell.answer_to_stopping(re.sub(r"(?i)\bvamos\b", " ", heard))
-    return "" if answer == "maybe" else answer
+    if wants_no_more(heard, before):
+        return "no"
+    offered = any(map(wants_more, SENTENCE.findall(before.strip())[-1:]))
+    agrees = farewell.answer_to_stopping(re.sub(r"(?i)\bvamos\b", " ", heard)) == "yes"
+    return "yes" if offered and agrees else ""
 
 
 # What the tutor offers to do for them: a no to it is none to going on.
@@ -350,9 +352,9 @@ _HELP_EN = r"(?:hints?|clues?|help|examples?|time|way)\b"
 _MORE_ES = rf"(?:otr[oa]s?|mas|siguiente)\b(?! {_HELP_ES})"
 _MORE_EN = rf"(?:another|more|next)\b(?! {_HELP_EN})"
 # A question of the tutor's on whether to go on, or whether there is anything more, and not
-# about the work: «¿quieres seguir?», «¿hacemos otra?», «¿alguna duda?».
+# about the work: «¿quieres seguir?», «¿hacemos otra?», «¿algo más?».
 _ANYTHING_MORE = re.compile(
-    r"\b(?:algo mas|(?:alguna|otra|mas) (?:otra )?(?:dudas?|preguntas?)|te (?:puedo )?ayud\w+"
+    r"\b(?:algo mas"
     r"|seguimos|sigamos|continuamos|continuemos|lo intentamos|(?:podemos|animas a|para) (?:seguir"
     r"|continuar)|te parece si"
     # Not «¿quieres que te explique?», nor «¿quieres cambiar tu respuesta?».
@@ -361,20 +363,28 @@ _ANYTHING_MORE = re.compile(
     rf"|{_HELP_ES}))"
     r"|(?:quieres|vamos|hacemos|hagamos|probamos|practicamos|pasamos|leemos|resolvemos"
     rf"|list[oa]s?)(?: \w+){{0,4}}? {_MORE_ES}"
-    r"|anything else|(?:any|more) (?:other |more )?questions?|can i help|shall we|keep going"
+    r"|anything else|shall we|keep going"
     r"|(?:should|can|could) we (?:keep|go on|continue|do|try|move)"
     r"|(?:you (?:want|wanna)|would you like)(?! (?:me to|to (?:say|change)\b|(?:an?|another|some"
     rf"|any|more) (?:\w+ )?{_HELP_EN}|{_HELP_EN}))"
     rf"|(?:want|wanna|ready|how about)(?: \w+){{0,5}}? {_MORE_EN}"
     r"|ready to (?:go on|continue|move on))\b"
 )
-# And what says no to it: «no, gracias», «mejor no». «No sé» is an answer.
+# Or on whether they have a doubt: who has none may well go on.
+_ANY_DOUBT = re.compile(
+    r"\b(?:(?:alguna|otra|mas) (?:otra )?(?:dudas?|preguntas?)|te (?:puedo )?ayud\w+"
+    r"|(?:any|more) (?:other |more )?questions?|can i help)\b"
+)
+# Who says no to a break goes on.
+_A_BREAK = re.compile(r"\b(?:pausas?|descans\w+|breaks?|(?:a|to) rest)\b")
+# And what says no: «no, gracias», «mejor no». «No sé» is an answer.
 _NOTHING_MORE = re.compile(
-    r"(?:(?:mejor|ya|pues|creo que|la verdad|por ahora|ahor(?:a|ita)|todavia|aun|hoy|ay|mm+|ok"
-    r"|bueno|aule|profe|well|um|i think),? )*"
+    r"(?:(?:mejor|ya|yo|pues|(?:creo )?que|la verdad|por ahora|ahor(?:a|ita)|todavia|aun|hoy"
+    r"|a[yh]|[eou]h|uy|mm+|ok|bueno|aule|profe|well|um|i think),? )*"
     r"(?:no+p?e?|nah|nada|para nada|ningun[oa]?|ya (?:esta|termine|acabe)|(?:eso )?es todo"
-    r"|nothing|none|not (?:really|now|today)|i don ?t(?: really)? (?:want|feel)|i d rather not"
-    r"|that s (?:all|it)|i m (?:good|done|fine)|(?:muchas )?gracias|thanks|thank you)\b"
+    r"|nothing|none|not (?:really|now|today)|i don ?t(?: really)? (?:want|feel|think so)"
+    r"|i d rather not|that s (?:all|it)|i m (?:good|done|fine)|(?:muchas )?gracias|thanks"
+    r"|thank you)\b"
     r"(?! (?:lo )?(?:se|entiendo|entendi)\b| (?:idea|me acuerdo|recuerdo)\b)"
 )
 # They are bored, and not someone in a story: «aburrido» may be the answer.
@@ -384,20 +394,37 @@ _BORED = re.compile(
 )
 
 
+def _asked_last(line: str) -> str:
+    """What the tutor's line asks of them: its last question, or its last request."""
+    asked = [sentence for sentence in SENTENCE.findall(line) if asks_for_something(sentence)]
+    return next((one for one in reversed(asked) if "?" in one), asked[-1] if asked else "")
+
+
+def wants_no_more(heard: str, line: str) -> bool:
+    """Whether the student says no to going on, when the tutor's ``line`` asks them that, or
+    whether there is anything more: «no», to «¿quieres seguir?»."""
+    if not _NOTHING_MORE.match(_bare(heard)) or wants_more(heard):
+        return False
+    last = _asked_last(line)
+    if _A_BREAK.search(_bare(last)):
+        return False
+    return _ANYTHING_MORE.search(_bare(last)) is not None or wants_more(last)
+
+
 def answers_it(heard: str, line: str) -> bool:
     """Whether the student's turn answers what the tutor's ``line`` just before asked of
     them, a question or something to read, repeat or write: «red», «ok», what they read
     aloud. Whether it is right is not known here. Not after an offer to stop or a goodbye,
     nor when they are tired or bored, or want nothing more."""
-    said, sentences = _bare(heard), SENTENCE.findall(line)
-    asked = [sentence for sentence in sentences if asks_for_something(sentence)]
-    if not asked or not re.search(r"\w", said) or any(map(closes, sentences)):
+    said, last = _bare(heard), _asked_last(line)
+    if not last or not re.search(r"\w", said) or any(map(closes, SENTENCE.findall(line))):
         return False
     if farewell.offers_to_stop(line) or says_tired(heard) or _BORED.search(said):
         return False
-    last = next((one for one in reversed(asked) if "?" in one), asked[-1])
-    goes_on = _ANYTHING_MORE.search(_bare(last)) is not None or wants_more(last)
-    return not (goes_on and _NOTHING_MORE.match(said))
+    if wants_no_more(heard, line):
+        return False
+    wanted = _ANY_DOUBT.search(_bare(last)) or _A_BREAK.search(_bare(last))
+    return not (wanted and _NOTHING_MORE.match(said))
 
 
 _OR = re.compile(r"\b(?:o|or|no|not|ni)\b")

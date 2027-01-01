@@ -11,10 +11,11 @@ from test_review import BOXES, replying, reviewing
 from test_tutor import ALLOW, ScriptedChecker, Session
 from test_written import no_wait  # noqa: F401
 
-from aule_agent.next_step import LINES, answers_it
+from aule_agent.next_step import LINES, answer_to_another, answers_it
 from aule_agent.replies import REPLIES
 from aule_agent.review import SOLVED
 from aule_agent.tutor import (
+    NOT_ENDED,
     SAY_IT_TO_THEM,
     SESSION_CLOSING,
     SESSION_GOES_ON,
@@ -152,6 +153,33 @@ async def test_where_it_is_in_place_they_are_asked_as_before(language, lines, sa
     assert await end_session(tutor, session) == ToolResult(ends, reply_required=False)
 
 
+# Having asked for more before, they were not asked whether to stop from then on.
+@pytest.mark.parametrize(
+    ("language", "line", "said", "ends"),
+    [
+        ("es", "¿Quieres seguir?", "no", STOP_ASKED),
+        ("es", "¡Muy bien! ¿Quieres que sigamos?", "no quiero", STOP_ASKED),
+        ("es", "¿Algo más?", "nada, gracias", STOP_ASKED),
+        ("en", "Do you want to keep going?", "no", STOP_ASKED),
+        ("en", "Well done! Shall we go on?", "I don't want to", STOP_ASKED),
+        # Nor a doubt nor a break: they may well go on. And a no with what they want instead.
+        ("es", "¿Tienes alguna duda?", "no", None),
+        ("es", "¿Quieres hacer una pausa?", "no", None),
+        ("en", "Would you like a break?", "no thanks", None),
+        ("es", "¿Quieres seguir con las sumas?", "no, otro", None),
+    ],
+)
+async def test_a_no_to_going_on_counts_over_what_they_asked_for_before(language, line, said, ends):
+    tutor, _ = closing_tutor(language, *[ALLOW] * 2)
+    session = Session()
+    await spoken(tutor, Session(), {"es": "dame otro", "en": "another one"}[language])
+    await after(tutor, line)
+    await spoken(tutor, session, said)
+
+    ended = await end_session(tutor, session)
+    assert ended == (ToolResult(ends, reply_required=False) if ends else NOT_ENDED)
+
+
 async def test_the_end_of_the_exam_is_asked_about_as_before():
     checker = ScriptedChecker(judged="Correct. Say so.", closes=True, right=True)
     tutor, _, _ = reviewing(BOXES, checker=checker)
@@ -207,6 +235,7 @@ def test_what_answers_the_tutor(line, said, answers):
 def test_a_no_to_going_on_is_no_answer_to_the_work(line):
     for no in ("no", "nop", "ya no", "no quiero", "mejor no", "no thanks", "I don't want to"):
         assert not answers_it(no, line), no
+        assert answer_to_another(no, line) == "no", no
 
 
 @pytest.mark.parametrize(
