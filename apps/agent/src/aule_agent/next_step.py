@@ -67,11 +67,12 @@ def _bare(said: str) -> str:
 # count only where a clause begins, and not as a noun, «suma es lo que hiciste».
 _DO_ES = (
     r"(?:acerca|agrega|agrupa|anota|arma|arrastra|busca|calcula|cambia|colorea|compara|comprueba"
-    r"|completa|copia|corrige|corta|cubre|cuenta|di|dibuja|divide|elige|empieza|encierra|encuentra"
+    r"|completa|copia|corrige|corta|cubre|cuenta|deletrea|describe|di|dibuja|divide|elige|empieza"
+    r"|encierra|encuentra"
     r"|escoge|escribe|escucha|estima|explica|haz|intenta|inventa|junta|lee|marca|mide|mira|mueve"
-    r"|multiplica|muestra|observa|ordena|parte|piensa|pinta|pon|prueba|quita|repasa|reparte|repite"
-    r"|resta|resuelve|responde|revisa|senala|separa|sigue|simplifica|suma|tapa|termina|toca|traza"
-    r"|une|usa|vuelve)"
+    r"|menciona|multiplica|muestra|nombra|observa|ordena|parte|piensa|pinta|pon|pronuncia|prueba"
+    r"|quita|repasa|reparte|repite|resta|resuelve|responde|revisa|senala|separa|sigue|simplifica"
+    r"|subraya|suma|tapa|termina|toca|traduce|traza|une|usa|vuelve)"
 )
 _THEM_TOO_ES = (
     r"(?:agrupemos|calculemos|comparemos|completemos|comprobemos|contemos|dibujemos|dividamos"
@@ -85,11 +86,11 @@ _WITH_ES = (
 )
 _DO_EN = (
     r"(?:add|arrange|check|choose|circle|color|colour|compare|complete|copy|count|cover|cut|divide"
-    r"|drag|draw|explain|fill|find|finish|fix|give|go|group|guess|have a (?:go|look|try)|keep"
-    r"|let ?s (?:add|check|compare|count|divide|draw|look|measure|multiply|read|split|subtract"
-    r"|think|try|write)|look|make|mark|measure|move|multiply|name|order|pick|point|put|read"
-    r"|repeat|round|say|see (?:if|what|how)|share|show|simplify|solve|sort|split|start|subtract"
-    r"|take|tap|tell|think|touch|try|use|work|write)"
+    r"|describe|drag|draw|explain|fill|find|finish|fix|give|go|group|guess|have a (?:go|look|try)"
+    r"|keep|let ?s (?:add|check|compare|count|divide|draw|look|measure|multiply|read|split|subtract"
+    r"|think|try|write)|look|make|mark|measure|move|multiply|name|order|pick|point|pronounce|put"
+    r"|read|repeat|round|say|see (?:if|what|how)|share|show|simplify|solve|sort|spell|split|start"
+    r"|subtract|take|tap|tell|think|touch|translate|try|use|work|write)"
 )
 # What a clause may begin with before it: «y ahora», «muy bien, Ana, ahora solo».
 _LEADS = (
@@ -335,6 +336,36 @@ def answer_to_another(heard: str, before: str) -> Literal["yes", "no", ""]:
         return ""
     answer = farewell.answer_to_stopping(re.sub(r"(?i)\bvamos\b", " ", heard))
     return "" if answer == "maybe" else answer
+
+
+# The tutor asks whether there is anything more to do, and not about the work.
+_ANYTHING_MORE = re.compile(
+    r"\b(?:algo mas|(?:alguna|otra|mas) (?:otra )?(?:dudas?|preguntas?)|te (?:puedo )?ayud\w+"
+    r"|que (?:mas )?(?:quieres|quisieras|te gustaria) (?:hacer|practicar|repasar|aprender|ver)"
+    r"|seguimos|continuamos|lo intentamos|anything else|(?:any|more) (?:other |more )?questions?"
+    r"|can i help|(?:do you want|would you like) to (?:do|practi[cs]e|learn|review|go on|continue)"
+    r"|shall we|keep going)\b"
+)
+# And there is not: «no, gracias». «No sé» is an answer.
+_NOTHING_MORE = re.compile(
+    r"(?:no+|nada|ningun[oa]?|ya (?:no|esta|termine|acabe)|(?:eso )?es todo|nope|nah|nothing|none"
+    r"|that s (?:all|it)|i m (?:good|done|fine)|(?:muchas )?gracias|thanks|thank you)\b"
+    r"(?! (?:lo )?(?:se|entiendo|entendi)\b| (?:idea|me acuerdo|recuerdo)\b)"
+)
+
+
+def answers_it(heard: str, line: str) -> bool:
+    """Whether the student's turn answers what the tutor's ``line`` just before asked of
+    them, a question or something to read, repeat or write: «red», «ok», what they read
+    aloud. Whether it is right is not known here. Not after an offer to stop or a goodbye,
+    nor when they are tired or want nothing more."""
+    said, sentences = _bare(heard), SENTENCE.findall(line)
+    if not re.search(r"\w", said) or not any(map(asks_for_something, sentences)):
+        return False
+    if any(map(closes, sentences)) or farewell.offers_to_stop(line) or says_tired(heard):
+        return False
+    nothing_more = _NOTHING_MORE.match(said) and _ANYTHING_MORE.search(_bare(line))
+    return not nothing_more and answer_to_another(heard, line) != "no"
 
 
 _OR = re.compile(r"\b(?:o|or|no|not|ni)\b")

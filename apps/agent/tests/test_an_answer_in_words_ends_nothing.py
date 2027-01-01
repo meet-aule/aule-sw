@@ -1,0 +1,142 @@
+"""An answer to what the tutor asked, in the words of any course, is not followed by whether
+to stop when the model ends the session by itself. Every case is invented."""
+
+import pytest
+from livekit.agents import ToolResult
+from test_a_reply_goes_on import OFFER, after, talking
+from test_backing import Model
+from test_checks import spoken
+from test_end_session import LEAVING, closing_tutor, end_session
+from test_review import BOXES, replying, reviewing
+from test_tutor import ALLOW, ScriptedChecker, Session
+from test_written import no_wait  # noqa: F401
+
+from aule_agent.next_step import LINES, answers_it
+from aule_agent.replies import REPLIES
+from aule_agent.tutor import (
+    SESSION_CLOSING,
+    SESSION_GOES_ON,
+    STOP_ASKED,
+    THEY_ANSWERED,
+    OpenExercise,
+)
+
+RED = "¿Cómo se dice «rojo» en inglés?"
+ANSWERS = [
+    # English, and Spanish as another language.
+    ("es", RED, "red"),
+    ("es", "¡Muy bien! Ahora lee esta oración en voz alta: «The cat is black.»", "ok"),
+    ("es", "Ahora lee esta oración en voz alta: «The cat is black.»", "the cat is black"),
+    ("en", "How do you say «cat» in Spanish?", "gato"),
+    ("en", "Repeat after me: «perro».", "perro"),
+    # Reading and writing.
+    ("es", "¿Por qué se fue el zorro?", "porque tenía miedo"),
+    ("es", "Escribe una oración con la palabra «sol».", "El sol sale temprano."),
+    ("en", "What is the main idea of the story?", "friends help each other"),
+    # Science.
+    ("es", "¿La ballena es un pez?", "no"),
+    ("en", "What does a plant need to grow?", "water and sunlight"),
+    # And mathematics, with a number.
+    ("es", "¿Cuántos lados tiene un cuadrado?", "tiene 4"),
+    ("en", "How many sides does a square have?", "it has 4"),
+]
+
+
+# Regression: #1039. «Red» was answered with «¿Quieres que paremos por hoy?»: only an
+# answer with a number, or one that code had found right, was held to be one.
+@pytest.mark.parametrize(("language", "asked", "said"), ANSWERS)
+async def test_they_are_told_how_it_went_and_not_asked_whether_to_stop(language, asked, said):
+    tutor, closed = closing_tutor(language, ALLOW)
+    session = Session()
+    await after(tutor, asked)
+    await spoken(tutor, session, said)
+
+    assert await end_session(tutor, session) == THEY_ANSWERED and session.said == []
+    # It insists: a line that fits any course, which does not say that it is right.
+    assert await end_session(tutor, session) == ToolResult(SESSION_GOES_ON, reply_required=False)
+    assert [line for line, *_ in session.said] == [LINES[language]["unsure"][0]]
+    assert closed == []
+
+
+# «Mejor sigamos con tu tarea. ¿En qué te ayudo?» was all that followed.
+@pytest.mark.parametrize("earlier", ["", "dame otro"])
+@pytest.mark.parametrize(("language", "asked", "said"), ANSWERS[1:5])
+async def test_with_an_empty_reply_after_it_the_line_goes_on(language, asked, said, earlier):
+    tutor, _ = talking(language)
+    if earlier:
+        # Asked for more, they are not to be offered to stop from then on.
+        await spoken(tutor, Session(), earlier)
+    await after(tutor, asked)
+    await spoken(tutor, Session(), said)
+    assert await end_session(tutor, Session()) == THEY_ANSWERED
+
+    assert await replying(tutor, Model(""), said) == LINES[language]["unsure"][0]
+
+
+async def test_a_reply_that_only_offers_to_stop_gives_way_to_the_line():
+    tutor, _ = talking()
+    await spoken(tutor, Session(), "dame otro")
+    await after(tutor, RED)
+    await spoken(tutor, Session(), "red")
+
+    heard = await replying(tutor, Model("¿Quieres que paremos por hoy?"), "red")
+
+    assert heard == LINES["es"]["unsure"][0]
+
+
+@pytest.mark.parametrize(
+    ("language", "lines", "said", "ends"),
+    [
+        ("es", [RED], "estoy cansada", STOP_ASKED),
+        ("es", [RED], "ya no quiero más", STOP_ASKED),
+        ("es", [RED], LEAVING["es"], SESSION_CLOSING),
+        ("en", ["What is «rojo» in English?"], "I'm tired", STOP_ASKED),
+        # A no to going on, and what is said to an offer to stop.
+        ("es", [LINES["es"]["over"][0]], "no", STOP_ASKED),
+        ("es", ["¿Tienes alguna duda?"], "no, gracias", STOP_ASKED),
+        ("en", ["Any other questions?"], "nope", STOP_ASKED),
+        ("es", [OFFER["es"]], "mmm", STOP_ASKED),
+        ("es", [REPLIES["stop_for_today"]["es"]], "mmm", STOP_ASKED),
+        # Nothing was asked; and the end of the time is near.
+        ("es", ["Muy bien."], "ok", STOP_ASKED),
+        ("es", [REPLIES["five_minutes_left"]["es"], RED], "red", STOP_ASKED),
+    ],
+)
+async def test_where_it_is_in_place_they_are_asked_as_before(language, lines, said, ends):
+    tutor, _ = closing_tutor(language, ALLOW)
+    session = Session()
+    await after(tutor, *lines)
+    await spoken(tutor, session, said)
+
+    assert await end_session(tutor, session) == ToolResult(ends, reply_required=False)
+
+
+async def test_the_end_of_the_exam_is_asked_about_as_before():
+    checker = ScriptedChecker(judged="Correct. Say so.", closes=True, right=True)
+    tutor, _, _ = reviewing(BOXES, checker=checker)
+    tutor.on_goodbye = lambda: None
+    await spoken(tutor, Session(), "24")
+    checker.exercise = OpenExercise(8, "5 × 7")
+    await spoken(tutor, Session(), "35")
+    await after(tutor, "¿Qué fue lo más difícil?")
+    await spoken(tutor, Session(), "la torta")
+
+    assert await end_session(tutor, Session()) == ToolResult(STOP_ASKED, reply_required=False)
+
+
+@pytest.mark.parametrize(
+    ("line", "said", "answers"),
+    [
+        ("¿Cómo se dice «thank you» en español?", "gracias", True),
+        ("¿Cuál es la idea principal?", "no sé", True),
+        ("¿Quieres una pista?", "no", True),
+        ("Traduce «blue».", "azul", True),
+        ("Spell «house» for me.", "h o u s e", True),
+        ("¿Algo más?", "nada", False),
+        ("Nos vemos mañana, ¿ok?", "ok", False),
+        (RED, "...", False),
+        ("", "red", False),
+    ],
+)
+def test_what_answers_the_tutor(line, said, answers):
+    assert answers_it(said, line) is answers
