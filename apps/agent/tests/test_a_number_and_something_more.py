@@ -78,8 +78,29 @@ ANOTHER = {
     ],
 }
 STILL_IT = {
-    "es": ["32", "32 y ya", "32 y listo", "32, creo que no", "creo que 32", "son 32"],
-    "en": ["32", "32 and that's it", "32 and done", "I think 32", "it's 32"],
+    "es": [
+        "32",
+        "32 y ya",
+        "32 y listo",
+        "32, creo que no",
+        "creo que 32",
+        "son 32",
+        "32, y ya",
+        "32, creo",
+        "32, ¿no?",
+        "32, y ahora qué sigue",
+    ],
+    "en": [
+        "32",
+        "32 and that's it",
+        "32 and done",
+        "I think 32",
+        "it's 32",
+        "32, and that's it",
+        "32, I think",
+        "32, right?",
+        "32, and now what",
+    ],
 }
 # With nothing open these were read too, and with an exercise open the model passes them.
 WITH_MORE = {"es": ["32 latas", "32 jaja"], "en": ["32 cans", "32 haha"]}
@@ -175,6 +196,7 @@ async def test_the_model_gets_no_verdict_of_part_of_what_they_said(turn, exercis
         ("24 más 8 es 32 y 4 más son 36", "es", set()),
         ("24 más 8 es 32, y 4 más son 36", "es", set()),
         ("32, y algo no entiendo", "es", set()),
+        ("32, y el martes 20", "es", set()),
         ("32. ¿Y algo más?", "es", set()),
         ("casi me equivoco, 32", "es", set()),
         ("ya casi... 32", "es", set()),
