@@ -89,9 +89,13 @@ async def test_while_a_worked_example_comes_first_nothing_is_a_try():
     assert sent(checker) == []
 
 
-async def test_what_they_do_not_answer_is_left_to_the_model():
-    tutor, checker = await corrected("es", "No es 32. ¿Cuánto da 3 por 8?")
+@pytest.mark.parametrize(
+    ("words", "goes"), [("no sé, ¿me ayudas?", ["no sé"]), ("me gusta el fútbol", [])]
+)
+async def test_what_else_they_say_is_read_as_after_any_question_of_it(words, goes):
+    for line in ("No es 32. ¿Cuánto da 3 por 8?", "¿Cuánto da 3 por 8?"):
+        tutor, checker = await corrected("es", line)
 
-    await spoken(tutor, Session(), "no sé, ¿me ayudas?")
+        await spoken(tutor, Session(), words)
 
-    assert sent(checker) == []
+        assert sent(checker) == goes
