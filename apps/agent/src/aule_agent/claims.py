@@ -1014,17 +1014,16 @@ def check(
     verified = {item.start for item in read.asked}
     # «Son 18. es 5 x 3»: that is the product it is the result of, and of no other. Unless it
     # answers what was asked, as the product may be the one that is wrong.
-    beside = _beside_its_product(words, read, "\n".join((last, *tutors)), language)
-    given = list(read.given)
+    as_said, beside = read, _beside_its_product(words, read, "\n".join((last, *tutors)), language)
     if beside and beside[1].value != beside[0].value:
         worth = since.product[0] * since.product[1] if since and since.still else None
         if beside[1].value in {*comes_to, worth}:
             beside = None
         else:
-            given.append(beside)
+            read = replace(read, given=(*read.given, beside))
     # What they wrote in steps, and each of those they did not finish.
     steps, unfinished = _in_steps(read), []
-    for operation, result in given:
+    for operation, result in read.given:
         if operation.value == left_out:
             continue
         if operation.start in steps:
@@ -1084,7 +1083,7 @@ def check(
     lone: list[bool] = []
     at_hand = [*before, *(item for item in read.items if item.operation)]
     counted = {stem(word) for line in (*theirs, *tutors, last) for word in _words_in(line)}
-    passed = _passed_over(read, at_hand)
+    passed = _passed_over(as_said, at_hand)
     for number in read.alone:
         if number.start in passed:
             continue
@@ -1095,12 +1094,13 @@ def check(
         ):
             continue
         matches: dict[str, _Item] = {}
-        of_it = beside is not None and number.value == beside[1].value
-        for operation in beside[:1] if beside and of_it else at_hand:
+        for operation in at_hand:
             if operation.value == number.value and number.value != left_out:
                 # Said again, an operation counts once, where it was said last.
                 matches.pop(operation.key, None)
                 matches[operation.key] = operation
+        if beside and number.value == beside[1].value:
+            matches = {key: one for key, one in matches.items() if key == beside[0].key}
         if matches:
             verified.add(number.start)
             lone.append(number.value in due)

@@ -4284,9 +4284,39 @@ class Tutor(Agent):
                 said += reversed(_shown_lines(item.arguments))
         return between.join(reversed(said))
 
-    def _lines_at_hand(self) -> list[tuple[bool | None, str]]:
-        """The last messages in order: whether the learner said it, None for what
-        the tutor put on the screen."""
+    def _work_at_hand(self) -> tuple[list[str], list[str]]:
+        """The learner's lines and the tutor's, with what it put on the
+        screen, over the last messages: where the operations at hand are
+        named (``claims``). In memory only, like the conversation itself."""
+        theirs: list[str] = []
+        # The numbers of the drawing up may be asked about too, though nobody
+        # said them: with them at hand, not every right sum is an answer.
+        tutors = [claims.numbers_in(self._up(self._turn)[1])]
+        for item in reversed(self.chat_ctx.items):
+            if len(theirs) + len(tutors) > WORK_AT_HAND_MESSAGES:
+                break
+            if item.type == "message" and item.role == "user":
+                theirs.append(item.text_content or "")
+            elif item.type == "message" and item.role == "assistant":
+                tutors.append(item.text_content or "")
+            elif item.type == "function_call" and item.name == "show":
+                tutors.append("\n".join(_shown_lines(item.arguments)))
+        if self._review is not None:
+            # What was said wrong on purpose names no operation at hand.
+            tutors = [self._review.without_mistakes(line) for line in tutors]
+            if not (self._review.done or self._review.reached):
+                # Code put it on the board, so the conversation does not have it:
+                # with nothing to answer in sight, any right sum would answer it.
+                question = self._review.asked
+                tutors += [question.text, f"exam question {question.number}"]
+        return theirs[::-1], tutors[::-1]
+
+    def _asked_since(self) -> claims.Since | None:
+        """The product the tutor asked last, and which of the lines at hand
+        (``_work_at_hand``) are from before it. None while a question of their exam
+        is open: what answers it was asked before any other."""
+        if self._review is not None and not (self._review.done or self._review.reached):
+            return None
         said: list[tuple[bool | None, str]] = []
         for item in reversed(self.chat_ctx.items):
             if len(said) >= WORK_AT_HAND_MESSAGES:
@@ -4295,35 +4325,7 @@ class Tutor(Agent):
                 said.append((item.role == "user", item.text_content or ""))
             elif item.type == "function_call" and item.name == "show":
                 said.append((None, "\n".join(_shown_lines(item.arguments))))
-        return said[::-1]
-
-    def _asked_since(self) -> claims.Since | None:
-        """The product the tutor asked last and the lines at hand from before it
-        (``claims.asked_since``). None while a question of their exam is open: what
-        answers it was asked before any other."""
-        if self._review is not None and not (self._review.done or self._review.reached):
-            return None
-        return claims.asked_since(self._lines_at_hand(), self._language)
-
-    def _work_at_hand(self) -> tuple[list[str], list[str]]:
-        """The learner's lines and the tutor's, with what it put on the
-        screen, over the last messages: where the operations at hand are
-        named (``claims``). In memory only, like the conversation itself."""
-        said = self._lines_at_hand()
-        theirs = [line for own, line in said if own]
-        tutors = [line for own, line in said if not own]
-        # The numbers of the drawing up may be asked about too, though nobody
-        # said them: with them at hand, not every right sum is an answer.
-        tutors.append(claims.numbers_in(self._up(self._turn)[1]))
-        if self._review is not None:
-            # What was said wrong on purpose names no operation at hand.
-            tutors = [self._review.without_mistakes(line) for line in tutors]
-            if not (self._review.done or self._review.reached):
-                # Code put it on the board, so the conversation does not have it:
-                # with nothing to answer in sight, any right sum would answer it.
-                question = self._review.asked
-                tutors[:0] = [f"exam question {question.number}", question.text]
-        return theirs, tutors
+        return claims.asked_since(said[::-1], self._language)
 
     def _words_answered(self, chat_ctx: llm.ChatContext) -> str:
         """The student's words that a reply asked with ``chat_ctx`` answers, "" when it
