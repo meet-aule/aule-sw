@@ -2378,6 +2378,14 @@ class Tutor(Agent):
         in any other."""
         return turn.review is not None and turn.review.being_answered
 
+    def _asks_of_the_exam(self, said: str) -> bool:
+        """Whether what the reply ``said`` asks is the exam's (``_is_of_the_exam``,
+        of the turn that will answer it). A platform that does not send its
+        questions does not tell them from the tutor's own: it is then."""
+        if self._review is None:
+            return self._reviewed is not None
+        return not self._review.puts_its_own(said, self._language)
+
     def _facts_told(self, turn: _Turn) -> str:
         """What the model reads of the sums code verified in the turn."""
         verified = turn.verified
@@ -4055,10 +4063,10 @@ class Tutor(Agent):
     def _told_in_groups(self, said: str) -> str | None:
         """The product of the story of equal groups that is all a reply tells
         (``equal_groups.told_alone``): «4 mesas con 3 vasos en cada una» is
-        4 × 3. None for one the student told or has in their homework, and in
-        a session over their exam, whose questions are the platform's."""
+        4 × 3. None for one the student told or has in their homework, and for
+        a question of their exam, which has its own key."""
         product = equal_groups.told_alone(said, self._language)
-        if product is None or self._reviewed is not None:
+        if product is None or self._asks_of_the_exam(said):
             return None
         theirs = [line for exercises in self._homework.values() for line in exercises]
         theirs += [

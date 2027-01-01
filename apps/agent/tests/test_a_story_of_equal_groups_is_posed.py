@@ -249,7 +249,7 @@ async def test_a_story_of_the_students_own_stays_with_the_model(reply, said, exp
     assert posed(checker) == expected
 
 
-async def test_in_a_session_over_their_exam_the_questions_are_the_platforms():
+async def test_over_an_exam_whose_questions_were_not_sent_no_story_is_told_from_them():
     checker = ScriptedChecker(posed="Ask it.")
     tutor = Tutor(
         language="es",
