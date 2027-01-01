@@ -1221,6 +1221,10 @@ def _sought(chart: _Chart, asked: str) -> Sought | None:
     if last is None:
         return None
     before, asks = pieces[last - 1] if last else "", pieces[last]
+    lead, colon, rest = asks.partition(": ")
+    if rest and _goes_on_to(chart, lead + colon, _said_of(chart, lead, "label")):
+        # "Now Wednesday: how many caps did they collect in all?" opens with no «¿».
+        before, asks = lead + colon, rest
     near, goes_on_from = _said_of(chart, before, "label"), re.match(r"\W*(?:y|and)\b", asks, re.I)
     in_digits = plain(answers.in_digits(before, chart.language)[0])
     if re.search(r"\d", re.sub(r"\b(?:los|las|the) \d+ ", "", in_digits)):
@@ -1467,9 +1471,9 @@ def _goes_with(chart: _Chart, before: str, asks: str) -> bool:
 
 _ON_TO = _set(
     "ahora y a vamos va con por para toca le veamos pasemos sigamos seguimos sigue el la now next "
-    "let us s to on for and is"
+    "let us let's go to on for and is"
 )
-_MOVES = _set("ahora vamos toca veamos pasemos sigamos seguimos sigue now next let")
+_MOVES = _set("ahora vamos toca veamos pasemos sigamos seguimos sigue now next let let's")
 
 
 def _goes_on_to(chart: _Chart, before: str, labels: Set[str]) -> bool:

@@ -163,16 +163,19 @@ def test_a_number_after_a_group_and_a_comma_is_of_that_bar():
 
 
 @pytest.mark.parametrize(
-    "asked",
+    ("language", "asked"),
     [
-        "Ahora el miércoles: ¿cuántas tapas juntaron en total?",
-        "Miércoles: ¿cuántas tapas juntaron en total?",
-        "Vamos con el miércoles: ¿cuántas tapas juntaron en total?",
-        "Ahora vamos con el miércoles. ¿Cuántas tapas juntaron en total?",
+        ("es", "Ahora el miércoles: ¿cuántas tapas juntaron en total?"),
+        ("es", "Miércoles: ¿cuántas tapas juntaron en total?"),
+        ("es", "Vamos con el miércoles: ¿cuántas tapas juntaron en total?"),
+        ("es", "Ahora vamos con el miércoles. ¿Cuántas tapas juntaron en total?"),
+        ("en", "Now Wednesday: how many caps did they collect in all?"),
+        ("en", "Let's go on to Wednesday: how many caps did they collect in all?"),
+        ("en", "Now let's go to Wednesday. How many caps did they collect in all?"),
     ],
 )
-def test_the_day_it_goes_on_to_is_the_one_asked_for(asked):
-    assert sought(asked) == (11, ("9 + 2",))
+def test_the_day_it_goes_on_to_is_the_one_asked_for(language, asked):
+    assert sought(asked, language=language) == (11, ("9 + 2",))
 
 
 @pytest.mark.parametrize(
