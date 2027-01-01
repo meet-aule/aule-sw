@@ -22,8 +22,9 @@ from test_told_right import AND_SAYS_IT, EXERCISE, TO_A_BOOK, notes_of
 from test_tutor import ScriptedChecker, Session, tool
 from test_written import CRATES, no_wait  # noqa: F401
 
+from aule_agent import claims
 from aule_agent.review import Review
-from aule_agent.tutor import SHOWN, OpenExercise
+from aule_agent.tutor import SHOWN, AskAgain, OpenExercise
 
 ALL_WEEK = {
     "es": ("¿Cuántas latas juntó el Equipo A de lunes a viernes?", "Son treinta y dos en total."),
@@ -311,3 +312,77 @@ async def test_so_is_one_given_on_the_board(where):
 
 async def test_one_on_the_board_is_no_answer_to_the_exams():
     assert await answered_on_the_board(THE_EXAMS["its question"]) == (TO_A_BOOK, [False])
+
+
+# --- asked once a turn -------------------------------------------------------------
+
+THE_TUTORS = ("¿Cuánto es 48 más 13?", "48 + 13", "61")
+OF_THE_BOXES = (BOXES.text, "4 * 6", "24")
+ORDERS = pytest.mark.parametrize(
+    "order", [("note", "answer"), ("answer", "note")], ids=["the note first", "the answer first"]
+)
+
+
+async def a_right_answer(where, asks, **checker):
+    """A turn that has just begun, with a right sum for what the tutor ``asks``, which the
+    checker finds right too, and the facts of it."""
+    line, expression, said = asks
+    exercise = OpenExercise(3, expression)
+    tutor, _ = await asked_an_exercise(where, line, exercise, judged="Correct.", **checker)
+    turn = tutor._starts_a_turn(passed=True)
+    tutor._reads_review(turn, said)
+    tutor._review = turn.review
+    facts = (claims.Fact(expression, said, True),)
+    turn.verified = claims.Checked(facts=facts, direct=False)
+    return tutor, turn, facts
+
+
+async def told_twice(tutor, turn, said, order):
+    """The notes of a turn whose sum is told and whose answer is judged, in this order and
+    then again: the model may check in its reply what code had checked."""
+    notes = []
+    for what in order * 2:
+        if what == "note":
+            notes.append(tutor._facts_told(turn))
+        else:
+            await tutor._told(tutor._checker, said, turn)
+    return notes
+
+
+# Regression: #1029. Found right, it took the exam to its next question, and from there it
+# was the exam's: its note changed, or nobody told them that it was right.
+@ORDERS
+@pytest.mark.parametrize("where", ITS_OWN.values(), ids=ITS_OWN)
+async def test_an_answer_to_the_tutors_own_stays_so_for_the_whole_turn(where, order):
+    tutor, turn, facts = await a_right_answer(where, THE_TUTORS, right=True, closes=True)
+
+    notes = await told_twice(tutor, turn, "61", order)
+
+    assert notes == [claims.told(facts, direct=False)] * 2
+    with pytest.raises(AskAgain):
+        tutor._says_it_is_right(turn, TO_A_BOOK)
+
+
+@ORDERS
+@pytest.mark.parametrize("questions", [(BOXES,), (BOXES, CAKE)], ids=["the last", "one more"])
+async def test_and_one_to_the_exams_stays_the_exams(questions, order):
+    where = questions, ()
+    tutor, turn, facts = await a_right_answer(where, OF_THE_BOXES, right=True, closes=True)
+
+    notes = await told_twice(tutor, turn, "24", order)
+
+    assert turn.review.news == "reached"
+    assert all(note.startswith(claims.told(facts)) for note in notes)
+    assert tutor._says_it_is_right(turn, TO_A_BOOK) == TO_A_BOOK
+
+
+async def test_it_is_known_though_the_exam_moved_on_with_nothing_to_tell():
+    # One that finds their level: neither right nor wrong is said, and nobody had asked.
+    where = ITS_OWN["one answered and another to come"]
+    tutor, turn, facts = await a_right_answer(where, THE_TUTORS, right=True, closes=True)
+    tutor._checker.light = True
+
+    await tutor._told(tutor._checker, "61", turn)
+
+    assert turn.review.news == "next" and turn.to_tell is None
+    assert tutor._facts_told(turn) == claims.told(facts, direct=False)
