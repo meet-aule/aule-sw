@@ -66,6 +66,7 @@ from . import (
     closing,
     comparison,
     depiction,
+    drawn_groups,
     drill,
     equal_groups,
     farewell,
@@ -2470,6 +2471,14 @@ class Tutor(Agent):
         in any other."""
         return turn.review is not None and turn.review.being_answered
 
+    def _asks_of_the_exam(self, said: str) -> bool:
+        """Whether what the reply ``said`` asks is the exam's (``_is_of_the_exam``,
+        of the turn that will answer it). A platform that does not send its
+        questions does not tell them from the tutor's own: it is then."""
+        if self._review is None:
+            return self._reviewed is not None
+        return not self._review.puts_its_own(said, self._language)
+
     def _facts_told(self, turn: _Turn) -> str:
         """What the model reads of the sums code verified in the turn. In a session over
         an exam too it ends with the answer that none of them is, whoever asked: the
@@ -4218,7 +4227,8 @@ class Tutor(Agent):
         pose_exercise: nothing was checked, and no right answer was marked.
 
         Only a computation the reply's last question names plainly
-        (``answers.asked_computation``); a story stays with the model, and so
+        (``answers.asked_computation``), the plainest story of equal groups or how
+        many are drawn in them (``_told_in_groups``); any other story stays with the model, and so
         does a step of the student's own arithmetic or problem. The
         model reads the pose in the conversation as if it had made it, with
         what the checker said of it. Never raises."""
@@ -4234,6 +4244,7 @@ class Tutor(Agent):
                 # code as they go: what the tutor asks is a step of it.
                 return
             expression = answers.asked_computation(said, self._language)
+            expression = expression or self._told_in_groups(said)
             if expression is None:
                 return
             async with self._checking:
@@ -4256,6 +4267,57 @@ class Tutor(Agent):
             return
         # Whether the checker took it: never the computation.
         logger.info("exercise posed in code", extra={"taken": told is not None})
+
+    def _told_in_groups(self, said: str) -> str | None:
+        """The product of the story of equal groups that a reply ends by telling
+        (``equal_groups.told_alone``), «4 mesas con 3 vasos en cada una» is 4 × 3,
+        or of the equal groups drawn, when it asks how many there are
+        (``drawn_groups.asked``). None for one the student told or has in their
+        homework, for a story with other numbers than what was drawn with it, and
+        for a question of their exam, which has its own key."""
+        if self._asks_of_the_exam(said):
+            return None
+        drawn, language = self._drawn_to_count(), self._language
+        product = equal_groups.told_alone(said, language)
+        if product is not None:
+            total = drawn_groups.total(drawn) if self._drew else None
+            if total is not None and total != answers.value(product):
+                return None
+            theirs = self._told_by_the_student()
+            return None if equal_groups.is_theirs(said, theirs, language) else product
+        product = drawn_groups.asked(said, drawn, language)
+        if product is None:
+            return None
+        theirs = self._told_by_the_student(before=drawn)
+        return None if drawn_groups.is_theirs(drawn, theirs, language) else product
+
+    def _drawn_to_count(self) -> Mapping[str, object] | None:
+        """The drawing up, None while another, or none, is on its way there."""
+        return self._up(self._turn_answered())[1] if self._owed is None else None
+
+    def _told_by_the_student(self, before: Mapping[str, object] | None = None) -> list[str]:
+        """Their homework and their lines, in order; with a drawing, only those
+        ``before`` it was first shown: after it they may tell what they see."""
+        said = [line for exercises in self._homework.values() for line in exercises]
+        for item in self.chat_ctx.items:
+            if item.type == "message" and item.role == "user":
+                said.append(item.text_content or "")
+            elif before is not None and item.type == "function_call" and item.name == "show":
+                with contextlib.suppress(ValueError, AttributeError):
+                    shown = drawn_groups.product(json.loads(item.arguments))
+                    if shown == drawn_groups.product(before):
+                        return said
+        return [*said, self._turn_answered().words or ""]
+
+    def _tells_it_in_groups(self, exercise: OpenExercise) -> bool:
+        """Whether what the tutor asked last is ``exercise``, told as a story or
+        drawn in equal groups, after what the one before came to: «Son 30 vasos.
+        Ahora otra: hay 4 mesas con 3 platos en cada una, …»."""
+        said = self._said_since_the_student(shown=False)
+        product = equal_groups.told_alone(said, self._language) or drawn_groups.asked(
+            said, self._drawn_to_count(), self._language
+        )
+        return product is not None and answers.value(product) == answers.value(exercise.expression)
 
     def _stated(self, message: llm.ChatMessage) -> str:
         """A message of the student's as the homework verifier reads it, for
@@ -4334,12 +4396,15 @@ class Tutor(Agent):
         return (
             exercise.aside
             or exercise.id == self._posed_elsewhere
-            or answers.names_other_numbers(
-                answers.without_the_denied(
-                    self._said_since_the_student(), exercise.expression, self._language
-                ),
-                exercise.expression,
-                self._language,
+            or (
+                answers.names_other_numbers(
+                    answers.without_the_denied(
+                        self._said_since_the_student(), exercise.expression, self._language
+                    ),
+                    exercise.expression,
+                    self._language,
+                )
+                and not self._tells_it_in_groups(exercise)
             )
         )
 
