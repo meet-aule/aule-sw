@@ -317,6 +317,17 @@ class Review:
         return self.closed or self.at >= len(self.questions)
 
     @property
+    def being_answered(self) -> bool:
+        """Whether what the turn at hand answers is the exam's: its question, the one like
+        it that is written, or the mistake to correct. Not with nothing of it still to come
+        (``done``), nor while something the tutor asked of its own waits (``own``). In
+        doubt it is: a turn that goes on to the next may have answered the one before, and
+        one that was ``left`` open may be back."""
+        if self.news == "next":
+            return True
+        return not (self._past or (self.left is None and (self.done or self.own)))
+
+    @property
     def asked(self) -> Question:
         """What they are to answer: the question at hand, or the one like it."""
         question, alike = self.questions[self.at], self._alike
