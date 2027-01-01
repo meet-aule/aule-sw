@@ -2226,6 +2226,12 @@ _BESIDE_A_RESULT = frozenset(
     # «24 fichas y la multiplicación es 3 x 8».
     "multiplicacion operacion cuenta suma resta division multiplication operation".split()
 )
+# Those that give it, and those that go on after it: «son 9 y luego…».
+_GIVES_A_RESULT = frozenset(
+    "son es hay da dan dio salen sale salio seria serian igual total respuesta resultado "
+    "is are makes make gives equals answer got s".split()
+)
+_GOES_ON_AFTER = frozenset("y e entonces luego and so then".split())
 _IS_IT_SO = re.compile(
     r"[\s,.;]*¿?\s*\b(?:(?:est[aá]\s+)?bien|no|verdad|cierto|s[ií]|correcto|right|correct|"
     r"is\s+(?:that|it)\s+(?:right|correct))\s*\?",
@@ -2322,6 +2328,8 @@ def result_beside_its_working(words: str, expression: str, told: str, language: 
         if item.value == worth
     ):
         return None
+    if counted and not _says_it_is(text, result, known):
+        return None
     before = [item for item in read.items if item.end <= result.start]
     if worth != posed.value and before:
         # A wrong answer costs a try, and a sum or a count may have been left half done:
@@ -2332,6 +2340,19 @@ def result_beside_its_working(words: str, expression: str, told: str, language: 
         if any(last.value == worth - step for step in steps):
             return None
     return result.shown
+
+
+def _says_it_is(text: str, result: _Item, things: Set[str]) -> bool:
+    """Whether the number after a count is given as what it came to, «son 21», «21 puntos»,
+    and the turn ends there. Said again alone, «3, 6, 9… 9…», they may be thinking."""
+    before = _WORDS.findall(_PART_ENDS.split(text[: result.start])[-1])
+    after = _WORDS.findall(text[result.end :])
+    return (
+        bool(_GIVES_A_RESULT.intersection(before)) or (bool(after) and stem(after[0]) in things)
+    ) and all(
+        word not in _GOES_ON_AFTER and (word in _BESIDE_A_RESULT or stem(word) in things)
+        for word in after
+    )
 
 
 def _counted_to(said: Sequence[Fraction | None], steps: Set[Fraction]) -> bool:

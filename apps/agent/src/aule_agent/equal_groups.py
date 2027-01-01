@@ -180,8 +180,14 @@ _TELLS_WRONG = re.compile(
     r"again|de nuevo|otra vez|too (?:many|few|much))\b|n['’]t\b"
 )
 # What the one before came to, after praise for it: «son 30 vasos», "that's 30 glasses".
+# "There are 5 rooms" may begin a story instead.
 _CAME_TO = re.compile(
-    r"(?:=|\b(?:son|es|hacen|dan|da|are|is|makes?|gives?)|\b(?:that|it)['’]?s) \d+(?![\d.,/]*\d)"
+    r"(?:=|\b(?:son|es|hacen|dan|da|(?<!there )(?<!here )(?:are|is)|makes?|gives?)"
+    r"|\b(?:that|it)['’]?s) \d+(?![\d.,/]*\d)"
+)
+# Where the groups of a story may be: «Son 5 salones. Hay 4 mesas con 3 platos…».
+_PLACES = re.compile(
+    r"\b(?:sala|salon|aula|piso|casa|patio|tienda|room|classroom|floor|house|shop|store)(?:e?s)?\b"
 )
 # Praise and the result alone: «¡exacto, 30!».
 _RESULT_ALONE = re.compile(r"\W*(?:[a-z]+[ ,]+){0,3}\d+(?: [a-z]+)?\W*")
@@ -264,13 +270,20 @@ def is_over(before: str, story: str, reply: str, language: str) -> bool:
     if numbered and _from_its_start(f"{before} {story}", language) in story:
         return True
     praised = praise.opening(reply) or praise.agreeing(reply)
-    return (
-        (praised is not None or not numbered)
-        and not changes(before)
-        and all(
-            _CAME_TO.search(sentence) or _RESULT_ALONE.fullmatch(sentence) for sentence in numbered
-        )
-    )
+    if (numbered and not praised) or changes(before):
+        return False
+    for sentence in numbered:
+        came_to = _CAME_TO.search(sentence)
+        if came_to is None and (
+            _RESULT_ALONE.fullmatch(sentence) is None
+            or not (praise.opening(sentence) or praise.agreeing(sentence))
+        ):
+            return False
+        # What it came to may hold the groups told now: «Son 5 cajas. Hay 4 bolsas con 3…».
+        things = sentence if came_to is None else sentence[came_to.end() :]
+        if _named(things, language)[0] or _PLACES.search(things):
+            return False
+    return True
 
 
 def is_theirs(reply: str, said: Sequence[str], language: str) -> bool:

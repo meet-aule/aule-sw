@@ -40,6 +40,16 @@ _STANDS_FOR = re.compile(
     r"(?:es|son|representan?|is|are|stands? for) (?:(?:un|una|unos|unas|a|an) )?(?P<thing>[a-z]+)"
 )
 _ONE_OF_THEM = frozenset("cada por each every per".split())
+_HOLDING = frozenset("de con of with".split())
+_THE_DRAWING = re.compile(
+    r"\b(?:(?:el|este|ese|del|al) dibujo|pantalla|imagen|figura|arreglo|"
+    r"(?:the|this|my) drawing|screen|picture|figure|array)\b"
+)
+# What is in them, as the tutor tells it: «6 filas de sillas», «3 sillas en cada fila».
+_IN_THEM = re.compile(
+    r"\b(?:(?:filas|hileras|columnas|grupos|rows|columns|groups) (?:de|of)|\d+) "
+    r"(?!(?:filas?|hileras?|columnas?|grupos?|rows?|columns?|groups?)\b)(?P<thing>[a-z]{4,})"
+)
 _COLUMNS = re.compile(r"(?:columnas?|columns?)")
 _NUMBERS = re.compile(r"\d+(?:[.,/]\d+)*")
 
@@ -116,16 +126,26 @@ def asked(reply: str, drawing: Mapping[str, object] | None, language: str) -> st
 
 def _as_drawn(said: str, drawn: tuple[int, int], language: str) -> bool:
     """Whether the groups that the words name are the drawn ones, each number with its own,
-    and never one of them alone: with 6 rows of 3 drawn, neither «3 filas» nor «una fila»."""
-    words = re.findall(r"[a-z]+|\d+", said)
-    for before, word in zip(["", *words], words, strict=False):
-        if not equal_groups.is_group(word, language):
-            continue
-        if before.isdigit():
-            if int(before) != drawn[1 if _COLUMNS.fullmatch(word) else 0]:
+    and never one of them alone: with 6 rows of 3 drawn, neither «3 filas» nor «una fila»,
+    nor «cada fila tiene 6 puntos», nor a number that is of no group, «van 3»."""
+    for sentence in re.split(r"[.!?\n]", said):
+        words = re.findall(r"[a-z]+|\d+", sentence)
+        groups = [at for at, word in enumerate(words) if equal_groups.is_group(word, language)]
+        for at in groups:
+            before = words[at - 1] if at else ""
+            if not (before.isdigit() or words[at].endswith("s") or before in _ONE_OF_THEM):
                 return False
-        elif not word.endswith("s") and before not in _ONE_OF_THEM:
-            return False
+        for at, word in enumerate(words):
+            if not word.isdigit():
+                continue
+            if of_groups := at + 1 in groups:
+                group = words[at + 1]
+            elif groups and (_ONE_OF_THEM & set(words) or words[at - 1] in _HOLDING):
+                group = words[max((g for g in groups if g < at), default=groups[0])]
+            else:
+                return False
+            if int(word) != drawn[1 if (_COLUMNS.fullmatch(group) is None) != of_groups else 0]:
+                return False
     return True
 
 
@@ -133,23 +153,29 @@ def _all_of_them(
     words: Sequence[str], told: str, drawing: Mapping[str, object], language: str
 ) -> bool:
     """Whether the ``words`` of the question, from what it counts on, are of all that is
-    drawn: by its name, by that of what its title or the tutor says it is, or by none."""
+    drawn: by its name, by that of what its title or the tutor says it is, or by none when
+    the tutor speaks of it or of the drawing. Not by none beside a group: «mira las filas de
+    puntos. ¿cuántas hay?» is of the rows."""
     counted, *others = words
     if not all(equal_groups.says_no_more(word) or word in _WHERE for word in others):
         return False
-    if equal_groups.says_no_more(counted) or counted in _WHERE:
-        return True
     pictured = depiction.pictured(str(drawing.get("kind")), drawing, language)
-    names = [found["thing"] for found in _STANDS_FOR.finditer(told)]
-    names += re.findall(r"[a-z]{4,}", plain(str(drawing.get("title", ""))))
     if pictured is None:
-        names += _NAMES[language].split()
+        names = _NAMES[language].split()
     else:
-        names += (pictured.es if language == "es" else pictured.en).split("|")
-    if _NUMBERS.search(told):
-        # «Hay 6 filas de sillas», of what is drawn in 6 rows.
-        names += re.findall(r"[a-z]{4,}", told)
-    return answers.stem(counted) in map(answers.stem, names)
+        names = (pictured.es if language == "es" else pictured.en).split("|")
+    names += re.findall(r"[a-z]{4,}", plain(str(drawing.get("title", ""))))[:1]
+    names += [found["thing"] for found in _STANDS_FOR.finditer(told)]
+    names += [found["thing"] for found in _IN_THEM.finditer(told)]
+    drawn = {answers.stem(name) for name in names}
+    if equal_groups.says_no_more(counted) or counted in _WHERE:
+        spoken = f"{told} {' '.join(words)}"
+        said = re.findall(r"[a-z]+", spoken)
+        return not any(equal_groups.is_group(word, language) for word in said) and (
+            _THE_DRAWING.search(spoken) is not None
+            or any(answers.stem(word) in drawn for word in said)
+        )
+    return answers.stem(counted) in drawn
 
 
 def is_theirs(drawing: Mapping[str, object] | None, said: Sequence[str], language: str) -> bool:
