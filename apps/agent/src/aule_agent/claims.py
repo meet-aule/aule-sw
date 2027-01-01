@@ -192,6 +192,13 @@ _BETWEEN_ADDED = re.compile(r"(?<=\d)(?:,\s|\s)[^\d]*(?=\d)")
 # 40 x 36" nor "2. Suma") and the second half of an operation cut in two.
 _STARTS_WITH_A_NUMBER = re.compile(r"\s*[-−–*·•]?\s*\d")
 _CUT_AT_RESULT = re.compile(rf"{_GIVING}$", re.IGNORECASE)
+# Between two results of which they choose none: "27 o tal vez 36". In «36 o mejor 27» they do.
+_OR_ELSE = re.compile(
+    r"(?:\s+[^\W\d_]+){0,2}[\s,?¿]*\b(?:o|or)\b"
+    r"(?!\s+(?:sea|mejor|m[aá]s\s+bien|rather|better|i\s+mean|no|not)\b)"
+    r"(?:\s+[^\W\d_]+(?:['’][^\W\d_]+)?){0,3}\s*",
+    re.IGNORECASE,
+)
 _RESULT_BELOW = re.compile(rf"\s*-?{_NUMBER}(?:\s*[.,;!?…]*\s*|,?\s+[^\W\d][^\d]*)")
 _CUT_AT_SIGN = re.compile(rf"\d\s*(?:[+*×·÷x]|\b(?:{_WORD_SIGN}))$", re.IGNORECASE)
 # These also close a title ("Reto 5:", "3 -"): the line below says its result.
@@ -994,8 +1001,9 @@ def check(
     verified = {item.start for item in read.asked}
     # What they wrote in steps, and each of those they did not finish.
     steps, unfinished = _in_steps(read), []
+    either = _none_chosen(read)
     for operation, result in read.given:
-        if operation.value == left_out:
+        if operation.value == left_out or result.start in either:
             continue
         if operation.start in steps:
             if steps[operation.start]:
@@ -1063,6 +1071,8 @@ def check(
             continue
         matches: dict[str, _Item] = {}
         for operation in at_hand:
+            if number.start in either:
+                continue
             if operation.value == number.value and number.value != left_out:
                 # Said again, an operation counts once, where it was said last.
                 matches.pop(operation.key, None)
@@ -1124,6 +1134,33 @@ def check(
         aside=aside,
         unsure=tuple(unsure),
     )
+
+
+def _none_chosen(read: _Read) -> set[int]:
+    """Where the numbers start that are two results with none chosen, «27 o 36» or «25, 26
+    o 27»: no answer, though one is right. What they say again after it, «27 o 36,
+    creo que 27», is. Each with its own operation is another thing: «14 por 2 es 28 o
+    son 16 sumando 14 + 2» is right in both."""
+    worth = {item.value for item in read.items if item.operation}
+    said = [item for item in read.items if not item.operation and item.value is not None]
+    given = {result.start for _, result in read.given}
+    either: set[int] = set()
+    for at in range(1, len(said)):
+        one, other = said[at - 1], said[at]
+        between = read.text[one.end : other.start]
+        if (
+            one.value == other.value
+            or worth.issuperset((one.value, other.value))
+            or _OR_ELSE.fullmatch(between) is None
+        ):
+            continue
+        either.update((one.start, other.start))
+        while at > 1 and said[at - 1].start not in given:
+            at -= 1
+            if read.text[said[at - 1].end : said[at].start].strip() != ",":
+                break
+            either.add(said[at - 1].start)
+    return either
 
 
 def _in_steps(read: _Read) -> dict[int, bool]:
