@@ -1516,6 +1516,11 @@ def asked_in_all(asked: str, language: str) -> Asked | None:
     return Asked(parts, _listed([item.shown for item in read.items]))
 
 
+# As ``means`` writes one: (5 + 9 + 10) ÷ 3.
+_A_MEAN = re.compile(r"\((?P<added>\d+(?: \+ \d+)+)\) ÷ \d+")
+_MOST_ADDED = 8
+
+
 def beside(words: str, expression: str, said: str, language: str) -> Checked:
     """The right sums of a turn that gives no answer to the exercise open,
     ``expression``, when they take other numbers in the place of its own
@@ -1525,7 +1530,15 @@ def beside(words: str, expression: str, said: str, language: str) -> Checked:
     worth = answers.value(expression)
     if worth is None or not numbers:
         return Checked()
-    asked = Asked(tuple(_numbers(expression)), _listed(numbers), worth)
+    parts = tuple(_numbers(expression))
+    if mean := _A_MEAN.fullmatch(expression):
+        # «14 más 10» goes on from 5 + 9, and «24 entre 2» divides what they all add up to
+        # by another number.
+        added = [Fraction(number) for number in mean["added"].split(" + ")][:_MOST_ADDED]
+        parts += tuple(
+            sum(some) for n in range(2, len(added) + 1) for some in combinations(added, n)
+        )
+    asked = Asked(parts, _listed(numbers), worth)
     known = numbers_said([said], language)
     checked = held(check(words, [], [], language, leave=expression), asked, known=known)
     return checked if checked.aside else Checked()
@@ -2420,6 +2433,12 @@ _BESIDE_A_RESULT = frozenset(
     # «24 fichas y la multiplicación es 3 x 8».
     "multiplicacion operacion cuenta suma resta division multiplication operation".split()
 )
+# Those that give it, and those that go on after it: «son 9 y luego…».
+_GIVES_A_RESULT = frozenset(
+    "son es hay da dan dio salen sale salio seria serian igual total respuesta resultado "
+    "is are makes make gives equals answer got s".split()
+)
+_GOES_ON_AFTER = frozenset("y e entonces luego and so then".split())
 _IS_IT_SO = re.compile(
     r"[\s,.;]*(?:¿\s*)?\b(?:(?:est[aá]\s+)?bien|no|verdad|cierto|s[ií]|correcto|right|correct|"
     r"is\s+(?:that|it)\s+(?:right|correct))\s*\?",
@@ -2462,7 +2481,10 @@ def result_beside_its_working(words: str, expression: str, told: str, language: 
     any doubt: two results, a count that ends in another number, one they ask, deny, suppose
     or change, or one beside a word that is not known here. A «perdón» before all of it is
     of the turn before. ``told`` is what the tutor said
-    of the exercise, for what the result may count."""
+    of the exercise, for what the result may count.
+
+    A count of it and the result after it need not say it again: «3, 6, 9, 12, 15, 18, 21,
+    son 21» is 21 for 6 × 3 (``_counted_to``)."""
     found = _ITEM.fullmatch(re.sub(r"[\s=?]+$", "", expression.strip()))
     if found is None:
         return None
@@ -2473,9 +2495,13 @@ def result_beside_its_working(words: str, expression: str, told: str, language: 
     operations = [item for item in read.items if item.operation]
     numbers = [item for item in read.items if not item.operation]
     beside = _outside(text, read.items)
+    own = _numbers(posed.key)
+    steps = own if set(re.findall(r"[-+*:/]", posed.key)) == {"*"} else set()
+    said_again = any(_same(posed, item) for item in operations)
+    counted = not operations and bool(steps) and _counted_to([n.value for n in numbers], steps)
     if (
         posed.value is None
-        or not any(_same(posed, item) for item in operations)
+        or not (said_again or counted)
         or "?" in text
         or "¿" in text
         or read.instead
@@ -2487,14 +2513,15 @@ def result_beside_its_working(words: str, expression: str, told: str, language: 
         or any(item.value is None or _joined_before(text, item.start, language) for item in numbers)
     ):
         return None
-    own = _numbers(posed.key)
-    steps = own if set(re.findall(r"[-+*:/]", posed.key)) == {"*"} else set()
     if not all(
         _same(posed, item) or (item.value is not None and _adds_groups(item, steps))
         for item in operations
     ):
         return None
     others = [item for item in numbers if item.value not in own]
+    if counted:
+        # What they say after the count, and not where they stop: «…, 18, 21».
+        others = [item for item in numbers[1:] if item.value == numbers[-1].value][1:]
     if not others:
         return None
     result = others[-1]
@@ -2509,6 +2536,8 @@ def result_beside_its_working(words: str, expression: str, told: str, language: 
         if item.value == worth
     ):
         return None
+    if counted and not _says_it_is(text, result, known):
+        return None
     before = [item for item in read.items if item.end <= result.start]
     if worth != posed.value and before:
         # A wrong answer costs a try, and a sum or a count may have been left half done:
@@ -2519,6 +2548,34 @@ def result_beside_its_working(words: str, expression: str, told: str, language: 
         if any(last.value == worth - step for step in steps):
             return None
     return result.shown
+
+
+def _says_it_is(text: str, result: _Item, things: Set[str]) -> bool:
+    """Whether the number after a count is given as what it came to, «son 21», «21 puntos»,
+    and the turn ends there. Said again alone, «3, 6, 9… 9…», they may be thinking."""
+    before = _WORDS.findall(_PART_ENDS.split(text[: result.start])[-1])
+    after = _WORDS.findall(text[result.end :])
+    return (
+        bool(_GIVES_A_RESULT.intersection(before)) or (bool(after) and stem(after[0]) in things)
+    ) and all(
+        word not in _GOES_ON_AFTER and (word in _BESIDE_A_RESULT or stem(word) in things)
+        for word in after
+    )
+
+
+def _counted_to(said: Sequence[Fraction | None], steps: Set[Fraction]) -> bool:
+    """Whether the numbers ``said`` are a count, by one of the ``steps`` or one by one, and
+    then the number it comes to again: 3, 6, 9, 12 and 12."""
+    first = said.index(said[-1]) if said else 0
+    return (
+        2 <= first < MAX_SAID_COUNT
+        and set(said[first:]) == {said[-1]}
+        and len(said) > first + 1
+        and any(
+            list(said[: first + 1]) == [step * times for times in range(1, first + 2)]
+            for step in (*steps, Fraction(1))
+        )
+    )
 
 
 def result_of_theirs(facts: Sequence[Fact], expression: str) -> Fact | None:

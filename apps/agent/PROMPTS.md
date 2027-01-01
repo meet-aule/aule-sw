@@ -327,10 +327,15 @@ does. No sentence of the policy was added, and no note: while a sheet waits
 for the student, the tutor's model is told nothing of it.
 
 A computation a reply asks plainly (`answers.asked_computation`: "¿Cuánto es
-siete por seis?", not a story, not one it proposes or works out itself), with
-nothing open, no pose of the model's in that step and no problem of the
-student's own at hand, is registered in code once the reply is over, and
-joins the conversation as the model's own `pose_exercise` call and its
+siete por seis?", not one it proposes or works out itself), or the plainest
+story of equal groups (`equal_groups.told_alone`: "Hay 4 mesas con 3 vasos en
+cada una. ¿Cuántos vasos hay en total?" is 4 × 3, and no other story is), or how
+many are drawn in equal groups (`drawn_groups.asked`: the same question under 6
+rows of 3 dots is 6 × 3), or what two prices come to (`prices.asked`: what two
+things cost together, or the change of a payment), or the mean of the numbers
+told (`means.asked`), with nothing open, no pose of the model's in that step
+and no problem of the student's own at hand, is registered in code once the
+reply is over, and joins the conversation as the model's own `pose_exercise` call and its
 output. The student's answer is then checked in code like any other. No
 sentence of the policy was added for it either.
 
