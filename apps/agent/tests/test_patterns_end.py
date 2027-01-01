@@ -25,12 +25,14 @@ import pytest
 import aule_agent
 from aule_agent import answers, claims
 
-# What one match may take, of this process's own time. A pattern whose time grows with the
-# square of the text takes a fifth of it at most, and with the cube, several times as much.
+# What reading one text may take, of this process's own time: the slowest takes a tenth.
 SECONDS = 0.5
-CHARS = 1000
-# And a short one, which tells what is worth to try long: nothing that takes less than this.
-FEW_CHARS, A_WHILE = 250, 0.002
+# A text and one twice as long. What takes four times longer with the second grows with the
+# square of the text, and eight times with the cube, in any machine: none may pass this.
+CHARS, TWICE = 250, 500
+TIMES_LONGER = 6
+# What takes less than this with the first is not looked at again.
+A_WHILE = 0.002
 # How many times each thing that a pattern repeats is made up.
 TRIES = 8
 MODULES = [
@@ -201,24 +203,25 @@ def _takes(pattern: re.Pattern, text: str) -> float:
 
 def too_long(pattern: re.Pattern) -> str:
     """What ``pattern`` takes too long to read, "" when it is nothing: what it repeats, many
-    times, and an end that it does not take. A short text first, and the slowest of those
-    long."""
+    times, and an end that it does not take. All of it once, and the slowest again."""
 
-    def text(made: tuple[str, str, str], chars: int) -> str:
+    def takes(made: tuple[str, str, str], chars: int, times: int = 1) -> float:
         before, each, end = made
-        return before + each * (chars // len(each)) + end
+        text = before + each * (chars // len(each)) + end
+        return min(_takes(pattern, text) for _ in range(times))
 
-    made = [(*one, end) for one in repeated(pattern) for end in "x¬"]
-    slowest = []
-    for one in made:
-        short = _takes(pattern, text(one, FEW_CHARS))
-        if short > A_WHILE:
-            slowest = nlargest(3, [*slowest, (short, one)])
-        if short == inf:
-            break
-    for short, one in slowest:
-        if short == inf or _takes(pattern, text(one, CHARS)) == inf:
-            return "{!r}, {!r} many times and {!r}".format(*one)
+    slowest: list[tuple[float, tuple[str, str, str]]] = []
+    for before, each in repeated(pattern):
+        for made in ((before, each, "x"), (before, each, "¬")):
+            once = takes(made, CHARS)
+            if once == inf:
+                return "{!r}, {!r} many times and {!r}".format(*made)
+            if once > A_WHILE:
+                slowest = nlargest(3, [*slowest, (once, made)])
+    for _, made in slowest:
+        # Twice, as another process may take the machine meanwhile.
+        if all(takes(made, TWICE, 3) > TIMES_LONGER * takes(made, CHARS, 3) for _ in range(2)):
+            return "{!r}, {!r} many times and {!r}".format(*made)
     return ""
 
 
