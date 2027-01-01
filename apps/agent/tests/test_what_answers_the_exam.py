@@ -9,7 +9,13 @@ import pytest
 from test_a_right_sum_of_other_numbers import OTHERS, RIGHT_NOW
 from test_a_total_from_monday_to_friday import TEAMS
 from test_backing import Model, conversation, step, words
-from test_board_answers import LINE, AnswerScreen, answer_of, press_done
+from test_board_answers import (
+    LINE,
+    AnswerScreen,
+    answer_of,
+    no_watch_for_a_missing_reply,  # noqa: F401
+    press_done,
+)
 from test_checks import asked, calls_in, spoken
 from test_review import BOXES, CAKE, SHARED, replying, reviewing
 from test_told_right import AND_SAYS_IT, EXERCISE, TO_A_BOOK, notes_of

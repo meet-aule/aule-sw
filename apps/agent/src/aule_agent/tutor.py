@@ -422,6 +422,9 @@ class _Turn:
     # What the student answered, once code found it right and until a reply says
     # so (``Tutor._says_it_is_right``); None when there is nothing to say.
     to_tell: str | None = None
+    # Whether that answer was the exam's (``Tutor._is_of_the_exam``), whose own
+    # rule holds the reply to it.
+    of_the_exam: bool = False
     # Or that it is not right yet: once a turn too, and never after a right one.
     not_yet_told: bool = False
     # The result in it that the platform found wrong, as those that code works out.
@@ -3460,12 +3463,15 @@ class Tutor(Agent):
         if self._checker is None:
             return []
         probe = self._checker.exercise and self._checker.exercise.probe
-        # Nor over an exam: the fixed line that answers a problem of theirs says
-        # nothing else, and the question on the board would be left behind.
+        free = self._engine is None and not probe and not turn.board_reply
         exam = turn.review is not None and not turn.review.done
-        if self._engine is None and not probe and not turn.board_reply and not exam:
+        # While the exam's question waits a bar may be its answer, and the exam reads it.
+        if free and not (exam and self._is_of_the_exam(turn)):
             if checked := await self._reads_the_bars(turn, words):
                 return checked
+        # Nor over an exam, until it is done: the fixed line that answers a problem of
+        # theirs says nothing else, and the question on the board would be left behind.
+        if free and not exam:
             # After a turn the gates stopped, what the student says may answer
             # the gate's line. A problem whole in this turn does not: it is
             # still a proposal. One that leans on what was said before is not.
@@ -3616,7 +3622,7 @@ class Tutor(Agent):
                     # level is open: nothing says right or wrong then.
                     probing = exercise is not None and exercise.probe
                     if verified.right and verified.direct and not probing:
-                        turn.to_tell = verified.facts[-1].said
+                        self._has_to_be_told(turn, verified.facts[-1].said)
                         await self._found_right(turn, "own_work")
                     if brought:
                         told = await self._result_told(exercise, verified.facts, check, turn, told)
@@ -3703,7 +3709,7 @@ class Tutor(Agent):
             exercise.probe
             or self._engine is not None
             or turn.board_reply
-            or turn.review is not None
+            or self._is_of_the_exam(turn)
         ):
             return ""
         said = f"{self._said_of_the_exercise(exercise) or ''} {self._said_since_the_student()}"
@@ -3760,7 +3766,7 @@ class Tutor(Agent):
             words, read, drawn, self._language, asked, asked=that is not None or asked_it
         )
         if all(one.right for one in read):
-            turn.to_tell = read[-1].said
+            self._has_to_be_told(turn, read[-1].said)
         # Counts only: never the words, the bars or their numbers.
         logger.info(
             "bars read by the student",
@@ -4543,13 +4549,13 @@ class Tutor(Agent):
             return UNCHECKED
         # A stand-in that says nothing of it found nothing right, or wrong, to tell.
         if getattr(checker, "right", False) is True:
+            light = getattr(checker, "light", False) is True
+            if not light:
+                self._has_to_be_told(turn, said)
             if exercise is not None:
                 self._solved_in_the_exam(
                     turn, exercise.expression, whole=exercise.id != self._a_step
                 )
-            light = getattr(checker, "light", False) is True
-            if not light:
-                turn.to_tell = said
             await self._found_right(turn, "checker", light=light)
             await self._puts_up_the_next(turn)
             if turn.review is not None and exercise is not None:
@@ -4563,6 +4569,13 @@ class Tutor(Agent):
                     turn.judged_wrong = claims.slip_of(said, exercise.expression, self._language)
             await self._found_not_yet(turn, "checker")
         return told
+
+    def _has_to_be_told(self, turn: _Turn, said: str) -> None:
+        """Keeps what the student ``said``, which code found right, until a reply says so
+        (``_says_it_is_right``), and whether it was the exam's. Called before the session
+        over their exam moves on with it (``_solved_in_the_exam``): what waits then is
+        its next question, and the answer was to what the tutor asked of its own."""
+        turn.to_tell, turn.of_the_exam = said, self._is_of_the_exam(turn)
 
     async def _found_right(self, turn: _Turn | None, by: str, *, light: bool = False) -> None:
         """Tells the screen that code checked the answer just given and found
@@ -5567,8 +5580,8 @@ class Tutor(Agent):
         # Whether it was sent, never the answer or the verdict.
         logger.info("board answer checked", extra={"submitted": response.submitted})
         if scored.right:
+            self._has_to_be_told(turn, "")
             self._solved_in_the_exam(turn, "", whole=True)
-            turn.to_tell = ""
             await self._found_right(turn, "board")
             await self._puts_up_the_next(turn)
         elif scored.right is False and response.submitted:
@@ -6580,8 +6593,8 @@ class Tutor(Agent):
         not knowing. Asked again once, as a reply that goes over an answered
         question of the exam is (``_backed``), and then with the same fixed
         lines: before what it says, or in place of one that refuses the answer.
-        A session over their exam has its own rule (``review``)."""
-        if turn.to_tell is None or turn.review is not None:
+        An answer to the exam's own question has its own rule (``review``)."""
+        if turn.to_tell is None or turn.of_the_exam:
             return said
         if claims.takes(said, turn.to_tell, self._language):
             turn.to_tell = None
