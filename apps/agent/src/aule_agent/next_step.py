@@ -18,7 +18,9 @@ their own. In doubt, nothing.
 Pure: no IO, and nothing here logs.
 """
 
+import itertools
 import re
+from fractions import Fraction
 from typing import Literal
 
 from . import answers, farewell
@@ -33,17 +35,14 @@ from .written import GO_ON
 At = Literal["open", "alike", "next", "over", "unsure"]
 
 # In turn: the first one that the tutor did not end on just before. None gives the
-# question a number, but for the exam's own line: it was read as another exercise.
+# question a number, but for the exam's own line: it was read as another exercise. Nor
+# does any offer to stop: the model took that one up, and said it turn after turn.
 LINES: dict[str, dict[At, tuple[str, ...]]] = {
     "es": {
         "open": ("¿Cómo seguirías?", "¿Qué harías ahora?"),
         "alike": ("¿Vamos con una parecida?",),
         "next": (GO_ON,),
-        "over": (
-            "¿Seguimos con otro, o paramos aquí?",
-            "¿Hacemos otro, o cambiamos de tema?",
-            "¿Vamos con otro?",
-        ),
+        "over": ("¿Vamos con otro?", "¿Hacemos otro, o cambiamos de tema?"),
         "unsure": ("¿Seguimos con esto, o vamos con otro?", "¿Qué quieres hacer ahora?"),
     },
     "en": {
@@ -52,11 +51,7 @@ LINES: dict[str, dict[At, tuple[str, ...]]] = {
         "open": ("Can you take it from here?", "Can you go on from there?"),
         "alike": ("Shall we do one more like it?",),
         "next": ("Shall we go to question {}?",),
-        "over": (
-            "Shall we do another, or stop here?",
-            "Another one, or a new topic?",
-            "Ready for another?",
-        ),
+        "over": ("Ready for another?", "Another one, or a new topic?"),
         "unsure": ("Shall we go on with this, or try another?", "Shall we try something else?"),
     },
 }
@@ -275,38 +270,108 @@ def asks_if_right(heard: str) -> bool:
     return "?" in heard or any(asked[part] for part in ("told", "or", "or_en", "or_it"))
 
 
+# What they ask to work on.
+_WORK = (
+    r"(?:temas?|ejercicios?|problemas?|preguntas?|cuentas?|sum(?:as?|ar)|rest(?:as?|ar)|multiplic\w+"
+    r"|divi(?:dir|sion\w*)|tablas?|fraccion\w*|decimal\w*|porcentaj\w*|geometria|figuras?|angulos?"
+    r"|areas?|perimetros?|ecuacion\w*|algebra|potencias?|graficos?|estadistica|probabilidad"
+    r"|matematicas?|mate|lectura|leer|comunicacion|ciencias?|historia|geografia|ingles"
+    r"|exercises?|problems?|questions?|sums?|add(?:ing|ition)?|subtract\w*|multipl\w+"
+    r"|divi(?:de|ding|sion)|times tables?|fractions?|decimals?|percent\w*|geometry|shapes?|angles?"
+    r"|perimeters?|equations?|algebra|powers|graphs?|charts?|statistics|probability|math\w*"
+    r"|reading|science|history|geography|english|spanish)"
+)
+_ANOTHER = (
+    r"(?:otr[oa]s?(?! (?:vez|dia))|un[oa]s? (?:\w+ )?mas\b|mas(?= \w)|(?:el|la|lo)? ?siguiente"
+    r"|another(?: one)?|(?:one|some|a few) more|more(?= \w)|(?:the )?next(?: one)?\b"
+    r"|(?:a )?harder one|un[oa] parecid[oa]|something (?:else|new))"
+)
+_WANTS = (
+    r"(?:podemos|podriamos|puedo|podria|quiero|quisiera|queremos|quisieramos|prefiero"
+    r"|me gustaria|que tal(?: si)?|y si|mejor|vamos (?:a|con)|hacemos|dame|ponme|hazme|hagamos"
+    r"|practiquemos|repasemos|veamos|probemos|pasemos a|sigamos con|(?:can|could|may) (?:we|i)"
+    r"|i (?:want|wanna)|i (?:would|d) (?:like|rather|prefer)|let ?s|give me|how about|what about"
+    r"|shall we|ready for)"
+)
+_STUDY = (
+    r"(?:practicar|repasar|aprender|estudiar|cambiar de (?:tema|ejercicio|problema)"
+    r"|practi[cs]e|learn|review|study|change (?:the )?(?:topic|exercise))"
+)
+# «Otro», «¿podemos hacer multiplicaciones?», "can we do some fractions?".
+_MORE = re.compile(
+    rf"\b{_WANTS}\b(?: \w+){{0,3}}? (?:{_ANOTHER}|(?:mas|more)$|{_WORK}\b|{_STUDY}\b)"
+    rf"|^(?:(?:si|no|ya|ok(?:ay)?|bueno|dale|ahora|y|yes|now|and|aule|profe) )*{_ANOTHER}"
+    rf"(?: {_WORK})?"
+    r"(?: (?:mas|dificil|facil|igual|parecid[oa]|por favor|porfa|please|aule|profe))*$"
+    r"|^(?:(?:si|no|ya|ok(?:ay)?|bueno|dale|yes|aule) )*(?:sigamos|seguimos|quiero seguir"
+    r"|continuemos|keep going|(?:let ?s|shall we) (?:go on|keep going|continue))\b"
+)
+_NOT_MORE = re.compile(
+    r"\b(?:no (?:quiero|quisiera|puedo|podemos|me)|ya no|tampoco|nunca|don ?t|do not|never|can ?t"
+    r"|manana|otro dia|tomorrow|another day)\b"
+)
+
+
+def wants_more(heard: str) -> bool:
+    """Whether the student asks for more work, or for other work. Not whether they also
+    speak of leaving, which is read elsewhere (``farewell``)."""
+    clauses = [
+        " ".join(re.findall(r"\w+", part)) for part in re.split(r"[,.;:!?¡¿]+", _bare(heard))
+    ]
+    return any(
+        _MORE.search(words) is not None and _NOT_MORE.search(words) is None
+        for clause in clauses
+        # «¿Por qué no hacemos otro?» asks for it.
+        for words in [re.sub(r"^(?:y )?(?:por que no|why don ?t we|why not) ?", "y si ", clause)]
+    )
+
+
+def answer_to_another(heard: str, before: str) -> Literal["yes", "no", ""]:
+    """What they answer to the tutor's line ``before``, when it ended on an offer to go
+    on, of these lines or in the model's own words: «¿Vamos con otro?». "" for any other
+    line, or when it is neither."""
+    offered = any(map(wants_more, SENTENCE.findall(before.strip())[-1:]))
+    if not offered or farewell.offers_to_stop(before):
+        return ""
+    answer = farewell.answer_to_stopping(re.sub(r"(?i)\bvamos\b", " ", heard))
+    return "" if answer == "maybe" else answer
+
+
+_OR = re.compile(r"\b(?:o|or|no|not|ni)\b")
+
+
+def counts_up_to(heard: str, language: str) -> Fraction | None:
+    """The number that a turn which only counts by equal steps ends on: 20, of «5, 10,
+    15, 20, son 20». None for any other, as one with a doubt: «15 o 20»."""
+    said = _bare(answers.in_digits(heard, language)[0])
+    if _OR.search(said) or re.search(r"\d *[.,/]\d|\d *[+×x*÷:=−–-]", said):
+        return None
+    numbers = [int(number) for number in re.findall(r"\d+", said)]
+    if len(numbers) > 1 and numbers[-1] == numbers[-2]:
+        numbers.pop()
+    steps = {after - one for one, after in itertools.pairwise(numbers)}
+    if len(numbers) < 3 or len(steps) != 1 or not steps <= {1, numbers[0]}:
+        return None
+    return Fraction(numbers[-1])
+
+
 # --- the line ------------------------------------------------------------------------
 
 
 def line(
-    reply: str,
-    heard: str,
-    at: At,
-    language: str,
-    *,
-    before: str = "",
-    number: int = 0,
-    may_stop: bool = True,
+    reply: str, heard: str, at: At, language: str, *, before: str = "", number: int = 0
 ) -> str:
     """What is said after ``reply``, the tutor's, to the student's turn ``heard``. ""
     when it already leaves something to do, or nothing is to be asked now.
 
-    ``before`` is the tutor's line before this one: the same words never end two
-    running. ``number`` is that of the exam's next question. ``may_stop`` says that
-    they may be offered to stop, which is not done after every exercise."""
-    if not reply.strip() or leaves_something(reply) or not_now(heard, language):
+    ``reply`` is "" when all it did was offer to stop. ``before`` is the tutor's line
+    before this one: the same words never end two running. ``number`` is that of the
+    exam's next question."""
+    if leaves_something(reply) or not_now(heard, language):
         return ""
     if at == "unsure" and not _speaks_of_the_work(_bare(heard), language):
         return ""
-    ways = LINES[language][at]
-    if at == "over" and not may_stop:
-        ways = ways[1:]
-    for way in ways:
+    for way in LINES[language][at]:
         if not before.rstrip().endswith(said := way.format(number)):
             return said
     return ""
-
-
-def offers_to_stop(said: str, language: str) -> bool:
-    """Whether a line of the tutor's ends on the offer to go on or stop."""
-    return said.rstrip().endswith(LINES[language]["over"][0])

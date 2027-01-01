@@ -185,11 +185,12 @@ async def test_a_no_ends_nothing_and_they_are_not_asked_again(language, no, work
     assert await end_session(tutor, session) == ToolResult(STOP_ASKED, reply_required=False)
     assert closed == [] and len(session.said) == 1
 
-    # And near the end of the time.
+    # And near the end of the time, once the model was sent back to say how it went.
     session.said.clear()
     talk.add_message(role="assistant", content=REPLIES["five_minutes_left"][language])
     await tutor.update_chat_ctx(talk)
     assert await hear(tutor, session, work)
+    assert await end_session(tutor, session) == NOT_ENDED and session.said == []
     assert await end_session(tutor, session) == ToolResult(STOP_ASKED, reply_required=False)
     assert closed == [] and len(session.said) == 1
 

@@ -185,19 +185,17 @@ def test_the_line_says_what_comes_next(language, replies, heard, at):
         assert line(f"{reply} {said}", heard, at, language, number=5) == ""
 
 
-# They are not offered to stop after every exercise, nor told the same twice running.
+# Regression: #976. One line offered to stop: the model took it up, turn after turn.
+@pytest.mark.parametrize("language", ["es", "en"])
+def test_no_line_offers_to_stop(language):
+    for ways in LINES[language].values():
+        for way in ways:
+            assert not farewell.offers_to_stop(f"Muy bien. {way.format(5)}")
+
+
 @pytest.mark.parametrize("language", ["es", "en"])
 def test_the_same_words_never_end_two_replies_running(language):
-    stop, another, more = LINES[language]["over"]
-
-    def after(before, **options):
-        return line("Muy bien.", "24", "over", language, before=f"Bien. {before}", **options)
-
-    assert after("") == stop and after(stop) == another
-    assert after("", may_stop=False) == another and after(another, may_stop=False) == more
-    assert next_step.offers_to_stop(f"Muy bien. {stop}", language)
-    assert not next_step.offers_to_stop(another, language)
-    for at in ("open", "unsure"):
+    for at in ("over", "open", "unsure"):
         once, again = LINES[language][at]
         assert line("Muy bien.", "24", at, language, before=f"Bien. {once}") == again
     # Of the exam's own there is one: it is not said twice either.
@@ -281,9 +279,107 @@ def test_no_line_is_taken_for_an_exercise(language):
         ("en", "another one", False),
     ],
 )
-def test_what_answers_the_offer_is_read(language, heard, stops):
-    said = f"Muy bien. {LINES[language]['over'][0]}"
-    assert farewell.takes_the_offer_to_stop(said, heard) is stops
+def test_what_answers_an_offer_of_the_models_is_read(language, heard, stops):
+    offer = {
+        "es": "¿Seguimos con otro, o paramos aquí?",
+        "en": "Shall we do another, or stop here?",
+    }
+    assert farewell.takes_the_offer_to_stop(f"Muy bien. {offer[language]}", heard) is stops
+
+
+@pytest.mark.parametrize(
+    "heard",
+    [
+        "otro",
+        "dame otro",
+        "quiero más",
+        "no, otro más",
+        "sí, otro",
+        "la siguiente",
+        "más ejercicios porfa",
+        "¿hacemos otro?",
+        "¿por qué no hacemos otro?",
+        "sigamos",
+        "¿podemos hacer multiplicaciones?",
+        "¿y si hacemos fracciones?",
+        "me aburrí, ¿podemos hacer multiplicaciones?",
+        "no quiero más sumas, ¿podemos hacer fracciones?",
+        "quiero practicar la tabla del 7",
+        "¿podemos cambiar de tema?",
+        "another one",
+        "one more please",
+        "can we do multiplication?",
+        "I want to try a harder one",
+        "let's keep going",
+    ],
+)
+def test_who_asks_for_more_or_for_other_work_is_read(heard):
+    assert next_step.wants_more(heard)
+
+
+@pytest.mark.parametrize(
+    "heard",
+    [
+        "no",
+        "sí",
+        "son 20",
+        "no quiero otro",
+        "ya no quiero hacer más",
+        "quiero parar",
+        "quiero jugar",
+        "otra vez me salió mal",
+        "otro día",
+        "mañana quiero hacer divisiones",
+        "más",
+        "tiene uno más que el otro",
+        "estoy cansada",
+        "I don't want another",
+        "I want to stop",
+        "it's more than half",
+    ],
+)
+def test_who_asks_for_no_more_work_is_not(heard):
+    assert not next_step.wants_more(heard)
+
+
+@pytest.mark.parametrize(
+    ("before", "heard", "answer"),
+    [
+        *((f"Muy bien. {way}", "sí", "yes") for way in LINES["es"]["over"]),
+        *((f"Well done. {way}", "yes", "yes") for way in LINES["en"]["over"]),
+        ("¿Hacemos otro?", "sí, vamos", "yes"),
+        ("¿Vamos con otro?", "no", "no"),
+        ("¿Vamos con otro?", "son 20", ""),
+        # A yes does not say which of the two.
+        ("¿Seguimos con otro, o paramos aquí?", "sí", ""),
+        ("¿Cuánto es la suma?", "sí", ""),
+    ],
+)
+def test_the_answer_to_our_line_is_read(before, heard, answer):
+    assert next_step.answer_to_another(heard, before) == answer
+
+
+@pytest.mark.parametrize(
+    ("language", "heard", "ends_on"),
+    [
+        ("es", "5, 10, 15, 20, son 20", 20),
+        ("es", "cinco, diez, quince, veinte, son veinte", 20),
+        ("es", "8, 9, 10, 11", 11),
+        ("en", "5, 10, 15, 20, it's 20", 20),
+        # It goes past it, or is in doubt, or is no count.
+        ("es", "5, 10, 15, 20, 25, son 25", 25),
+        ("es", "5, 10, 15 o 20", None),
+        ("es", "5, 10, 15, 20, no sé", None),
+        ("es", "5, 10, 15, 20 menos 1", None),
+        ("es", "20, 25", None),
+        ("es", "10, 15, 20", None),
+        ("es", "primero 20 y luego 30", None),
+        ("es", "no es 20", None),
+        ("en", "5, 10, 15, or 20", None),
+    ],
+)
+def test_what_a_count_ends_on_is_read(language, heard, ends_on):
+    assert next_step.counts_up_to(heard, language) == ends_on
 
 
 # The line of the exam's own, as it is said in place of a reply (``review``).

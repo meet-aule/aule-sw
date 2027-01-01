@@ -12,6 +12,7 @@ from test_review import BOXES, CAKE, replying, reviewing
 from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session
 from test_written import CRATES, hears, no_wait  # noqa: F401
 
+from aule_agent import farewell
 from aule_agent.brief import short
 from aule_agent.next_step import LINES
 from aule_agent.replies import REPLIES
@@ -21,13 +22,14 @@ from aule_agent.tutor import (
     SESSION_CLOSING,
     SESSION_GOES_ON,
     STOP_ASKED,
-    TURNS_BEFORE_THE_OFFER,
     OpenExercise,
     Tutor,
 )
 
 ES, EN = LINES["es"], LINES["en"]
-STOP, ANOTHER, _ = ES["over"]
+ANOTHER = ES["over"][0]
+# What the model wrote, turn after turn.
+OFFER = {"es": "¿Seguimos con otro, o paramos aquí?", "en": "Shall we do another, or stop here?"}
 
 
 def talking(language="es", **options):
@@ -104,17 +106,16 @@ async def test_after_a_line_that_is_not_of_the_work_nothing_is_added():
     assert await hears(tutor, "sumé 3 y 4", "Bien sumado.") == "Bien sumado."
 
 
-async def test_the_offer_to_stop_waits_some_turns_and_no_line_is_said_twice_running():
+async def test_our_lines_never_offer_to_stop_and_none_is_said_twice_running():
     checker = ScriptedChecker(judged="Correct. Say so.", closes=True, right=True)
     tutor, marked = talking(checker=checker)
     lines = []
-    for turn in range(1, 2 * TURNS_BEFORE_THE_OFFER + 1):
+    for turn in range(1, 11):
         checker.exercise = OpenExercise(turn, "7 × 4")
         said = await hears(tutor, "28", SOLVED["es"])
         lines.append(said.removeprefix(SOLVED["es"]).strip())
 
-    offered = [turn for turn, line in enumerate(lines, 1) if line == STOP]
-    assert offered == [TURNS_BEFORE_THE_OFFER, 2 * TURNS_BEFORE_THE_OFFER]
+    assert not any(map(farewell.offers_to_stop, lines))
     assert all(lines) and all(one != other for one, other in itertools.pairwise(lines))
     assert len(marked) == len(lines)
 
@@ -167,7 +168,7 @@ def test_a_question_that_the_reply_already_puts_is_not_offered_again():
     ("language", "said", "solved", "goes_on"),
     [
         ("es", "28 creo", SOLVED["es"], ANOTHER),
-        ("en", "28 I think", SOLVED["en"], EN["over"][1]),
+        ("en", "28 I think", SOLVED["en"], EN["over"][0]),
     ],
 )
 async def test_a_right_answer_is_told_so_and_not_asked_whether_to_stop(
@@ -272,11 +273,16 @@ async def test_an_answer_that_code_did_not_check_is_not_asked_whether_to_stop():
 @pytest.mark.parametrize(
     ("language", "offer", "said"),
     [
-        ("es", STOP, "sí, sigamos"),
-        ("en", EN["over"][0], "yes, let's keep going"),
+        ("es", OFFER["es"], "sí, sigamos"),
+        ("en", OFFER["en"], "yes, let's keep going"),
+        # Nor who says yes to one of our lines, or asks for other work.
+        ("es", ANOTHER, "sí"),
+        ("en", EN["over"][0], "yes"),
+        ("es", "¿Cuántas quedan?", "¿podemos hacer multiplicaciones?"),
+        ("en", "How many are left?", "can we do multiplication?"),
     ],
 )
-async def test_who_goes_on_after_our_offer_is_not_asked_whether_to_stop(language, offer, said):
+async def test_who_wants_to_go_on_is_not_asked_whether_to_stop(language, offer, said):
     tutor, closed = closing_tutor(language, *[ALLOW] * 3)
     session = Session()
     await after(tutor, f"Bien. {offer}")
@@ -286,10 +292,22 @@ async def test_who_goes_on_after_our_offer_is_not_asked_whether_to_stop(language
     assert closed == [] and session.said == []
 
 
-async def test_who_takes_our_offer_to_stop_is_let_go():
+# Regression: #976. «¿Quieres que paremos por hoy?» was what answered it.
+@pytest.mark.parametrize("key", ["stop_for_today", "five_minutes_left"])
+async def test_asking_for_other_work_is_answered_after_a_fixed_line_too(key):
     tutor, closed = closing_tutor("es", ALLOW)
     session = Session()
-    await after(tutor, f"Bien. {STOP}")
+    await after(tutor, REPLIES[key]["es"])
+    await spoken(tutor, session, "¿podemos hacer multiplicaciones?")
+
+    assert await end_session(tutor, session) == NOT_ENDED
+    assert closed == [] and session.said == []
+
+
+async def test_who_takes_the_models_offer_to_stop_is_let_go():
+    tutor, closed = closing_tutor("es", ALLOW)
+    session = Session()
+    await after(tutor, f"Bien. {OFFER['es']}")
     await spoken(tutor, session, "mejor paramos aquí")
 
     assert await end_session(tutor, session) == ToolResult(SESSION_CLOSING, reply_required=False)
@@ -310,6 +328,95 @@ async def test_one_more_and_then_stop_goes_on_in_that_turn_alone(asked):
     await spoken(tutor, session, "listo")
     assert await end_session(tutor, session) == ToolResult(STOP_ASKED, reply_required=False)
     assert closed == []
+
+
+# --- the model's own offers to stop ----------------------------------------------------
+
+
+# Regression: #976. They kept saying no and asking for another, and each reply offered it
+# again, in the words of a line of ours.
+@pytest.mark.parametrize(
+    ("language", "said", "praise", "goes_on"),
+    [
+        ("es", "no", "Me gusta cómo piensas.", "¿Seguimos con otro?"),
+        ("es", "no, otro", "Me gusta cómo piensas.", "¿Seguimos con otro?"),
+        ("es", "¿podemos hacer multiplicaciones?", "Buena idea.", "¿Seguimos con otro?"),
+        ("en", "no, another one", "I like how you think.", "Shall we do another?"),
+    ],
+)
+async def test_who_goes_on_is_offered_to_stop_no_more(language, said, praise, goes_on):
+    tutor, _ = talking(language)
+    await after(tutor, f"{praise} {OFFER[language]}")
+
+    assert await hears(tutor, said, f"{praise} {OFFER[language]}") == f"{praise} {goes_on}"
+    # Nor in the turns after it. With nothing left to do, our line follows.
+    fixed, heard = (
+        REPLIES["stop_for_today"][language],
+        {"es": "sumé 3 y 4", "en": "I added 3 and 4"},
+    )
+    line = LINES[language]["unsure"]
+    assert await hears(tutor, heard[language], f"{praise} {fixed}") == f"{praise} {line[0]}"
+    assert await hears(tutor, heard[language], fixed) == line[1]
+
+
+@pytest.mark.parametrize(
+    ("before", "said"),
+    [
+        # They speak of leaving, are tired, or want no other; or the end is near.
+        ("Muy bien.", "ya no quiero más"),
+        ("Muy bien.", "estoy cansado"),
+        (f"Muy bien. {ANOTHER}", "no"),
+        (REPLIES["five_minutes_left"]["es"], "sumé 3 y 4"),
+    ],
+)
+async def test_the_model_may_offer_it_where_it_is_in_place(before, said):
+    tutor, _ = talking()
+    await hears(tutor, "dame otro", "Claro. ¿Cuánto es 3 + 4?")
+    await after(tutor, before)
+    reply = "Te entiendo. ¿Seguimos o paramos aquí?"
+    assert await hears(tutor, said, reply) == reply
+
+
+# --- near the end of the time -----------------------------------------------------------
+
+
+# Regression: #976. «5, 10, 15, 20, son 20» was right, and they heard only the question.
+@pytest.mark.parametrize(
+    ("language", "asked", "said", "right"),
+    [
+        ("es", "¿Cuánto es 4 × 5?", "5, 10, 15, 20, son 20", "Sí, está bien: 4 por 5 es 20."),
+        ("es", "¿Cuánto es 4 × 5?", "20", SOLVED["es"]),
+        ("en", "What is 4 × 5?", "5, 10, 15, 20, it's 20", "Yes, that is right: 4 times 5 is 20."),
+    ],
+)
+async def test_near_the_end_a_right_answer_is_told_so_before_whether_to_stop(
+    language, asked, said, right
+):
+    tutor, _ = talking(language, checker=ScriptedChecker())
+    session = Session()
+    await after(tutor, REPLIES["five_minutes_left"][language], asked)
+    await spoken(tutor, session, said)
+
+    assert await end_session(tutor, session) == ToolResult(STOP_ASKED, reply_required=False)
+    assert [line for line, *_ in session.said] == [right, REPLIES["stop_for_today"][language]]
+
+
+# Code does not know that it is right, or knows that it is not: the model is to say so.
+@pytest.mark.parametrize(
+    "said",
+    ["5, 10, 15, 20, 25, son 25", "20 o 25", "son 3 pedazos", "¿está bien o está mal?"],
+)
+async def test_near_the_end_any_other_answer_goes_back_to_the_model_first(said):
+    tutor, marked = talking(checker=ScriptedChecker())
+    session = Session()
+    await after(tutor, REPLIES["five_minutes_left"]["es"], "¿Cuánto es 4 × 5?")
+    await spoken(tutor, session, said)
+
+    assert await end_session(tutor, session) == NOT_ENDED and session.said == []
+    assert await end_session(tutor, session) == ToolResult(STOP_ASKED, reply_required=False)
+    # Never told right.
+    assert [line for line, *_ in session.said] == [REPLIES["stop_for_today"]["es"]]
+    assert marked == []
 
 
 # --- a reply said short ---------------------------------------------------------------

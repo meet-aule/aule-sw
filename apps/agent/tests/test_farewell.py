@@ -6,9 +6,11 @@ from aule_agent.farewell import (
     besides_leaving,
     keeps_them,
     mentions_leaving,
+    offers_to_stop,
     said_goodbye,
     speaks_of_stopping,
     takes_the_offer_to_stop,
+    without_offers,
 )
 
 
@@ -424,3 +426,58 @@ def test_words_that_ask_to_stop_take_the_tutors_own_offer(line, said, stops):
 )
 def test_whether_they_bring_up_stopping(said, speaks):
     assert speaks_of_stopping(said) is speaks
+
+
+# Regression: #976. Who kept asking for more was offered to stop turn after turn. Only the
+# offer goes: what the sentence praises or asks to work out is still said.
+@pytest.mark.parametrize(
+    ("reply", "left"),
+    [
+        ("Muy bien. ¿Seguimos con otro, o paramos aquí?", "Muy bien. ¿Seguimos con otro?"),
+        ("Muy bien, son 20, ¿seguimos o paramos?", "Muy bien, son 20, ¿seguimos?"),
+        ("¿Probamos con 7 × 8, o paramos aquí?", "¿Probamos con 7 × 8?"),
+        ("Ahora prueba con 7 × 8, ¿o paramos aquí?", "Ahora prueba con 7 × 8."),
+        ("Son 20, ¿quieres que paremos por hoy?", "Son 20."),
+        ("¿Quieres otro o prefieres parar, Ana?", "¿Quieres otro?"),
+        ("¿Hacemos uno más, o lo dejamos por hoy?", "¿Hacemos uno más?"),
+        ("¿Otro, o ya es suficiente por hoy?", "¿Otro?"),
+        ("Bien. ¿Quieres parar o seguir?", "Bien."),
+        ("Bien. ¿Qué prefieres, seguir o parar?", "Bien."),
+        ("Bien. ¿Hacemos uno más y paramos?", "Bien."),
+        ("Bien. Si quieres, paramos aquí.", "Bien."),
+        ("Podemos parar cuando quieras.", ""),
+        ("¿Paramos aquí y seguimos mañana?", ""),
+        ("Great, 20, shall we do another or stop here?", "Great, 20, shall we do another?"),
+        ("Would you like another one, or would you rather stop?", "Would you like another one?"),
+        ("Good. Do you want to stop for today?", "Good."),
+        ("If you want to stop, just tell me.", ""),
+    ],
+)
+def test_an_offer_to_stop_is_taken_out_of_a_reply(reply, left):
+    assert without_offers(reply) == left
+    assert offers_to_stop(reply) and not offers_to_stop(left)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Salta de 5 en 5. ¿En qué número hay que parar?",
+        "¿Qué te falta para terminar?",
+        "Solo te falta sumar 3 para terminar.",
+        "¿Queda algo por sumar, o ya terminamos?",
+        "¿Terminamos esta suma?",
+        "Cuenta de 5 en 5 y paramos en 20.",
+        "¿Por qué paramos aquí?",
+        "¿La barra llega hasta acá, o hasta aquí?",
+        "¿Hacemos otro, o cambiamos de tema?",
+        "¿Sumamos o restamos?",
+        "Puedes parar cuando llegues a 20.",
+        "Paremos un momento y mira el 5.",
+        "Which number do you stop at?",
+        "Is there anything left to add, or are we done?",
+        "Is that enough?",
+        "Count to 20 and stop.",
+    ],
+)
+def test_what_only_has_the_words_of_an_offer_is_said_whole(reply):
+    assert without_offers(reply) is reply and not offers_to_stop(reply)

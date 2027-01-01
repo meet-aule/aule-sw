@@ -8,6 +8,8 @@ import re
 import unicodedata
 from typing import Literal
 
+from .closing import SENTENCE
+
 # A courtesy alone leaves the session open.
 COURTESY = (
     r"(?:aule|ok(?:ay)?|bueno|listo|ya|gracias(?: por (?:todo|la ayuda))?|por favor"
@@ -398,6 +400,108 @@ def takes_the_offer_to_stop(line: str, text: str) -> bool:
     clauses = [LED_BY_NO.sub("", _words(clause)) for clause in CLAUSE.split(_plain(text))]
     asks = any(_stands(stop.search(words), words) for words in clauses for stop in (STOPS, STOP_IT))
     return asks and answer_to_stopping(text) != "no"
+
+
+# --- the tutor's own offers to stop --------------------------------------------------
+
+_AT_THIS = (
+    r"(?:por hoy|por ahora|hasta aqui|aqui|hoy|ahora|ya|manana|otro dia"
+    r"|(?:la|esta) (?:sesion|clase)|para (?:manana|otro dia|otro momento)|here|now"
+    r"|for (?:now|today)|today|(?:until )?tomorrow|(?:the|this|our) (?:session|lesson|class))"
+)
+_TO_ASK_IT = (
+    r"(?:entonces|bueno|ok(?:ay)?|y|so|well|mejor|prefieres|preferirias|quieres|quisieras"
+    r"|te gustaria|te parece|que|si|nos|tal vez|quizas|shall|should|would|do|you|we|i|like|want"
+    r"|rather|prefer|to|just|maybe|better|lets|time|is|it)"
+)
+_TO_STOP = (
+    r"(?:par(?:amos|emos|ar)|(?:lo )?dej(?:amos|emos)|dej(?:arlo|emoslo)|descans(?:amos|emos|ar)"
+    r"|termin(?:amos|emos|ar)|acab(?:amos|emos|ar)|cerr(?:amos|ar)|cerremos|despedirnos|stop"
+    r"|finish|end|rest|leave it|wrap up|call it a day)"
+)
+_STOP_NOW = rf"{_TO_STOP}(?: {_AT_THIS})*"
+_THE_REST_LATER = (
+    r"(?: (?:y|and) (?:lo )?(?:seguimos|continuamos|continue|carry on|go on|pick it up)"
+    rf" {_AT_THIS})?"
+)
+# The whole of a question, or of its last choice: «¿quieres que paremos por hoy?», «o paramos
+# aquí». Not «¿o ya terminamos?», which may ask of the exercise.
+_OFFERED = re.compile(
+    rf"(?!(?:{_TO_ASK_IT} )*ya \w+$)(?:(?:{_TO_ASK_IT}|ya|aqui|por hoy) )*{_STOP_NOW}"
+    rf"{_THE_REST_LATER}"
+    r"|(?:(?:ya|es|esta|eso|todo|bien|suficiente|bastante|is|that|its|thats|it|enough|all|good) )*"
+    r"(?:(?:hasta aqui )?por hoy|for today)"
+)
+_STOP_OR = re.compile(
+    rf"(?:{_TO_ASK_IT} )*{_STOP_NOW} (?:o|or) (?:\w+ ){{0,3}}"
+    r"(?:segu\w+|sig\w+|contin\w+|hac\w+|hag\w+|vamos|otr[oa]|un[oa] mas|cambi\w+|keep|go on"
+    r"|carry|another|one more|do)\b"
+)
+_ONE_AND_STOP = re.compile(
+    r"\b(?:otr[oa]|un[oa]? (?:\w+ )?mas|(?:el|la|un|una) ultim[oa]|one (?:more|last)(?: one)?"
+    r"|last one|another(?: one)?)(?: (?:ejercicio|pregunta|problema|exercise|question|problem))?"
+    rf" (?:y|and) (?:(?:ya|luego|nos|then|we|can) )*{_STOP_NOW}$"
+)
+# Or left up to them, with no question: «si quieres, paramos aquí», «podemos parar cuando quieras».
+_UP_TO_THEM = re.compile(
+    r"\b(?:si|cuando) (?:(?:ya|tu|lo) )?(?:quieres|quieras|prefieres|prefieras|gustes"
+    rf"|estas cansad[oa]) (?:(?:que|ya|mejor|nos|podemos) )*{_STOP_NOW}"
+    r"(?= (?:me|dime|avisame|solo|esta|tambien|no|podemos)\b|$)"
+    r"|\b(?:if|when(?:ever)?) (?:you|youd) (?:(?:want|like|prefer|need|are|tired|to|we|can) )*"
+    rf"{_STOP_NOW}(?= (?:just|tell|say|let|that|thats|its|we)\b|$)"
+    rf"|\b(?:podemos|puedes|we can|we could|you can) (?:\w+ )?{_TO_STOP}"
+    rf"(?: {_AT_THIS})*(?: (?:cuando|si|if|when(?:ever)?) (?:tu |lo )?(?:quieras|quieres|gustes"
+    rf"|prefieres|you (?:want|like|need|prefer))|(?<= por hoy)|(?<= aqui)|(?<= for today))$"
+    rf"|\b(?:dime|avisame|tell me|let me know) (?:si|if) (?:\w+ ){{0,5}}?{_STOP_NOW}$"
+)
+# Where the question of a sentence begins: «Muy bien, son 20, ¿seguimos o paramos?».
+_ITS_QUESTION = re.compile(
+    r"¿(?=[^¿]*$)|(?<=[,;:]) (?=(?:so )?(?:shall|should|do|would|want) )", re.IGNORECASE
+)
+_A_CHOICE = re.compile(r"(?:^|[\s,;¿]+)(?:o|or)\s", re.IGNORECASE)
+_WHICH = re.compile(r"\b(?:qué|cuál|what|which)\b", re.IGNORECASE)
+
+
+def _spoken(text: str) -> str:
+    return _words(_plain(_TO_SOMEONE.sub("?", text)))
+
+
+def _not_offered(sentence: str) -> str:
+    """A sentence of the tutor's without its offer to stop; itself when it has none."""
+    if "?" not in sentence:
+        said = _words(_plain(sentence))
+        return "" if _UP_TO_THEM.search(said) or _ONE_AND_STOP.search(said) else sentence
+    begins = _ITS_QUESTION.search(sentence)
+    told, asked = (
+        (sentence[: begins.start()], sentence[begins.start() :]) if begins else ("", sentence)
+    )
+    for choice in reversed(list(_A_CHOICE.finditer(asked))):
+        if _OFFERED.fullmatch(_spoken(asked[choice.end() :])):
+            left = asked[: choice.start()].rstrip(" ,;")
+            # Of «¿qué prefieres, seguir o parar?» nothing is left to ask.
+            if re.search(r"\w", left) and (re.search(r"\d", left) or not _WHICH.search(left)):
+                return f"{told}{left}?"
+            break
+    else:
+        said = _spoken(asked)
+        if not (_OFFERED.fullmatch(said) or _STOP_OR.match(said) or _ONE_AND_STOP.search(said)):
+            return sentence
+    told = told.rstrip(" ,;:")
+    return f"{told}." if re.search(r"\w", told) else ""
+
+
+def without_offers(reply: str) -> str:
+    """The reply without the tutor's offers to stop, and with all else it says: of
+    «¿Probamos con 7 × 8, o paramos aquí?» the first half is still asked. The reply
+    itself, untouched, when it has none. "" when it was nothing else."""
+    sentences = SENTENCE.findall(reply)
+    kept = [_not_offered(sentence) for sentence in sentences]
+    return reply if kept == sentences else "".join(kept).strip()
+
+
+def offers_to_stop(line: str) -> bool:
+    """Whether a line of the tutor's ends on an offer to stop."""
+    return any(_not_offered(last) != last for last in SENTENCE.findall(line.strip())[-1:])
 
 
 def answer_to_stopping(text: str) -> Literal["yes", "no", "maybe", ""]:
