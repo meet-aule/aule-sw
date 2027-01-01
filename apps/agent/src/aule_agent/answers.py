@@ -965,7 +965,7 @@ def names_other_numbers(said: str, expression: str, language: str) -> bool:
     return any(Fraction(value) not in own for value in _said_in_words(words, language))
 
 
-_DENIED = re.compile(
+_NOT_SO_MANY = re.compile(
     r"(?P<before>[^.;:!?¿¡\n]*)\b(?:no|not)\s+(?P<number>\d+(?![\d.,/]*\d)|[^\W\d_]+)"
 )
 
@@ -980,7 +980,7 @@ def without_the_denied(said: str, expression: str, language: str) -> str:
         denies = _values(found["before"], language) & own and _values(found["number"], language)
         return found["before"] if denies else found[0]
 
-    return _DENIED.sub(kept, _plain(said))
+    return _NOT_SO_MANY.sub(kept, _plain(said))
 
 
 def _counted(words: str, first: int, step: int = 1) -> dict[str, int]:
