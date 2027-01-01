@@ -6,9 +6,11 @@ The worker only joins rooms that ask for it by name (explicit dispatch).
 
 import asyncio
 import contextlib
+import faulthandler
 import json
 import logging
 import os
+import signal
 import sys
 import time
 from dataclasses import replace
@@ -345,6 +347,8 @@ HEARING_CONTEXT: dict[str, Any] = {"forward_chat_context": False}
 
 
 def prewarm(proc: JobProcess) -> None:
+    # A process that stops answering is sent this signal before it is killed.
+    faulthandler.register(signal.SIGUSR1, all_threads=True)
     # A job process has its logging set up by now: what a child says is kept
     # out of it from the first record on.
     keep_personal_fields_out()
