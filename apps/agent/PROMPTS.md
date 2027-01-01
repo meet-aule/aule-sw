@@ -452,7 +452,7 @@ said while the tool works, and nothing the platform sends is said after it. They
 are left, in answer to what the tutor asked, with a number or in words (`next_step.answers_it`; «no quiero leer» is no answer),
 to their work or to whether it was right, in the turn that asks for one more first («otro y
 paramos»), nor once they said no, unless their own words bring it up, as a no to going on does
-(`next_step.wants_no_more`), or, with
+(`next_step.answer_to_another`), or, with
 no question left, the clock said the end is near: the model reads what is
 due, and answers them. After an answer it reads `tutor.THEY_ANSWERED`, and with nothing
 left of its reply a fixed line goes on, which never says that they were right unless code

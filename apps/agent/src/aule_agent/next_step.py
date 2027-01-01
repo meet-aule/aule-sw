@@ -319,28 +319,70 @@ _NOT_MORE = re.compile(
 )
 
 
+# After a no, what they want in its place: «no, dame de dividir», "no, let's do shapes".
+_BEFORE_IT = r"(?:(?:mejor|ahora|pero|y|entonces|aule|profe|but|now|then|maybe|please) )*"
+_GIVE_ME = r"(?:dame|ponme|hazme|give me|let ?s (?:do|try|learn|practi[cs]e|study|work on|go with))"
+_INSTEAD = re.compile(
+    rf"{_BEFORE_IT}(?:otras? cosas?\b|(?:{_GIVE_ME}|hagamos|hacemos|practiquemos|repasemos"
+    r"|probemos|veamos|aprendamos|vamos con"
+    r"|(?:quiero|quisiera|prefiero|podemos) (?:hacer|practicar|aprender|estudiar)"
+    r"|(?:can|could) we (?:do|try|learn|practi[cs]e|study)"
+    r"|i (?:want|wanna|d like)(?: to)? (?:do|try|learn|practi[cs]e|study)) \w)"
+)
+# Or only its name, in answer to whether to go on: after «¿aquí se suma?», «no, de restar» is
+# the answer.
+_ONLY_NAMED = re.compile(
+    rf"{_BEFORE_IT}(?:(?:de|con|sobre|about|some|las?|los|el|un[oa]s?) ){{0,2}}{_WORK}"
+    rf"(?: (?:de|del|con|y|o|and|or|with|of) (?:\w+ )?\w+){{0,2}}"
+    r"(?: (?:mas|dificil\w*|facil\w*|por favor|porfa(?:vor)?|porfis|please|aule|profe|ahora|now))*"
+)
+# In doubt they want no more: a rest, another day, something that is no work.
+_NOT_WORK = re.compile(
+    r"\b(?:descans\w*|pausa|tiempo|minut\w*|segund[oi]\w*|rato|ratito|agua|bano|pipi|comer|comida"
+    r"|dormir|sueno|jug(?:ar|uemos)|jueg\w*|parar|paremos|termin\w*|acab\w*|salir|irme|irnos|casa"
+    r"|manana|despues|luego|otro (?:dia|rato|momento)|nada|cans\w*|aburr\w*|flojera|permiso"
+    r"|breaks?|rest|stop|leave|home|later|tomorrow|another (?:day|time)|nothing|tired|bored|time"
+    r"|minutes?|moment|water|bathroom|bed|sleep|play|games?|eat)\b"
+)
+
+
+def _clauses(heard: str) -> list[str]:
+    return [" ".join(re.findall(r"\w+", part)) for part in re.split(r"[,.;:!?¡¿]+", _bare(heard))]
+
+
+def _asks_instead(heard: str, *, named: bool = False) -> bool:
+    """Whether the student says no and asks for other work in its place. With ``named``,
+    the name of that work alone asks for it."""
+    # «No dame de dividir», heard without its comma.
+    said = re.sub(rf"^(no+) (?={_GIVE_ME}\b)", r"\1, ", _bare(heard))
+    first, *then = [clause for clause in _clauses(said) if clause] or [""]
+    if not _NOTHING_MORE.match(first) or _NOT_WORK.search(said) or says_tired(heard):
+        return False
+    return any(
+        _INSTEAD.match(clause) or (named and _ONLY_NAMED.fullmatch(clause)) for clause in then
+    )
+
+
 def wants_more(heard: str) -> bool:
     """Whether the student asks for more work, or for other work. Not whether they also
     speak of leaving, which is read elsewhere (``farewell``)."""
-    clauses = [
-        " ".join(re.findall(r"\w+", part)) for part in re.split(r"[,.;:!?¡¿]+", _bare(heard))
-    ]
-    return any(
+    return _asks_instead(heard) or any(
         _MORE.search(words) is not None and _NOT_MORE.search(words) is None
-        for clause in clauses
+        for clause in _clauses(heard)
         # «¿Por qué no hacemos otro?» asks for it.
         for words in [re.sub(r"^(?:y )?(?:por que no|why don ?t we|why not) ?", "y si ", clause)]
     )
 
 
 def answer_to_another(heard: str, before: str) -> Literal["yes", "no", ""]:
-    """What they answer to the tutor's line ``before``, when it ended on an offer to go
-    on, of these lines or in the model's own words: «¿Vamos con otro?». "" for any other
-    line, or when it is neither."""
+    """What they answer to the tutor's line ``before``, when it asks whether to go on, or
+    whether there is anything more, in these lines or in the model's own words: «¿Vamos con
+    otro?». A no with what they want in its place is a yes. "" for any other line, or when
+    it is neither."""
     if farewell.offers_to_stop(before):
         return ""
-    if wants_no_more(heard, before):
-        return "no"
+    if _asks_to_go_on(before) and _NOTHING_MORE.match(_bare(heard)):
+        return "yes" if wants_more(heard) or _asks_instead(heard, named=True) else "no"
     offered = any(map(wants_more, SENTENCE.findall(before.strip())[-1:]))
     agrees = farewell.answer_to_stopping(re.sub(r"(?i)\bvamos\b", " ", heard)) == "yes"
     return "yes" if offered and agrees else ""
@@ -422,11 +464,8 @@ def _asked_last(line: str) -> str:
     return next((one for one in reversed(asked) if "?" in one), asked[-1] if asked else "")
 
 
-def wants_no_more(heard: str, line: str) -> bool:
-    """Whether the student says no to going on, when the tutor's ``line`` asks them that, or
-    whether there is anything more: «no», to «¿quieres seguir?»."""
-    if not _NOTHING_MORE.match(_bare(heard)) or wants_more(heard):
-        return False
+def _asks_to_go_on(line: str) -> bool:
+    """Whether the tutor's line asks whether to go on, or whether there is anything more."""
     last = _asked_last(line)
     if _A_BREAK.search(_bare(last)):
         return False
@@ -443,7 +482,7 @@ def answers_it(heard: str, line: str) -> bool:
         return False
     if farewell.offers_to_stop(line) or says_tired(heard) or _BORED.search(said):
         return False
-    if wants_no_more(heard, line):
+    if answer_to_another(heard, line) == "no":
         return False
     if _REFUSES.match(said) and not (_LOST.search(said) or _OFFERS_HELP.search(_bare(last))):
         return False

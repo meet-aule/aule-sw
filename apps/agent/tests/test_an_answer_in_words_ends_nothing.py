@@ -11,7 +11,7 @@ from test_review import BOXES, replying, reviewing
 from test_tutor import ALLOW, ScriptedChecker, Session
 from test_written import no_wait  # noqa: F401
 
-from aule_agent.next_step import LINES, answer_to_another, answers_it
+from aule_agent.next_step import LINES, answer_to_another, answers_it, wants_more
 from aule_agent.replies import REPLIES
 from aule_agent.review import SOLVED
 from aule_agent.tutor import (
@@ -182,6 +182,96 @@ async def test_a_no_to_going_on_counts_over_what_they_asked_for_before(language,
 
     ended = await end_session(tutor, session)
     assert ended == (ToolResult(ends, reply_required=False) if ends else NOT_ENDED)
+
+
+# A no and then what they want instead: they want to go on, with that.
+INSTEAD = [
+    "no, dame de cajas y bolsas",
+    "No dame de cajas y bolsas",
+    "no, ahora divisiones porfa",
+    "no, de multiplicar",
+    "no, otra cosa",
+    "no, mejor fracciones",
+    "no, quiero inglés",
+    "mejor no, hagamos adivinanzas",
+    "no, let's do animals",
+    "no, give me fractions",
+    "nope, something else",
+    "no thanks, can we do shapes?",
+    "no, now English",
+]
+NO_MORE = [
+    "no",
+    "no gracias",
+    "mejor no",
+    "ya no",
+    "no quiero",
+    "no, ya me cansé",
+    "no, estoy cansado",
+    "no, mañana",
+    "no, otro día",
+    "no, después",
+    "no, dame un descanso",
+    "no, quiero parar",
+    "no, quiero jugar",
+    "no, las sumas me aburren",
+    "no thanks",
+    "no, I'm tired",
+    "no, tomorrow",
+    "no, later",
+    "no, give me a break",
+    "no, I want to stop",
+    "no, let's play",
+]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "¿Quieres seguir?",
+        "¿Quieres seguir con otra?",
+        "¿Vamos con otro?",
+        "Do you want to keep going?",
+        "Shall we do another?",
+    ],
+)
+def test_a_no_with_what_they_want_instead_is_what_they_want(line):
+    assert [said for said in INSTEAD if answer_to_another(said, line) != "yes"] == []
+    assert [said for said in NO_MORE if answer_to_another(said, line) != "no"] == []
+    assert [said for said in NO_MORE if wants_more(said)] == []
+
+
+# Nor is it a wish for other work when it answers the work.
+@pytest.mark.parametrize(
+    ("line", "said"),
+    [
+        ("¿Aquí se suma?", "no, de restar"),
+        ("¿Es un ángulo recto?", "no, ángulos agudos"),
+        ("Is this an addition?", "no, multiplication"),
+    ],
+)
+def test_the_name_of_some_work_may_be_the_answer(line, said):
+    assert answers_it(said, line) and answer_to_another(said, line) == "" and not wants_more(said)
+
+
+@pytest.mark.parametrize("earlier", [False, True])
+@pytest.mark.parametrize(
+    ("language", "line", "said"),
+    [
+        ("es", "¿Quieres seguir?", "no, dame de cajas y bolsas"),
+        ("es", "¿Quieres seguir con otra?", "no, de multiplicar"),
+        ("en", "Do you want to keep going?", "no, let's do animals"),
+    ],
+)
+async def test_who_asks_for_something_else_goes_on(language, line, said, earlier):
+    tutor, _ = closing_tutor(language, *[ALLOW] * 2)
+    session = Session()
+    if earlier:
+        await spoken(tutor, Session(), {"es": "dame otro", "en": "another one"}[language])
+    await after(tutor, line)
+    await spoken(tutor, session, said)
+
+    assert await end_session(tutor, session) == NOT_ENDED and session.said == []
 
 
 async def test_the_end_of_the_exam_is_asked_about_as_before():
