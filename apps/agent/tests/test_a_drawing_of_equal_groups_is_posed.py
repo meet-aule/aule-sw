@@ -109,6 +109,8 @@ def over(drawn, *, language="es", checker=None, drew=True, **options):
         language=language,
         gates=ScriptedGates(*[ALLOW] * 8),
         checker=checker or ScriptedChecker(posed="Ask it.", judged="What the platform says."),
+        # Without the tool, the conversation keeps none of its calls.
+        show=lambda visual: None,
         **options,
     )
     if drawn is not None:
