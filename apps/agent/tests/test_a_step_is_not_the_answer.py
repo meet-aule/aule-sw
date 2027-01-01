@@ -31,11 +31,8 @@ A_WRONG_ONE = (
 )
 
 
-def not_among_these(answer):
-    return (
-        f" Their answer, {answer}, is not among these: work it out yourself before you say it is "
-        "right or wrong."
-    )
+def not_checked(answer):
+    return f" Their answer, {answer}, was not checked: work it out before you say right or wrong."
 
 
 @pytest.mark.parametrize(
@@ -45,7 +42,6 @@ def not_among_these(answer):
         (SHOP, "3 más 1 son 4, entonces 4,30", "4,30"),
         (SHOP, "3 más 1 son 4 y 80 más 50 es 130, entonces los dos cuestan S/ 4,30", "4,30"),
         (SHOP, "3 más 1 son 4 y 80 más 50 es 130, entonces 5,30", "5,30"),
-        (SHOP, "3 más 1 son 4 y 80 más 50 es 30 céntimos, 4,30", "4,30"),
         (SHOP, "Tres más uno son cuatro, entonces son cuatro soles con treinta", "4,30"),
         (SHOP, "3 más 1 son 4, entonces 4 con 30", "4,30"),
         (SHOP, "3 más 1 son 4, ¿entonces sale 4,30?", "4,30"),
@@ -68,7 +64,7 @@ async def test_a_last_result_that_nothing_verified_is_named(line, turn, answer):
     told, marks = await checked(turn, line, drawn=None)
 
     assert told.startswith(f"{VERIFIED} Right: ") and marks == 0
-    assert told.endswith(not_among_these(answer))
+    assert told.endswith(not_checked(answer))
 
 
 @pytest.mark.parametrize(
@@ -89,21 +85,27 @@ async def test_it_is_named_in_english(line, turn, answer):
     told, marks = await checked(turn, line, drawn=None, language="en")
 
     assert told.startswith(f"{VERIFIED} Right: ") and marks == 0
-    assert told.endswith(not_among_these(answer))
+    assert told.endswith(not_checked(answer))
 
 
 @pytest.mark.parametrize(
     ("line", "turn", "answer", "language"),
     [
         (SHOP, "3 más 1 son 4, y 80 más 50 es 30, entonces 4,30", "4,30", "es"),
+        # As children say it.
+        (SHOP, "3 más 1 son 4, y 80 más 50 es 30 céntimos, entonces 4,30", "4,30", "es"),
+        (SHOP, "3 más 1 son 4, y 80 y 50 son 30, entonces 4,30", "4,30", "es"),
+        (SHOP, "3 más 1 son 4, y ochenta y cincuenta son treinta céntimos, 4,30", "4,30", "es"),
         (SHOP_IN_ENGLISH, "3 plus 1 is 4, and 80 plus 50 is 30, so 4.30", "4.30", "en"),
+        (SHOP_IN_ENGLISH, "3 plus 1 is 4, and 80 plus 50 is 30 cents, so 4.30", "4.30", "en"),
+        (SHOP_IN_ENGLISH, "3 plus 1 is 4, and 80 and 50 is 30, so 4.30", "4.30", "en"),
     ],
 )
 async def test_a_wrong_step_is_still_told_first(line, turn, answer, language):
     told, _ = await checked(turn, line, drawn=None, language=language)
 
     assert told == (
-        f"{VERIFIED} Right: 3 + 1 = 4. Wrong: 80 + 50 = 30. {A_WRONG_ONE}{not_among_these(answer)}"
+        f"{VERIFIED} Right: 3 + 1 = 4. Wrong: 80 + 50 = 30. {A_WRONG_ONE}{not_checked(answer)}"
     )
 
 
@@ -166,6 +168,39 @@ async def test_any_other_note_stays_word_for_word(line, turn, right, then, langu
     told, _ = await checked(turn, line, drawn=None, language=language)
 
     assert told == f"{VERIFIED} Right: {right}. {then}"
+
+
+@pytest.mark.parametrize(
+    ("turn", "language"),
+    [
+        # The sol is there, or carried.
+        ("80 más 50 es 30 céntimos y un sol", "es"),
+        ("80 más 50 es 1 sol con 30 céntimos", "es"),
+        ("80 más 50 es 30 céntimos y llevo 1", "es"),
+        ("80 más 50 son 30 céntimos, 3 más 1 son 4 y 1 son 5, entonces 5,30", "es"),
+        ("80 y 50 son 30 y me llevo 1", "es"),
+        ("80 plus 50 is 30 cents, carry the 1", "en"),
+        ("80 and 50 is 30 cents and a dollar", "en"),
+        # A sol less 70 céntimos.
+        ("1 menos 70 es 30 céntimos", "es"),
+        # No sum, or not surely one.
+        ("12 y 5 son 7", "es"),
+        ("70 y 50 son 20", "es"),
+        ("3 y 5 son 2 números", "es"),
+        ("27 y 36 son 9 veces", "es"),
+        ("10, 80 y 50 son 30", "es"),
+    ],
+)
+def test_what_may_be_right_is_not_called_wrong(turn, language):
+    checked = claims.check(turn, [], [], language)
+
+    assert all(fact.right for fact in (*checked.facts, *checked.unsure))
+
+
+async def test_a_right_sum_said_with_and_is_not_taken_for_their_answer():
+    told, _ = await checked("3 más 1 son 4 y 80 y 50 son 130", SHOP, drawn=None)
+
+    assert told == f"{VERIFIED} Right: 3 + 1 = 4. {ONLY_THE_SUM}"
 
 
 async def test_a_wrong_result_said_again_is_told_once():
