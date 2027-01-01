@@ -11,6 +11,7 @@ from test_right_answer import own_work
 from test_tutor import Session
 
 from aule_agent import claims
+from aule_agent.next_step import LINES
 
 ASKED = {"es": "¿Cuánto es 6 × 13?", "en": "What is 6 × 13?"}
 CHAIN = {
@@ -53,7 +54,8 @@ async def test_the_tutor_does_not_refuse_it(language):
 
     said = words(await asked(tutor, Session(), model, CHAIN[language]))
 
-    assert said == claims.confirmation([claims.Fact("60 + 18", "78", True)], language)
+    confirmed = claims.confirmation([claims.Fact("60 + 18", "78", True)], language)
+    assert said == f"{confirmed} {LINES[language]['unsure'][0]}"
 
 
 async def test_the_screen_marks_it_once_it_is_finished():

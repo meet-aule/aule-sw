@@ -2,7 +2,7 @@
 // local report shows, and written to test-results/captures/<project>-<name>.png, which CI keeps as
 // the artifact playwright-captures-<part> whether the run passed or not (.github/workflows/ci.yml):
 // an attachment given as bytes is kept nowhere by CI's reporters. The project's name comes first
-// because a part of CI's run is two projects in one call. The pages are the tests' own: an
+// because one run may have several projects. The pages are the tests' own: an
 // invented account and invented words.
 import { mkdir, writeFile } from "node:fs/promises";
 
