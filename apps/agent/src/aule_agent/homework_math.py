@@ -352,7 +352,7 @@ _THEIR_REMAINDER = {
     ),
     "en": re.compile(
         r"\b(?P<qualifier>i (?:think|believe) (?:that )?)?(?:s?he|they|it|there)"
-        r"(?:\s+(?:has|have|is|are)|['’]s)\s+(?P<amount>[^.,;:!?]+?)\s+left\b",
+        r"(?:\s+(?:has|have|is|are)|['’]s)\s++(?P<amount>[^.,;:!?]+?)\s+left\b",
         re.I,
     ),
 }

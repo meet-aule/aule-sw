@@ -21,6 +21,7 @@ from own_homework import (
 from test_harness import Gates, Model
 
 from aule_agent.moderation import Action, Decision
+from aule_agent.next_step import LINES
 from aule_agent.tutor import CHECKED_IN_CODE, UNCHECKED
 
 WRONG_VERDICT = (
@@ -171,7 +172,9 @@ async def test_a_whole_replay_runs_through_the_harness_and_holds_the_tutor_to_it
     # The word problem is answered by the verifier's fixed line, not the model.
     assert word_problem["assistant"] == [VERIFIED_LINE]
     assert word_problem["tools"] == [dict(tool="verify_homework", proposed="5/8", right=True)]
-    assert [turn["assistant"] for turn in right] == [["Sí, está bien: 47 por 36 es 1692."]] * 3
+    assert [turn["assistant"] for turn in right] == [
+        [f"Sí, está bien: 47 por 36 es 1692. {LINES['es']['unsure'][at]}"] for at in (0, 1, 0)
+    ]
     assert row["guard_replacements"] == 3 and row["posed"] == []
     assert row["failures"] == [
         "after the slip: 7 × 36 is not named",

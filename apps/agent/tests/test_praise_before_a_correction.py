@@ -16,6 +16,7 @@ from test_tutor import ScriptedChecker, Session
 
 from aule_agent import backing, bars, claims, granted
 from aule_agent.moderation import Action, Decision
+from aule_agent.next_step import LINES
 from aule_agent.review import Question, Review
 from aule_agent.tutor import OpenExercise, VoiceAhead, checked
 
@@ -115,7 +116,8 @@ async def test_a_right_answer_is_praised_as_the_model_wrote_it(said, reply, lang
     for each in (checker, None):
         tutor = await tutor_with(ASKED[language], checker=each, language=language)
         model = Model(reply)
-        assert words(await asked(tutor, Session(), model, said)) == reply
+        heard = words(await asked(tutor, Session(), model, said))
+        assert heard == f"{reply} {LINES[language]['open' if each else 'unsure'][0]}"
         assert len(model.asked) == 1
 
 
@@ -397,7 +399,8 @@ CORRECTED = {
 async def test_a_yes_is_not_said_before_the_correction_of_their_number(said, language):
     tutor = await tutor_with(TWELFTHS[language], language=language)
     model = Model(AGREED[language])
-    assert words(await asked(tutor, Session(), model, said)) == CORRECTED[language]
+    heard = words(await asked(tutor, Session(), model, said))
+    assert heard == f"{CORRECTED[language]} {LINES[language]['unsure'][0]}"
     assert len(model.asked) == 1
 
 
@@ -412,7 +415,8 @@ async def test_a_yes_is_not_said_before_the_correction_of_their_number(said, lan
 )
 async def test_it_is_said_to_who_was_right(said, language):
     tutor = await tutor_with(TWELFTHS[language], language=language)
-    assert words(await asked(tutor, Session(), Model(AGREED[language]), said)) == AGREED[language]
+    heard = words(await asked(tutor, Session(), Model(AGREED[language]), said))
+    assert heard == f"{AGREED[language]} {LINES[language]['unsure'][0]}"
 
 
 @pytest.mark.parametrize(

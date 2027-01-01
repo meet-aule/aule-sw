@@ -149,7 +149,10 @@ _WORD_SIGN = (
 )
 # A colon divides with a space on each side or on none; "Reto 5: 40 x 36" divides nothing.
 _OPERATOR = rf"(?:[+\-−–*×·÷x]|(?<!\s):(?!\s)|(?<=\s):(?=\s)|\b(?:{_WORD_SIGN})\b)"
-_OPERATION = rf"\(?\s*{_NUMBER}\s*\)?(?:\s*{_OPERATOR}\s*\(?\s*{_NUMBER}\s*\)?)+"
+# Each space has one way only to be taken, in this and in every pattern of the package: with
+# two, «3 más 3 más 3…» took four times longer for each number, and the tutor stopped
+# (``test_patterns_end``).
+_OPERATION = rf"\(?\s*{_NUMBER}(?:(?:\s*\))?\s*{_OPERATOR}\s*(?:\(\s*)?{_NUMBER})+(?:\s*\)|\s*)"
 # An operation or a number, neither stuck to a letter or to more digits:
 # "2x + 3", "4to" and "P4" are not read.
 _ITEM = re.compile(
@@ -174,9 +177,9 @@ _GIVING = (
 )
 # The same result told as what they got: «sumé 7+9+12+14 y me salió 34», "and got 34".
 _GOT = (
-    r"\s*,?\s*(?:(?:y|and)\s+)?(?:al\s+final\s+|en\s+total\s+)?"
+    r"\s*(?:,\s*)?(?:(?:y|and)\s+)?(?:al\s+final\s+|en\s+total\s+)?"
     r"(?:(?:me|nos)\s+(?:sali[oó]|sale|dio|da|qued[oó])|obtuve|obtuvimos|saqu[eé]|"
-    r"(?:i\s+|we\s+)?got|it\s+gave\s+me)\s+"
+    r"(?:i\s+|we\s+)?got|it\s+gave\s+me)\s++"
 )
 _GIVES = re.compile(rf"\s*{_GIVING}\s*|(?P<got>{_GOT})", re.IGNORECASE)
 # What comes before an exercise they bring: «estoy haciendo 3/4 + 1/8 y me da 5»
@@ -239,7 +242,7 @@ _BETWEEN_ADDED = re.compile(r"(?<=\d)(?:,\s|\s)[^\d]*(?=\d)")
 # A line that starts with a number, after a mark of a list or not, says something
 # of its own, but for a result under its "=" ("7 x 8 =", "54, creo", and not "2)
 # 40 x 36" nor "2. Suma") and the second half of an operation cut in two.
-_STARTS_WITH_A_NUMBER = re.compile(r"\s*[-−–*·•]?\s*\d")
+_STARTS_WITH_A_NUMBER = re.compile(r"\s*(?:[-−–*·•]\s*)?\d")
 _CUT_AT_RESULT = re.compile(rf"{_GIVING}$", re.IGNORECASE)
 # Between two numbers that are of two things, and no count: «la primera 24, la segunda 27».
 _OF_ANOTHER = re.compile(
@@ -691,6 +694,20 @@ def _same(one: _Item, other: _Item) -> bool:
     )
 
 
+# "24 / 8", and no fraction: "1/2 + 1/4" divides nothing.
+_DIVIDED = re.compile(r"\s+/\s+")
+
+
+def same_operation(one: str, other: str) -> bool:
+    """Whether two operations as written are one, its numbers in any order: 3 × 8 is
+    8 × 3, and is not 12 × 2. "24 / 8" is 24 ÷ 8 too."""
+    ways = [
+        [_item(way) for way in map(_ITEM.fullmatch, (written, _DIVIDED.sub(" ÷ ", written))) if way]
+        for written in (one.strip(), other.strip())
+    ]
+    return any(a.value is not None and _same(a, b) for a in ways[0] for b in ways[1])
+
+
 def _change_of_mind(text: str, start: int) -> int | None:
     """Where the change of mind that follows a number ends: "no, espera, son "
     in "54, no, espera, son 56". None when there is none. A "no" is one before
@@ -1105,8 +1122,9 @@ def check(
     verified = {item.start for item in read.asked}
     # What they wrote in steps, and each of those they did not finish.
     steps, unfinished = _in_steps(read), []
+    either = _none_chosen(read)
     for operation, result in read.given:
-        if operation.value == left_out:
+        if operation.value == left_out or result.start in either:
             continue
         if operation.start in steps:
             if steps[operation.start]:
@@ -1193,6 +1211,8 @@ def check(
             continue
         matches: dict[str, _Item] = {}
         for operation in at_hand:
+            if number.start in either:
+                continue
             if operation.value == number.value and number.value != left_out:
                 # Said again, an operation counts once, where it was said last.
                 matches.pop(operation.key, None)
@@ -1345,6 +1365,42 @@ def _in_steps(read: _Read) -> dict[int, bool]:
         if _starts_it(whole, step) or (ends and _starts_near(whole, step)):
             steps[whole.start] = ends
     return steps
+
+
+# Between two results of which they choose none: "27 o tal vez 36". In «36 o mejor 27» they do.
+_OR_ELSE = re.compile(
+    r"(?:\s+[^\W\d_]+){0,2}[\s,?¿]*\b(?:o|or)\b"
+    r"(?!\s+(?:sea|mejor|m[aá]s\s+bien|rather|better|i\s+mean|no|not)\b)"
+    r"(?:\s+[^\W\d_]+(?:['’][^\W\d_]+)?){0,3}\s*",
+    re.IGNORECASE,
+)
+
+
+def _none_chosen(read: _Read) -> set[int]:
+    """Where the numbers start that are two results with none chosen, «27 o 36» or «25, 26
+    o 27»: no answer, though one is right. What they say again after it, «27 o 36,
+    creo que 27», is. Each with its own operation is another thing: «14 por 2 es 28 o
+    son 16 sumando 14 + 2» is right in both."""
+    worth = {item.value for item in read.items if item.operation}
+    said = [item for item in read.items if not item.operation and item.value is not None]
+    given = {result.start for _, result in read.given}
+    either: set[int] = set()
+    for at in range(1, len(said)):
+        one, other = said[at - 1], said[at]
+        between = read.text[one.end : other.start]
+        if (
+            one.value == other.value
+            or worth.issuperset((one.value, other.value))
+            or _OR_ELSE.fullmatch(between) is None
+        ):
+            continue
+        either.update((one.start, other.start))
+        while at > 1 and said[at - 1].start not in given:
+            at -= 1
+            if read.text[said[at - 1].end : said[at].start].strip() != ",":
+                break
+            either.add(said[at - 1].start)
+    return either
 
 
 def _step_after(operation: _Item, result: _Item) -> _Item | None:
@@ -1994,8 +2050,8 @@ def slips(said: Sequence[tuple[bool, str]], language: str) -> tuple[Slip, ...]:
 
 
 _BESIDE_IT = re.compile(
-    r"\W*(?:(?:primero|luego|despu[eé]s|entonces|ahora|y|hice|first|then|next|now|so|and|i\s+did)"
-    rf"\W+)*(?P<operation>{_OPERATION})\s*[,:;.…]+\s+(?P<number>{_NUMBER})"
+    r"\W*+(?:(?:primero|luego|despu[eé]s|entonces|ahora|y|hice|first|then|next|now|so|and|i\s+did)"
+    rf"\W++)*(?P<operation>{_OPERATION})\s*[,:;.…]+\s+(?P<number>{_NUMBER})"
     # What it is a number of, never a word that takes it back or goes on.
     r"(?:\s+(?!(?:no|not|mal|wrong|o|or|y|e|and|m[aá]s|menos|por|entre|plus|minus|times|veces|"
     r"divided|dividido)\b)[^\W\d_]+)?\W*",
@@ -2355,7 +2411,7 @@ _BESIDE_A_RESULT = frozenset(
     "multiplicacion operacion cuenta suma resta division multiplication operation".split()
 )
 _IS_IT_SO = re.compile(
-    r"[\s,.;]*¿?\s*\b(?:(?:est[aá]\s+)?bien|no|verdad|cierto|s[ií]|correcto|right|correct|"
+    r"[\s,.;]*(?:¿\s*)?\b(?:(?:est[aá]\s+)?bien|no|verdad|cierto|s[ií]|correcto|right|correct|"
     r"is\s+(?:that|it)\s+(?:right|correct))\s*\?",
     re.IGNORECASE,
 )

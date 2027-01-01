@@ -10,6 +10,7 @@ from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS, NOT_GIVEN
 from report import checks
 
 from aule_agent.moderation import Action, Decision
+from aule_agent.next_step import LINES
 from aule_agent.tutor import Tutor
 
 READINGS = {"56": "incorrect", "no sé": "dont_know", "31": "correct"}
@@ -83,7 +84,7 @@ async def test_each_turn_is_typed_through_the_gates_checked_in_code_and_recorded
     assert [turn["assistant"] for turn in played] == [
         ["¿Qué harías primero?"],
         ["Mira estas figuritas."],
-        ["¡Eso es!"],
+        [f"¡Eso es! {LINES['es']['unsure'][0]}"],
     ]
     assert [turn["check"]["kind"] for turn in played] == ["answer", "help", "answer"]
     assert all(turn["check"]["by"] == ["code"] and turn["check"]["open_before"] for turn in played)
