@@ -1,5 +1,5 @@
-"""A chart asked for over several days or months, sent with only one of them
-(``groups``). Every case here is invented."""
+"""A chart asked for over several days or months, sent with only one of them or
+without some (``groups``). Every case here is invented."""
 
 from unittest.mock import AsyncMock
 
@@ -53,9 +53,40 @@ async def test_one_pair_for_a_week_goes_back_to_the_model_once(language, only):
     assert (await show(pairs(language, only))).startswith(SHOWN)
 
 
+# Regression: asked for the same, the tutor drew the first few days, and stayed with them.
+@pytest.mark.parametrize("language", ["es", "en"])
+async def test_some_of_the_days_go_back_to_the_model_once(language):
+    screen = AsyncMock(return_value=None)
+    tutor = Tutor(language=language, gates=ScriptedGates(*[ALLOW] * 4), show=screen)
+    show = tool(tutor, "show")
+    some = pairs(language, *DAYS[language][:4])
+    assert await hear(tutor, Session(), ASKED[language])
+
+    refused = await show(some)
+
+    assert refused.startswith("Not drawn")
+    assert f"leaves out {DAYS[language][4].lower()}." in refused.lower()
+    screen.assert_not_awaited()
+    # The one with the five goes up; and so does the same one, sent again.
+    assert (await show(pairs(language, *DAYS[language]))).startswith(SHOWN)
+    screen.assert_awaited_once()
+    assert await hear(tutor, Session(), ASKED[language])
+    assert (await show(some)).startswith("Not drawn")
+    assert (await show(some)).startswith(SHOWN)
+
+
+WITHOUT_WEDNESDAY = pairs("es", "Lunes", "Martes", "Jueves", "Viernes")
+
+
 @pytest.mark.parametrize(
     ("words", "drawn"),
     [
+        # All that is left once a day is taken out, and the two that are compared.
+        (
+            "Hazme un gráfico de barras dobles de lunes a viernes, pero sin el miércoles.",
+            WITHOUT_WEDNESDAY,
+        ),
+        ("Hazme un gráfico que compare el lunes con el viernes.", pairs("es", "Lunes", "Viernes")),
         (ASKED["es"], pairs("es", *DAYS["es"])),
         ("Hazme un gráfico de barras dobles de dos equipos.", pairs("es", "Día 1")),
         ("Hazme un gráfico de barras dobles del lunes.", pairs("es", "Lunes")),
@@ -69,6 +100,19 @@ async def test_any_other_chart_goes_up_at_once(words, drawn):
 
     assert (await tool(tutor, "show")(drawn)).startswith(SHOWN)
     screen.assert_awaited_once()
+
+
+# Regression: what they say of the five days on their screen asks for no other chart.
+async def test_two_days_told_of_the_chart_on_the_screen_ask_for_nothing():
+    screen = AsyncMock(return_value=None)
+    tutor = Tutor(language="es", gates=ScriptedGates(*[ALLOW] * 4), show=screen)
+    show = tool(tutor, "show")
+    assert await hear(tutor, Session(), ASKED["es"])
+    assert (await show(pairs("es", *DAYS["es"]))).startswith(SHOWN)
+
+    assert await hear(tutor, Session(), "El lunes y el martes juntaron igual.")
+
+    assert (await show(pairs("es", "Lunes", "Martes", "Miércoles"))).startswith(SHOWN)
 
 
 # --- the days and months the words ask for -------------------------------------
@@ -115,15 +159,25 @@ def test_a_range_or_a_list_is_read_whole(words, named):
         "Draw a bar chart for Monday or Tuesday.",
         "Hazme un gráfico de barras con el total de lunes a viernes.",
         "Hazme un gráfico de barras de lunes a viernes en total.",
+        # One of them taken out, or two compared.
+        "Hazme un gráfico de lunes a viernes, pero sin el miércoles.",
+        "Hazme un gráfico de lunes a viernes menos el jueves.",
+        "Hazme un gráfico de lunes a viernes. Quita el viernes.",
+        "Draw a bar chart from Monday to Friday, but without Wednesday.",
+        "Hazme un gráfico que compare el lunes con el viernes.",
         # Denied.
         "No quiero un gráfico de lunes a viernes.",
         "Don’t draw a chart from Monday to Friday.",
         # The week of something else.
         "Tengo clases de lunes a viernes. Hazme un gráfico de barras.",
         "Hazme un gráfico de barras. Voy al colegio de lunes a viernes.",
+        "Voy al cole de lunes a viernes, hazme un gráfico de frutas.",
         "I have class from Monday to Friday, can you draw a bar chart?",
         # No request for a chart.
         "¿Cuánto juntaron de lunes a viernes?",
+        "El lunes y el martes juntaron igual.",
+        "Quita el viernes.",
+        "Compara el lunes con el viernes.",
         "De lunes a viernes suben las barras.",
         "Un gráfico de lunes a viernes tiene cinco barras.",
         "Mi libro muestra un gráfico de lunes a viernes.",
@@ -151,8 +205,19 @@ def plot(*names: str) -> dict:
         (pairs("es", "Lunes"), True),
         (single("Lun"), True),
         (plot("Lunes"), True),
-        (pairs("es", "Lunes", "Martes"), False),
+        # Some of them, and not the rest.
+        (pairs("es", "Lunes", "Martes"), True),
+        (pairs("es", "Lunes", "Martes", "Miércoles"), True),
+        (single("Lun", "Mar", "Mié", "Jue"), True),
+        (single("Lunes", "Total"), True),
+        (plot("Lunes", "Viernes"), True),
         (plot(*DAYS["es"]), False),
+        # As many names as days, whatever they are.
+        (single("Lun", "Mar", "X", "J", "V"), False),
+        # A name for two of them, and a chart of something else.
+        (single("Lunes a miércoles", "Jueves y viernes"), False),
+        (single("Manzanas", "Peras", "Uvas"), False),
+        (single("Equipo Mar", "Equipo Sol"), False),
         # Both days are there, as the two groups or in the one name.
         ({**pairs("es", "Equipo Sol"), "series": ["Lunes", "Martes"]}, False),
         (single("Lunes a viernes"), False),
@@ -162,7 +227,7 @@ def plot(*names: str) -> dict:
         ({"kind": "bar_chart", "bars": 3}, False),
     ],
 )
-def test_only_a_chart_with_a_single_name_is_short_of_them(drawn, short):
+def test_a_chart_with_a_single_name_or_without_some_of_them_is_short(drawn, short):
     assert bool(groups.refusal((WEEK,), drawn, "es")) is short
     assert groups.refusal((), drawn, "es") == ""
 
@@ -173,6 +238,50 @@ def test_the_note_names_them_in_the_students_language_and_no_more_than_fit():
         "this chart has a single name under it. If they asked for a chart of those, draw it with "
         "one for each; otherwise send it again as it is."
     )
+    assert groups.refusal((WEEK,), pairs("en", *WEEK[:3]), "en") == (
+        "Not drawn: the student's turn names Monday, Tuesday, Wednesday, Thursday and Friday, "
+        "and this chart leaves out Thursday and Friday. If they asked for a chart of those, draw "
+        "it with one for each; otherwise send it again as it is."
+    )
     months = groups.asked("Draw a bar chart from January to September.")
     assert "one for each, 5 at most;" in groups.refusal(months, pairs("en", "January"), "en")
     assert "one for each, 8 at most;" in groups.refusal(months, single("January"), "en")
+
+
+@pytest.mark.parametrize(
+    ("words", "names", "left_out"),
+    [
+        ("Hazme un gráfico de barras de enero a abril.", ("Enero", "Febrero"), "marzo and abril"),
+        ("Hazme un gráfico de lunes, martes y jueves.", ("Lunes", "Martes"), "jueves"),
+        ("Hazme un gráfico de lunes, martes y jueves.", ("Lunes", "Martes", "Jueves"), ""),
+        # More than a chart holds: 8, or 5 with two series.
+        ("Hazme un gráfico de barras de enero a diciembre.", ("Enero", "Febrero"), ""),
+        # Two charts: each goes up with its own.
+        ("Hazme un gráfico de lunes a viernes y otro de enero a abril.", DAYS["es"], ""),
+        (
+            "Hazme un gráfico de lunes a viernes y otro de enero a abril.",
+            ("Enero", "Febrero", "Marzo"),
+            "abril",
+        ),
+        # Some of them named again: left out, or a chart of their own.
+        (
+            "Hazme un gráfico de lunes a viernes, sin el martes y el jueves.",
+            ("Lunes", "Miércoles", "Viernes"),
+            "",
+        ),
+        (
+            "Hazme un gráfico de lunes a viernes y otro de lunes a miércoles.",
+            ("Lunes", "Martes", "Miércoles"),
+            "",
+        ),
+    ],
+)
+def test_the_note_names_what_a_chart_leaves_out(words, names, left_out):
+    refused = groups.refusal(groups.asked(words), single(*names), "es")
+    assert f"leaves out {left_out}." in refused if left_out else refused == ""
+
+
+def test_seven_days_do_not_fit_in_a_chart_of_two_series():
+    days = groups.asked("Hazme barras dobles de lunes a domingo.")
+    assert groups.refusal(days, pairs("es", "Lunes", "Martes", "Miércoles"), "es") == ""
+    assert "leaves out" in groups.refusal(days, single("Lunes", "Martes", "Miércoles"), "es")
