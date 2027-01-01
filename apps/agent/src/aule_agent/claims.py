@@ -2231,6 +2231,24 @@ _NOT_IT = re.compile(
     r"says?|said|told)\b"
 )
 _PART_ENDS = re.compile(r"[,.;:!¡…()\n=]")
+# How a turn starts that takes back the one before it: «ah perdón, 3 filas», «ay, me
+# equivoqué. son 24», "oops, sorry". Not one that is of what it names, «me equivoqué en el
+# 24», nor the denial after it, «perdón, no son 24».
+_SORRY = r"(?:perdon\w*|disculp\w+|lo siento|ups|oops|huy|espera|sorry|wait)\b"
+_I_WAS_WRONG = (
+    r"(?:(?:ya )?me (?:equivoque|confundi)|(?:fue )?mi error|my (?:mistake|bad)|i was wrong|"
+    r"i made a mistake)\b"
+)
+_THEN_IT_IS = r"(?:son|es|hay|it|there)\b"
+_FIRST_AN_OH = rf"(?:ay|ah|uy|oh|eh)\b|no\b(?=\s*[,.;:!…]|\s+{_SORRY})"
+_FIRST_A_SORRY = (
+    rf"{_SORRY}(?=\s*[,.;:!…]|\s+(?:\d|{_THEN_IT_IS}|{_SORRY}|{_I_WAS_WRONG}))"
+    rf"|{_I_WAS_WRONG}(?=\s*[,.;:!…]|\s+{_THEN_IT_IS})"
+)
+_TAKES_BACK_THE_LAST = re.compile(
+    rf"[\s¡]*(?:(?:{_FIRST_AN_OH})[\s,.;:!¡…]*)*"
+    rf"(?:{_FIRST_A_SORRY})[\s,.;:!¡…]*(?:(?:{_FIRST_AN_OH}|{_FIRST_A_SORRY})[\s,.;:!¡…]*)*"
+)
 
 
 def result_beside_its_working(words: str, expression: str, told: str, language: str) -> str | None:
@@ -2243,13 +2261,16 @@ def result_beside_its_working(words: str, expression: str, told: str, language: 
     It is for the platform to judge. Passed over on the way to 36, the 27 is right and is
     not their answer: a number that only comes to the same (``check``) is none here. None on
     any doubt: two results, a count that ends in another number, one they ask, deny, suppose
-    or change, or one beside a word that is not known here. ``told`` is what the tutor said
+    or change, or one beside a word that is not known here. A «perdón» before all of it is
+    of the turn before. ``told`` is what the tutor said
     of the exercise, for what the result may count."""
     found = _ITEM.fullmatch(re.sub(r"[\s=?]+$", "", expression.strip()))
     if found is None:
         return None
     read = _read(_IS_IT_SO.sub(".", words), language)
     posed, text = _item(found), plain(read.text)
+    if sorry := _TAKES_BACK_THE_LAST.match(text):
+        text = " " * sorry.end() + text[sorry.end() :]
     operations = [item for item in read.items if item.operation]
     numbers = [item for item in read.items if not item.operation]
     beside = _outside(text, read.items)
