@@ -185,7 +185,7 @@ def test_in_doubt_it_is_the_exams():
 BESIDE_IT = ("¿Cuántas tapas son 9 más 5?", OpenExercise(4, "9 + 5"))
 
 
-# Regression: #NNN. The model told that such a sum was the answer, as code said nothing.
+# Regression: #1029. The model told that such a sum was the answer, as code said nothing.
 @pytest.mark.parametrize("where", ITS_OWN.values(), ids=ITS_OWN)
 async def test_a_right_sum_beside_the_tutors_exercise_is_told(where):
     tutor, marked = await asked_an_exercise(where, *BESIDE_IT)
@@ -205,7 +205,7 @@ async def test_nothing_is_told_of_one_while_the_exams_waits(where):
 # --- a bar -------------------------------------------------------------------------
 
 
-# Regression: #NNN. Between two questions of the exam no bar was read.
+# Regression: #1029. Between two questions of the exam no bar was read.
 @pytest.mark.parametrize("where", ITS_OWN.values(), ids=ITS_OWN)
 @pytest.mark.parametrize(
     ("turn", "check"), [("Siete.", "Wrong: they read 7"), ("Tres.", "Right: Martes: Equipo A")]
@@ -231,7 +231,9 @@ async def test_one_is_read_once_the_exam_is_over_though_a_question_was_left_open
 
 
 async def test_a_problem_of_theirs_still_waits_for_the_exam_to_be_over():
-    brought = "Ayúdame con este problema: Ana tiene 12 canicas y regala 5. ¿Cuántas le quedan?"
+    brought = (
+        "Mi tarea dice: Ana tiene 12 canicas y regala 5. ¿Cuántas canicas le quedan? Me salió 8."
+    )
     between = ITS_OWN["one answered and another to come"]
     for where, taken in ((between, False), (ITS_OWN["the last one answered"], True)):
         tutor, _ = await asked_over_the_chart(where, ONE_BAR)
@@ -248,7 +250,7 @@ FOUND_RIGHT = {
 }
 
 
-# Regression: #NNN. The reply went on to something else, and nobody told them.
+# Regression: #1029. The reply went on to something else, and nobody told them.
 @pytest.mark.parametrize("where", ITS_OWN.values(), ids=ITS_OWN)
 @pytest.mark.parametrize("found", FOUND_RIGHT)
 async def test_a_right_answer_to_the_tutors_own_is_told_right(where, found):
@@ -295,7 +297,7 @@ async def answered_on_the_board(where):
     return words(await step(tutor, model, tutor.chat_ctx.copy())), notes_of(model)
 
 
-# Regression: #NNN. So it was with one given on the board.
+# Regression: #1029. So it was with one given on the board.
 @pytest.mark.parametrize("where", ITS_OWN.values(), ids=ITS_OWN)
 async def test_so_is_one_given_on_the_board(where):
     assert await answered_on_the_board(where) == (AND_SAYS_IT, [False, True])
