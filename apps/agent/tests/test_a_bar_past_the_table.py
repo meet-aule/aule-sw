@@ -88,7 +88,20 @@ async def test_the_chart_goes_back_up_for_a_bar_the_table_does_not_have(language
     assert await says(tutor, SIX[language], WEDNESDAY[language], draws) == WEDNESDAY[language]
     assert page.up == chart(language) and page.drawn[-1] == chart(language)
 
-    # Their answer is held to the bar again.
+
+# Regression: #1007. With the table up, their right answer was held to nothing.
+@pytest.mark.parametrize(
+    ("language", "reply"),
+    [
+        ("es", "¡Muy bien! ¿Cuántas tapas juntó el Grupo Sol el miércoles?"),
+        ("en", "Very good! How many caps did the Sun group collect on Wednesday?"),
+    ],
+)
+async def test_the_answer_is_held_to_the_bar_of_the_chart(language, reply):
+    page = Page()
+    tutor = await with_the_table(page, language)
+    assert await says(tutor, SIX[language], reply) == reply
+    assert page.up == chart(language)
     assert await hear(tutor, Session(), SEVEN[language])
     assert tutor.turn_check is not None and tutor.turn_check.by == ("code",)
 
