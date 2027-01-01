@@ -114,6 +114,59 @@ def test_a_goodbye_inside_a_longer_turn_is_read_as_leaving(said, leaving):
     assert not said_goodbye(said)
 
 
+# Regression: #976. «Otro y paramos» asks for one more, and to stop after it: read as
+# words that ask to stop, it could close the session without the one they asked for.
+@pytest.mark.parametrize(
+    "said",
+    [
+        "otro y paramos",
+        "uno más y ya",
+        "Uno más, y ya, porfa.",
+        "el último y me voy",
+        "la última y chau",
+        "Una más y me voy a dormir.",
+        "Sí, una más y terminamos.",
+        "No, uno más y ya me voy.",
+        "dos más y paramos",
+        "Termino esta y me voy.",
+        "Me voy después de una más.",
+        "¿Puedo hacer otra y me voy?",
+        "one more and then stop",
+        "One more, then I'm done.",
+        "The last one and I have to go.",
+        "Let me finish this one and then I go.",
+    ],
+)
+def test_one_more_and_then_stop_closes_nothing_yet(said):
+    assert not said_goodbye(said) and not mentions_leaving(said)
+    assert not speaks_of_stopping(said) and asks_to_leave(said) == ""
+    assert answer_to_stopping(said) == "no"
+    for line in ("¿Seguimos con otro, o paramos aquí?", "Shall we do another, or stop here?"):
+        assert not takes_the_offer_to_stop(line, said)
+
+
+# But not when they want no other, have done it, or change their mind.
+@pytest.mark.parametrize(
+    "said",
+    [
+        "ya no quiero otro, paremos",
+        "Ya no quiero otro y me voy.",
+        "Ya hice el último y me voy.",
+        "Ese era el último y me voy.",
+        "Tengo otra clase y me voy.",
+        "Son treinta y uno y me voy.",
+        "Uno más y ya... no, mejor ya me voy.",
+        "That was the last one and I'm leaving.",
+        "I finished the last one and I have to go.",
+    ],
+)
+def test_who_wants_no_other_may_still_leave(said):
+    assert takes_the_offer_to_stop("¿Seguimos con otro, o paramos aquí?", said) or (
+        mentions_leaving(said)
+    )
+    assert answer_to_stopping(said) == "yes"
+
+
 # Regression: #954. A tired student who asked whether they could leave was told that the
 # session went on: asked as a question, it was no goodbye.
 @pytest.mark.parametrize(

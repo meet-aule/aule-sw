@@ -302,6 +302,12 @@ A long reply said short (`brief`) keeps the sentence that says whether they were
 right, wherever it stands and whoever judged the answer. No sentence of the
 policy was added.
 
+A reply that asks nothing gets one short line after it, in code and with no second call
+([next_step.py](src/aule_agent/next_step.py)): the next step of where the session is,
+never the same twice running, and whether to stop five turns after it was last offered.
+Not after a goodbye or comfort, nor to who asks for time, only says thanks or tells
+something of their own.
+
 An answer the student gives on the board (`board_answers`), sent with
 «Listo» or read with the board at a turn, is checked in code the same way
 and joins the conversation as the same `check_answer` pair: what they did
@@ -433,7 +439,8 @@ model's own question when it asked only that. One that is not is asked about
 once more, never twice running, and no break is offered until they answer. Either way the call's result joins the conversation
 and asks for no reply, so the fixed line is all that is heard, with no line
 said while the tool works, and nothing the platform sends is said after it. They are not asked while questions of their exam
-are left, nor once they said no, unless their own words bring it up or, with
+are left, in answer to their work or to whether it was right, in the turn that asks for one more first («otro y
+paramos»), nor once they said no, unless their own words bring it up or, with
 no question left, the clock said the end is near: the model reads what is
 due, and answers them. To a student who brings up leaving, a reply that says that
 they cannot, or none, gives way to that question. A goodbye the model writes instead, or an offer to end in words
