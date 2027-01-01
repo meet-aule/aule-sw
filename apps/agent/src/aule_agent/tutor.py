@@ -3989,17 +3989,7 @@ class Tutor(Agent):
         things (``answers`` sends a turn that is only the answer). It counts
         the try and closes the exercise when it is right; for a wrong one,
         what it says to do joins ``told``. Called with the checker's lock."""
-        value = answers.value(exercise.expression)
-        given = next(
-            (
-                fact
-                for fact in reversed(facts)
-                if value is not None
-                and answers.value(fact.expression) == value
-                and answers.value(fact.said) is not None
-            ),
-            None,
-        )
+        given = claims.result_of_theirs(facts, exercise.expression)
         if given is None or self._checker is None:
             return told
         heard = await self._told(self._checker, given.said, turn)
@@ -4128,7 +4118,11 @@ class Tutor(Agent):
             exercise.aside
             or exercise.id == self._posed_elsewhere
             or answers.names_other_numbers(
-                self._said_since_the_student(), exercise.expression, self._language
+                answers.without_the_denied(
+                    self._said_since_the_student(), exercise.expression, self._language
+                ),
+                exercise.expression,
+                self._language,
             )
         )
 
@@ -4234,10 +4228,12 @@ class Tutor(Agent):
         only an answer (``answers.to_check``) or, said with the exercise and its working
         («8 y 8 y 8, 24 fichas. es 3 x 8»), the result alone. The platform finds none in all
         of that, and the student was asked to say it again. A problem of their own is
-        verified with its steps."""
+        verified with its steps, and answered so only where there is nothing to verify."""
         of_it, last = self._said_of_the_exercise(exercise), self._said_since_the_student()
         reading = answers.to_check(words, exercise.expression, self._language, of_it, last)
-        if reading.kind != "left" or exercise.brought:
+        if reading.kind != "left" or (
+            exercise.brought and claims.check(words, [], [], self._language).facts
+        ):
             return reading
         result = claims.result_beside_its_working(
             words, exercise.expression, f"{of_it or ''} {last}", self._language

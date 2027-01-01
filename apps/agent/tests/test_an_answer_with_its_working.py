@@ -60,6 +60,8 @@ IN_DOUBT = [
     ("es", "8, 16, 24, 32. es 3 x 8"),
     # Another sum, or numbers that are no working of this one.
     ("es", "8 y 8 y 8, 24 fichas. es 4 x 6"),
+    ("es", "24 fichas. es 4 x 6"),
+    ("es", "24, es 3 x 9"),
     ("es", "8 y 8 y 8, 24 fichas. es 3 x 8 y 5 x 2"),
     ("es", "5 y 5, 24 fichas. es 3 x 8"),
     # Asked, denied, supposed, near it, or of something else.

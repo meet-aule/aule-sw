@@ -271,7 +271,7 @@ impl Brief {
         explanations: &Explanations,
         school: Option<School<'_>>,
     ) -> String {
-        let mut lines = vec!["Plan for this session, from the supervisor:".to_string()];
+        let mut lines = vec!["Plan for this session:".to_string()];
         if !self.goal.is_empty() {
             lines.push(format!("Goal: {}", self.goal));
         }
@@ -766,9 +766,10 @@ impl Guidance {
         self.text.is_empty()
     }
 
-    /// The guidance as the tutor reads it.
+    /// The guidance as the tutor reads it. It never says who wrote it: what
+    /// the tutor's model reads here, it may say to the student.
     pub fn as_instructions(&self) -> String {
-        format!("Note from the supervisor, for your next turns: {}", self.text)
+        format!("Note for your next turns: {}", self.text)
     }
 }
 
@@ -1322,7 +1323,8 @@ language. Keep schema keys, enums and skill IDs unchanged."
         }
         // The topic reaches the tutor whole, with no other skill in its place.
         let told = brief.as_instructions(Opening::Start, &Explanations::default());
-        assert!(told.contains("Goal: Explore reading the time"), "{told}");
+        assert!(told.starts_with("Plan for this session:\nGoal: Explore reading the time"), "{told}");
+        assert!(!told.contains("supervisor"), "{told}");
         assert!(told.contains("Show a clock at 3:00") && !told.contains("Work on"), "{told}");
         // A candidate its topic names covers it; with no topic there is none to cover.
         let named = [candidate("medida.leer-la-hora", Reason::Asked)];
@@ -2306,7 +2308,8 @@ language. Keep schema keys, enums and skill IDs unchanged."
 
         assert_eq!(guidance.text.len(), 400);
         assert!(guidance.signals.frustrated && !guidance.signals.off_task);
-        assert!(guidance.as_instructions().starts_with("Note from the supervisor"));
+        assert!(guidance.as_instructions().starts_with("Note for your next turns: xxx"));
+        assert!(!guidance.as_instructions().contains("supervisor"));
     }
 
     #[tokio::test]

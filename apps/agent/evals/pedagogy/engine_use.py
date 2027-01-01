@@ -233,7 +233,7 @@ def context_of(scenario):
     with no name: the greeting goes without one."""
     lines = [
         f"They are about {scenario.age} years old. School grade: {scenario.grade}.",
-        "Plan for this session, from the supervisor:",
+        "Plan for this session:",
         f"Goal: {scenario.goal}",
         *(f"- Work on {skill}: {why} Start with: {start}" for skill, why, start in scenario.skills),
         "- Approach: One exercise at a time.",
