@@ -8,6 +8,7 @@ from test_checks import asked
 from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session
 
 from aule_agent.backing import Again, State, resolve, unbacked
+from aule_agent.next_step import LINES
 from aule_agent.tutor import Tutor
 
 # 4 × 7 is 28: the quotient and the remainder are right, and 24 is not.
@@ -172,6 +173,7 @@ async def test_the_tutor_never_says_the_false_one():
     )
     model = Model(FALSE, WELL)
 
-    assert words(await asked(tutor, Session(), model, "explícame cómo quedó repartido")) == WELL
+    said = words(await asked(tutor, Session(), model, "explícame cómo quedó repartido"))
+    assert said == f"{WELL} {LINES['es']['unsure'][0]}"
     assert len(model.asked) == 2
     assert "4 × 7 is 28, not 24" in model.asked[1][0].notes

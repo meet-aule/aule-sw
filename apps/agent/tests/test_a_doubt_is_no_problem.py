@@ -15,6 +15,7 @@ from test_own_arithmetic import Unregistered, tutor_with
 from test_tutor import Session
 
 from aule_agent import homework_math as math
+from aule_agent.next_step import LINES
 
 CAKE = {
     "es": "Tengo 1/5 de una torta y me dan 3/5 más. ¿Qué fracción tengo ahora?",
@@ -49,7 +50,7 @@ async def said_after(monkeypatch, lines, text, language, *, read, verdict=None):
 )
 async def test_a_doubt_about_the_tutors_exercise_is_left_to_the_tutor(monkeypatch, text, language):
     said, solved = await said_after(monkeypatch, [CAKE[language]], text, language, read="4/5")
-    assert said == REPLY[language]
+    assert said == f"{REPLY[language]} {LINES[language]['unsure'][0]}"
     # Nor is a model called to solve it.
     assert solved == []
 
@@ -65,7 +66,7 @@ async def test_nor_is_a_later_answer_judged_against_it(monkeypatch, doubt, then,
     again = {"es": "Piensa en la torta. ¿Cuánto tienes?", "en": "Think of the cake. How much?"}
     lines = [CAKE[language], doubt, again[language]]
     said, solved = await said_after(monkeypatch, lines, then, language, read="4/5")
-    assert (said, solved) == (REPLY[language], [])
+    assert (said, solved) == (f"{REPLY[language]} {LINES[language]['unsure'][0]}", [])
 
 
 @pytest.mark.parametrize(
@@ -119,7 +120,7 @@ async def test_an_answer_to_the_tutors_step_that_is_not_known_is_left_to_the_tut
     lines = ["¡Hola!", problem, step]
     said, solved = await said_after(monkeypatch, lines, text, language, read="15")
     assert solved == [problem]
-    assert said == REPLY[language]
+    assert said == f"{REPLY[language]} {LINES[language]['unsure'][0]}"
 
 
 @pytest.mark.parametrize(

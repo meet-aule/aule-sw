@@ -43,7 +43,7 @@ from aule_agent.review import (
     says,
 )
 from aule_agent.script import Reviewed
-from aule_agent.tutor import SESSION_CLOSING, SHOWN, STOP_ASKED, OpenExercise, Tutor
+from aule_agent.tutor import NOT_ENDED, SESSION_CLOSING, SHOWN, STOP_ASKED, OpenExercise, Tutor
 from aule_agent.written import Written
 
 
@@ -2000,20 +2000,25 @@ async def test_a_turn_the_gates_stop_changes_nothing():
 # Whatever they answer, and though code did not see the last question finished:
 # the line would send the tutor back to it, or to ask again.
 @pytest.mark.parametrize(
-    ("turns", "line"),
+    ("turns", "line", "ended"),
     [
-        (["Otra pregunta."], OVER),
-        (["24", "ya"], "The right answer of exam question 3 has been said"),
+        # They asked for more: they are not asked, and the exam is behind all the same.
+        (["Otra pregunta."], OVER, NOT_ENDED),
+        (
+            ["24", "ya"],
+            "The right answer of exam question 3 has been said",
+            ToolResult(STOP_ASKED, reply_required=False),
+        ),
     ],
 )
-async def test_once_they_are_asked_whether_to_stop_the_exam_is_behind(turns, line):
+async def test_once_they_are_asked_whether_to_stop_the_exam_is_behind(turns, line, ended):
     tutor, _, _ = reviewing(BOXES)
     tutor.on_goodbye = lambda: None
     for said in turns:
         await spoken(tutor, Session(), said)
     assert line in await reads(tutor)
 
-    assert await end_session(tutor, Session()) == ToolResult(STOP_ASKED, reply_required=False)
+    assert await end_session(tutor, Session()) == ended
     await spoken(tutor, Session(), "Quiero practicar divisiones.")
 
     told = await reads(tutor)

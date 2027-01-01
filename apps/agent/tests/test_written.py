@@ -1184,7 +1184,8 @@ async def test_the_model_does_not_end_the_session_while_the_mistake_stands():
     assert "ask them whether what you said is right" in await end_session(tutor, session)
     assert isinstance(await end_session(tutor, session), ToolResult)
 
-    assert [line for line, *_ in session.said] == [TEACH.truth]
+    # What is right, and something to answer after it.
+    assert [line for line, *_ in session.said] == [f"{TEACH.truth} {CLEAR}"]
     assert REPLIES["stop_for_today"]["es"] not in session.said
     await spoken(tutor, Session(), "¿Y ahora?")
     assert "Exam question 3 is over." in await reads(tutor)
