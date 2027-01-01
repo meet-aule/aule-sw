@@ -1610,6 +1610,11 @@ def comes_to(
         # «7 y medio», «32, digo 30», and not «32, ¿no?».
         return "", ""
     if of_it.compares:
+        if _only_names(chart, after):
+            # «Por siete, el Equipo A.»
+            upto, after = f"{upto.rstrip(' ,')} {after.strip(' .!')}", ""
+        if _says_another(chart, upto, after, of_it):
+            return "", ""
         head = _how_many_more(chart, upto, of_it)
         words = f"{head} {after}".strip()
         named = any(_said_of(chart, after, kind) for kind in ("label", "series"))
@@ -1628,6 +1633,83 @@ def comes_to(
     noun = _HOW_MANY_OF.search(plain(asked))
     found = _answers(chart, words, about, noun[1] if noun else "")
     return said, found[0][1] if len(found) == 1 and found[0][0] == about else ""
+
+
+# What may stand before «juntó 7 más», or after «la» in «la diferencia es 7», and is nobody.
+_NOBODY_ELSE = _set(
+    "le les se lo que who which did diferencia difference respuesta answer resta resultado result "
+    "dos two cuenta"
+)
+_NOBODY = _set("nadie ninguno ninguna nobody none neither")
+_BY_A_NUMBER = re.compile(r"\b(?:por|by) \d")
+
+
+def _only_names(chart: _Chart, text: str) -> bool:
+    """Whether a text says one name of the chart and nothing else: «, el Equipo A.»."""
+    named, words = _named(chart, text)
+    return bool(named) and all(word in _THE | _set(", . !") for word in words)
+
+
+def _says_another(chart: _Chart, upto: str, after: str, of_it: Sought) -> bool:
+    """Whether what goes with the number of a difference is not so, or may not be: it is
+    denied («no juntó 7 más»), of somebody the chart does not have («el Equipo C», «Pedro»),
+    or the other one won («7 y ganó el Equipo B»). What they ask next is not looked at."""
+    before = re.split(r"[.,;:!?¿¡…](?!\d)", upto)
+    later = [one for one in re.findall(r"[^.,;:!?¿¡…]+\??", after) if not one.endswith("?")]
+    for clause in before:
+        written = _TOKEN.findall(clause)
+        words = _words(" ".join(written))
+        names = chart.find(words, written)
+        inside = {at for name in names for at in range(name.start, name.end)}
+        number = next((at for at, word in enumerate(words) if word[0].isdigit()), None)
+        said = words[:number]
+        if (names or number is not None) and _DENIED.search(" ".join(said)):
+            return True
+        for at, word in enumerate(said):
+            # «Pedro juntó 7», «el Verde ganó por 7».
+            does = at + 1 < len(words) and (
+                words[at + 1] in _WINS | _LOSES | {"tiene", "has"} or _counts(chart, words[at + 1])
+            )
+            who = does or (at > 0 and said[at - 1] in _THE)
+            known = at in inside or word in _NOBODY_ELSE or _only_around(chart, word)
+            if word in _NOBODY or (who and word.isalpha() and not known):
+                return True
+    return any(_of_no_group(chart, one) for one in (*before, *later)) or any(
+        _has_it_wrong(chart, one, of_it.bars) for one in later
+    )
+
+
+def _of_no_group(chart: _Chart, text: str) -> bool:
+    """Whether a text speaks of a team that is none of the chart's: «el Equipo C», «el
+    otro equipo», and not «los dos equipos»."""
+    written = _TOKEN.findall(text)
+    words = _words(" ".join(written))
+    inside = {at for name in chart.find(words, written) for at in range(name.start, name.end)}
+    # «El Salón C», where they are all a «Salón».
+    shared = set.intersection(*(set(_words(bar.series)) for bar in chart.bars))
+    return any(
+        _one(word) in _A_GROUP | shared
+        and at not in inside
+        and not (at and words[at - 1] in ("2", "dos", "two", "ambos", "both"))
+        for at, word in enumerate(words)
+    )
+
+
+def _has_it_wrong(chart: _Chart, text: str, pair: Sequence[Bar]) -> bool:
+    """Whether a text says that the lower one of two bars won, or has more."""
+    written = _TOKEN.findall(text)
+    words = _words(" ".join(written))
+    names = [name for name in chart.find(words, written) if name.kinds]
+    if any("label" in name.kinds for name in names):
+        # Of another day, maybe.
+        return False
+    (won, _), (says, at) = _won(words), _more_or_fewer(words)
+    than = next((n for n in range(at, len(words)) if words[n] in _THAN), len(words))
+    one = _of_a_win(chart, words, names, pair) if won else _which(chart, names, pair, 0, than)
+    if one is None or not (won or says):
+        return False
+    so = ((won or says) == "more") == (one == max(pair, key=lambda bar: bar.value))
+    return so == (_DENIED.search(" ".join(words)) is not None)
 
 
 def _how_many_more(chart: _Chart, words: str, of_it: Sought) -> str:
@@ -1658,6 +1740,10 @@ def _how_many_more(chart: _Chart, words: str, of_it: Sought) -> str:
         if (one or other) and (of_them is None or (won == "more") != (of_them == higher)):
             return ""
         if not (one or other) and of_it.compares not in ("either", won):
+            return ""
+    elif one and not says and _BY_A_NUMBER.search(" ".join(said)):
+        # «El Equipo A, por 7» is of the one that was asked about.
+        if one != (higher if of_it.compares == "either" else pair[0]):
             return ""
     elif one or other:
         first = one or next(bar for bar in pair if bar != other)

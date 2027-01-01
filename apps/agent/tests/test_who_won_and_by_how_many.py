@@ -122,6 +122,18 @@ def test_it_is_read_with_the_one_that_has_it(language, line, turn):
     assert "7" in (alone or said)
 
 
+@pytest.mark.parametrize(
+    ("turn", "alone"),
+    [("el Salón A, 7 más", "7"), ("el Salón C, 7 más", ""), ("el Salón B, 7 más", "")],
+)
+def test_whatever_the_groups_are_called(turn, alone):
+    rooms = {**TEAMS["es"], "series": ["Salón A", "Salón B"]}
+    line = "¿Cuántas latas más juntó el Salón A que el Salón B el miércoles?"
+    of_it = bars.sought([(False, line)], rooms, "es")
+
+    assert bars.comes_to(turn, line, of_it, rooms, "es")[1] == alone
+
+
 @pytest.mark.parametrize("turn", ["El Equipo B, por tres", "por tres", "3, ganó el Equipo B"])
 async def test_who_won_and_by_how_many_is_told_right(turn):
     line = "¿Por cuánto ganó el Equipo B el martes?"
