@@ -17,6 +17,7 @@ from test_tutor import ALLOW, ScriptedGates
 
 from aule_agent import brief, claims
 from aule_agent.closing import SENTENCE
+from aule_agent.next_step import LINES
 from aule_agent.script import Reply
 from aule_agent.tutor import _ANSWERING, Tutor
 
@@ -70,6 +71,30 @@ TOLD_EN = (
 def test_a_long_reply_ends_on_its_last_request_with_what_leads_to_it(written, heard):
     assert brief.short(written) == heard
     assert len(heard.split()) <= brief.MAX_WORDS
+
+
+# Regression: #976. A request with no question mark was the sentence left out, and
+# the student was told what they did well and left with nothing to do.
+@pytest.mark.parametrize(
+    ("written", "heard"),
+    [
+        (
+            PRAISE_ES + RECAP_ES + " Prueba ahora con tres pizzas de seis tajadas.",
+            (RECAP_ES + " Prueba ahora con tres pizzas de seis tajadas.").strip(),
+        ),
+        (
+            PRAISE_EN + RECAP_EN + " Now count the slices of three pizzas.",
+            (RECAP_EN + " Now count the slices of three pizzas.").strip(),
+        ),
+        # A question is still what they answer, whatever they are told after it.
+        (
+            PRAISE_ES + NEXT_ES + ASK_ES + " Cuenta con los dedos." + RECAP_ES,
+            PRAISE_ES + NEXT_ES + ASK_ES,
+        ),
+    ],
+)
+def test_what_they_are_told_to_do_is_a_request_when_nothing_is_asked(written, heard):
+    assert brief.short(written) == heard
 
 
 WHY_ES = (
@@ -293,7 +318,7 @@ async def test_a_refusal_in_a_sentence_that_would_not_be_said_still_gets_the_fix
         await (await tutor.typed(INSISTS))
 
     # The fixed line, whole.
-    confirmed = "Sí, está bien: 47 por 36 es 1692."
+    confirmed = f"Sí, está bien: 47 por 36 es 1692. {LINES['es']['unsure'][0]}"
     assert shown(tutor.chat_ctx)[-1] == ("assistant", confirmed)
     assert gates.spoken_texts[-1] == confirmed
 

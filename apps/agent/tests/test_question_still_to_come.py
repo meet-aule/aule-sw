@@ -191,7 +191,7 @@ async def drawn_before_its_time(language, still_open=None):
 async def test_the_open_question_comes_back_at_the_next_turn(language, said):
     tutor, page, first, to_come = await drawn_before_its_time(language)
 
-    assert await replying(tutor, Model(said), SHEET[language]) == said
+    assert (await replying(tutor, Model(said), SHEET[language])).startswith(said)
     # What they asked to see stays for that turn.
     assert page.up == to_come.show
 
@@ -206,7 +206,8 @@ async def test_the_open_question_comes_back_when_the_tutor_goes_back_to_it(langu
     await replying(tutor, Model(shown), SHEET[language])
     assert page.up == to_come.show
 
-    assert await says(tutor, {"es": "Ah, ya.", "en": "Oh, okay."}[language], said) == said
+    agrees = {"es": "Ah, ya.", "en": "Oh, okay."}[language]
+    assert (await says(tutor, agrees, said)).startswith(said)
     assert page.up == first.show == tutor._drawn
     assert tutor._review.asked.number == first.number
 
@@ -292,7 +293,7 @@ async def test_those_they_missed_do_not_close_the_one_still_open(language, said)
     # What the tutor draws to go on with it.
     assert await tool(tutor, "show")(dict(first.show)) == SHOWN
     on_it = {"es": "Vamos a repasar esta pregunta.", "en": "Let's go over this question."}
-    assert await replying(tutor, Model(on_it[language]), said) == on_it[language]
+    assert (await replying(tutor, Model(on_it[language]), said)).startswith(on_it[language])
     for words in ("Mmm.", first.right):
         await spoken(tutor, Session(), words)
         assert page.up == first.show == tutor._drawn and tutor._review.at == 0

@@ -16,6 +16,7 @@ from test_right_answer import Screen, after
 from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session, tool
 
 from aule_agent import answers, claims
+from aule_agent.next_step import LINES
 from aule_agent.tutor import OpenExercise, Tutor
 
 SUM = "¿Cuánto es 26 más 20?"
@@ -232,7 +233,8 @@ async def test_a_reply_that_refuses_a_right_answer_in_words_is_not_said():
         await session.start(agent=tutor, session_host=False)
         await (await tutor.typed("Cuarenta y seis."))
 
-    assert shown(tutor.chat_ctx)[-1] == ("assistant", "Sí, está bien: 26 más 20 es 46.")
+    said_so = f"Sí, está bien: 26 más 20 es 46. {LINES['es']['unsure'][0]}"
+    assert shown(tutor.chat_ctx)[-1] == ("assistant", said_so)
 
 
 async def test_an_exercise_posed_after_its_right_answer_is_checked_with_that_answer():
@@ -443,7 +445,7 @@ async def answered(words, *steps, checker=None, show=None, drawn=None, asked=TOW
 async def test_a_reply_that_proves_the_answer_it_refuses_is_not_said():
     line, screen = await answered("Veintidós.", said(ROWS))
 
-    assert line == RIGHT
+    assert line == f"{RIGHT} {LINES['es']['unsure'][0]}"
     # Verified now, it is marked on the screen as any other: once.
     assert len(screen.told) == 1
 
@@ -455,14 +457,14 @@ async def test_it_is_read_whole_before_what_the_drawing_does_not_back_is_left_ou
         "Veintidós.", said(ROWS), show=AsyncMock(return_value=None), drawn=drawn
     )
 
-    assert line == RIGHT and len(screen.told) == 1
+    assert line == f"{RIGHT} {LINES['es']['unsure'][0]}" and len(screen.told) == 1
 
 
 async def test_neither_is_one_after_the_tutor_told_the_result_before_it():
     asked = "Tienes razón, son 18. Ahora, ¿cuántas fichas usaron las dos torres juntas?"
     line, screen = await answered("Veintidós.", said(ROWS), asked=asked)
 
-    assert line == RIGHT and len(screen.told) == 1
+    assert line == f"{RIGHT} {LINES['es']['unsure'][0]}" and len(screen.told) == 1
 
 
 async def test_praise_that_goes_on_to_the_same_result_is_said_as_written():

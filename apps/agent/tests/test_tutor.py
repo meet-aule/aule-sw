@@ -30,6 +30,7 @@ from aule_agent.greetings import GREETINGS, greeting
 from aule_agent.homework import TIMEOUT_SECONDS as READ_SECONDS
 from aule_agent.homework import Reading
 from aule_agent.moderation import Action, Decision
+from aule_agent.next_step import LINES
 from aule_agent.platform import HOMEWORK_TIMEOUT_SECONDS
 from aule_agent.prompts import RESPONSE_LANGUAGES, response_language
 from aule_agent.providers import REQUEST, TOOL_STARTED, layout
@@ -3179,7 +3180,7 @@ async def test_the_line_is_said_once_a_turn_and_again_in_the_next():
     assert (first, second, third) == (
         [hold_on, "|", "Primero."],
         ["Después."],
-        [hold_on, "|", "Otra vez."],
+        [hold_on, "|", f"Otra vez. {LINES['es']['unsure'][0]}"],
     )
     assert tutor._failures == 0
 
@@ -3193,7 +3194,7 @@ async def test_an_early_reply_that_failed_is_asked_again_as_a_new_request():
     assert ["|" if isinstance(chunk, FlushSentinel) else chunk for chunk in said] == [
         REPLIES["hold_on"]["es"],
         "|",
-        "Muy bien.",
+        f"Muy bien. {LINES['es']['unsure'][0]}",
     ]
     # The early request was taken and failed; the second one was asked anew.
     assert model.asked == 2 and tutor.early_replies == {"used": 1, "dropped": 0}

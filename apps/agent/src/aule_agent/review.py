@@ -317,6 +317,17 @@ class Review:
         return self.closed or self.at >= len(self.questions)
 
     @property
+    def being_answered(self) -> bool:
+        """Whether what the turn at hand answers is the exam's: its question, the one like
+        it that is written, or the mistake to correct. Not with nothing of it still to come
+        (``done``), nor while something the tutor asked of its own waits (``own``). In
+        doubt it is: a turn that goes on to the next may have answered the one before, and
+        one that was ``left`` open may be back."""
+        if self.news == "next":
+            return True
+        return not (self._past or (self.left is None and (self.done or self.own)))
+
+    @property
     def asked(self) -> Question:
         """What they are to answer: the question at hand, or the one like it."""
         question, alike = self.questions[self.at], self._alike
@@ -691,9 +702,7 @@ class Review:
             # A reason that defends the mistake takes back their no.
             saw_it = self.read in ("corrects", "denies") or (self.noticed and self.read != "agrees")
             lead = self._varied(texts.THANKS) if saw_it else texts.MINE
-            after = self.questions[self.at + 1 :]
-            then = texts.GO_ON.format(after[0].number) if after else texts.CLEAR
-            return self._goes_to_step("truth"), f"{lead} {teach.truth} {then}"
+            return self._goes_to_step("truth"), f"{lead} {self.owes_and_goes_on}"
         if self.read == "denies":
             return self._after_code(replace(self, noticed=True)), texts.WHY
         if self.read in ("agrees", "unknown"):
@@ -728,6 +737,31 @@ class Review:
         """What is right, while only the mistake was said. "" when nothing is due."""
         teach = self._teach
         return teach.truth if teach is not None and self.step == "teach" else ""
+
+    @property
+    def owes_and_goes_on(self) -> str:
+        """The same, with the question that code asks after it. "" when nothing is due."""
+        after = self.questions[self.at + 1 :]
+        then = texts.GO_ON.format(after[0].number) if after else texts.CLEAR
+        return f"{self.owes} {then}" if self.owes else ""
+
+    def comes_next(
+        self, said: str, language: str
+    ) -> tuple[Literal["open", "alike", "next", "over"], int] | None:
+        """What follows ``said``, a reply of the model's that asks nothing (``next_step``),
+        with the number of the question it goes to. None where code asked them something
+        else, as whether its mistake is right."""
+        if self.news == "greeting" or self.step == "teach":
+            return None
+        if self.step == "truth" and self.at + 1 < len(self.questions):
+            return "next", self.questions[self.at + 1].number
+        if self.done or self.step == "truth":
+            return "over", 0
+        if self.reached:
+            return "alike", 0
+        if self.news == "next" and not self.goes_on_with_it(said, language):
+            return "next", self.questions[self.at].number
+        return "open", 0
 
     def without_mistakes(self, said: str) -> str:
         """A line of the tutor's, less the mistakes it said on purpose."""

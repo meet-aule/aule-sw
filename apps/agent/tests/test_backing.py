@@ -17,6 +17,7 @@ from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session, hear, too
 
 from aule_agent import backing, depiction
 from aule_agent.backing import STILL_OPEN, Again, State, resolve
+from aule_agent.next_step import LINES
 from aule_agent.prompts import response_language
 from aule_agent.providers import REQUEST
 from aule_agent.replies import MEANWHILE, REPLIES, reply
@@ -265,7 +266,8 @@ async def test_a_drawing_that_fails_leaves_the_look_out_and_asks_no_third_time()
     again = Model(f"Muy bien. {LOOK}")
     said = await step(tutor, again, conversation(("user", "No sé.")))
 
-    assert words(said) == "Muy bien." and len(model.asked) + len(again.asked) == 3
+    assert words(said) == f"Muy bien. {LINES['es']['unsure'][0]}"
+    assert len(model.asked) + len(again.asked) == 3
 
 
 async def test_a_boards_own_drawing_backs_a_look_at_it():

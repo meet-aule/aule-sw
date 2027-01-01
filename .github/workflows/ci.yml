@@ -54,10 +54,11 @@ jobs:
   browsers:
     name: Playground in ${{ matrix.browsers }}
     runs-on: blacksmith-4vcpu-ubuntu-2604
-    # The five profiles of playwright.config.ts, in four parts at once. Together they took a runner
-    # 16 to 25 minutes, and under a limit of 25 a slow one cancelled the job with every test passing
-    # so far (2026-12-23). Chromium's is in two halves: what runs only once runs there, and whole it
-    # was among the longest jobs, which every change waits for.
+    # The five profiles of playwright.config.ts, each in its own job and Chromium's in two halves:
+    # what runs only once runs there. Together they took a runner 16 to 25 minutes, and under a limit
+    # of 25 a slow one cancelled the job with every test passing so far (2026-12-23). WebKit takes
+    # almost twice as long as Firefox in each test, and with two profiles in one job it took 9
+    # minutes, the longest of all, which every change waits for (2026-12-31).
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -66,21 +67,27 @@ jobs:
           - browsers: Chromium (1 of 2)
             projects: --project=chromium --shard=1/2
             installs: chromium
-            part: chromium
-            half: -1
+            part: chromium-1
           - browsers: Chromium (2 of 2)
             projects: --project=chromium --shard=2/2
             installs: chromium
-            part: chromium
-            half: -2
-          - browsers: Firefox and WebKit
-            projects: --project=firefox --project=webkit
-            installs: firefox webkit
-            part: desktop
-          - browsers: WebKit on a phone and a tablet
-            projects: --project=iphone --project=ipad
+            part: chromium-2
+          - browsers: Firefox
+            projects: --project=firefox
+            installs: firefox
+            part: firefox
+          - browsers: WebKit
+            projects: --project=webkit
             installs: webkit
-            part: touch
+            part: webkit
+          - browsers: WebKit on a phone
+            projects: --project=iphone
+            installs: webkit
+            part: iphone
+          - browsers: WebKit on a tablet
+            projects: --project=ipad
+            installs: webkit
+            part: ipad
     defaults:
       run:
         working-directory: apps/playground
@@ -100,7 +107,7 @@ jobs:
           path: |
             ~/.cache/ms-playwright
             ~/.cache/apt-archives
-          key: ms-playwright-${{ matrix.part }}-${{ runner.os }}-${{ hashFiles('apps/playground/package.json') }}
+          key: ms-playwright-${{ matrix.installs }}-${{ runner.os }}-${{ hashFiles('apps/playground/package.json') }}
       # The browsers and the system libraries' packages are downloaded only when not cached; the
       # libraries are installed every time, and apt fetches again only a package that changed.
       - run: bash ../../scripts/prepare-test-content.sh --guides
@@ -118,13 +125,13 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ failure() }}
         with:
-          name: playwright-traces-${{ matrix.part }}${{ matrix.half }}
+          name: playwright-traces-${{ matrix.part }}
           path: apps/playground/test-results/
           retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: playwright-captures-${{ matrix.part }}${{ matrix.half }}
+          name: playwright-captures-${{ matrix.part }}
           path: apps/playground/test-results/captures/
           if-no-files-found: ignore
           retention-days: 7
