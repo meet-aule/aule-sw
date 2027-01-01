@@ -138,7 +138,7 @@ _WITH_HELP = frozenset(
 _MORE_OF = frozenset("facil sencillo simple despacio lento claro".split())
 # A question that only asks whether the answer before it is right.
 _TAG = re.compile(
-    r"[\s,.;:]*¿?\s*(?:esta bien|verdad|cierto|si|no|es asi|is that right|is it right|"
+    r"[\s,.;:]*(?:¿\s*)?(?:esta bien|verdad|cierto|si|no|es asi|is that right|is it right|"
     r"right|correct|is that correct|ok|okay)\s*\?\s*$"
 )
 # What only explains an answer, as the platform's judge leaves it out

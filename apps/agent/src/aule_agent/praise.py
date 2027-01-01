@@ -20,7 +20,9 @@ from typing import NamedTuple
 # What says that they did it well, and what may also cheer some news of theirs.
 JUDGES = (
     r"(?:(?:muy|s[uú]per) bien(?: hecho)?|bien hecho|correct[ií]simo|(?:es |eso es )?correcto|"
-    r"exacto|exactamente|perfecto|excelente|buen trabajo|as[ií] es|eso es|acertaste|lo lograste|"
+    # «Eso es correcto» is one, and never two: a row of them had too many ways to be read.
+    r"exacto|exactamente|perfecto|excelente|buen trabajo|as[ií] es|eso es(?! correcto\b)|"
+    r"acertaste|lo lograste|"
     r"very good|(?:good|great|nice|excellent|amazing) (?:job|work)|well done|"
     r"(?:that['’]s |you['’]re |that is |you are )?(?:correct|exactly right)|"
     r"(?:that['’]s|you['’]re|that is|you are) right|exactly|perfect|excellent|you got it)"
