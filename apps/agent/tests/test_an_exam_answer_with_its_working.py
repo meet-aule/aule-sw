@@ -60,6 +60,7 @@ def heard(said, question, language="es"):
         (SHELVES, "16, es que sumé 9 con 7"),
         (SHELVES, "16, sumando el 9 y el 7"),
         (SHELVES, "16, 9 + 7"),
+        (SHELVES, "16, sumé la A y la B nomás"),
         (SHELVES, "16, la A tiene 9 y la B tiene 7"),
         (SHELVES, "16, sumé el 9 con el 7 y me dio 16"),
         (SHELVES, "16, sumé el 9 con el 7. ¿Vamos con otra?"),
@@ -105,6 +106,9 @@ def test_so_it_is_in_english(said):
         (CHANGE, "16 soles, le sumé 4 a 20"),
         # Three numbers, and nothing that tells the answer from the others.
         (SHELVES, "16, 9 y 7"),
+        # Only one of the bars.
+        (SHELVES, "16, sumé la A"),
+        (SHELVES, "16, solo conté los libros de la A"),
         # Another answer, with the same working.
         (SHELVES, "63, sumé 9 y 7"),
     ],

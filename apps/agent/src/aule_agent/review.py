@@ -45,6 +45,7 @@ from . import written as texts
 from .asking import asks
 from .closing import SENTENCE, plain
 from .greater import IS_LESS, IS_MORE, TAKES_IT_BACK
+from .working import BEGINS, SMALL, Word, comes_to, in_words, numbers_of, went_wrong
 from .written import Written, written_from
 
 # The most questions the platform puts in a session, with room to grow.
@@ -1953,13 +1954,20 @@ def _corrected(words: str, question: Question, language: str) -> str:
 def _gives_it(words: str, question: Question, language: str) -> bool:
     """Whether a turn gives the right answer, as said or as what it reasons that
     is the greater one."""
-    if _torn_between_sums(words, question, language):
+    if _torn_between_sums(words, question, language) or _went_wrong(words, question, language):
         return False
     given = any(says(one, question, language) for one in (words, _signs_said(words)))
     reasoned = _reasoned(words, question, language)
     if reasoned is None or _with_another(words, question, language):
         return given
     return reasoned.option in question.keys or (given and reasoned.leaves(question))
+
+
+def _went_wrong(words: str, question: Question, language: str) -> bool:
+    """Whether they take their answer back for how they came to it, and give none after:
+    «creo que 14, pero sumé el 8 dos veces»."""
+    how = went_wrong(plain(_typed(words)))
+    return bool(how) and not _has_the_key(how, question, language)
 
 
 # «Es 14, pero 15 también»: no more one than the other.
@@ -2117,7 +2125,7 @@ _ITS_REASON = re.compile(r"(?<=\w)\W+(?:porque|because)\b.*", re.IGNORECASE | re
 def _says(words: str, right: str, question: Question, language: str) -> bool:
     """Whether they give this answer, alone or inside a sentence."""
     words = _after_a_but(_typed(words), question, language)
-    alone = _without_what_follows(words, question, language)
+    alone = _without_what_follows(words, right, question, language)
     if _ASKS_WHAT_IT_IS.search(alone):
         return False
     ways = [words, alone, _CHOOSES.sub("", alone)]
@@ -2188,7 +2196,9 @@ def _after_a_but(words: str, question: Question, language: str) -> str:
 _BUT = re.compile(r"\b(?:pero|but)\b|(?<=[.,;:?!…] )(?:entonces |ah )?no,", re.IGNORECASE)
 # Few type the mark: «24 dale la siguiente».
 _NEW_SENTENCE = re.compile(
-    r"(?<=[.!?…,;])\s+(?=\S)|\s*(?=¿)|\s+(?=(?:dale|siguiente|listo|vamos|next)\b)", re.IGNORECASE
+    r"(?<=[.!?…,;])\s+(?=\S)|\s*(?=¿)|\s+(?=(?:dale|siguiente|listo|vamos|next)\b)"
+    rf"|(?<=\w)\s+(?={BEGINS})",
+    re.IGNORECASE,
 )
 _SENTENCES = re.compile(r"(?<=[.!?…])\s+(?=\S)|\s*(?=¿)")
 _BEGINS = r"(?:(?:y|pero|ah|oye|ok|ya|ahora|entonces|aule|profe|and|but|so|now|hey) )*"
@@ -2219,10 +2229,39 @@ _GOES_WITH_IT = frozenset(
 )
 
 
-def _without_what_follows(words: str, question: Question, language: str) -> str:
-    """A turn without what comes after its answer when that takes nothing of it
-    back: another question asked for, or one of their own. «Obtuso. Dale la
-    siguiente», «¡24! ¿Y lo escribo?», and not «¿24? No sé» nor «24. No, 18»."""
+def _is_its_working(text: str, right: str, question: Question, language: str) -> bool:
+    """Whether a text only says how they came to an answer that is a number: «sumé el 8 de
+    la A con el 6 de la B», of 14."""
+    key = _numbers(_tokens(right, language))
+    answer = _worth(key[0]) if len(key) == 1 else None
+    if answer is None or question.as_expression(right) or TAKES_IT_BACK.search(_bare(text)):
+        return False
+    said = _tokens(_lettered(in_words(_typed(text)), question.names, language), language)
+    words, asked = _words(said), _tokens(question.text, language)
+    drawn = bars.of(question.show)
+    labels = {_LETTER_A, *_words(_tokens(" ; ".join(bar.label for bar in drawn), language))}
+    may_say = _may_say(right, question) | SMALL | labels
+    if "?" in said or not words.isdisjoint(_STILL_IN_DOUBT | _ASKS | {"pero", "but"}):
+        return False
+    if not _known(words, may_say, _words(asked)):
+        return False
+
+    def read(tokens: list[str]) -> list[Word]:
+        return [(token, _worth(token) if token[0].isdecimal() else None) for token in tokens]
+
+    return comes_to(
+        read(said),
+        answer,
+        (numbers_of(read(asked)), [bar.value for bar in drawn]),
+        names_them=not words.isdisjoint(_of_its_own(asked) | labels),
+    )
+
+
+def _without_what_follows(words: str, right: str, question: Question, language: str) -> str:
+    """A turn without what comes after its answer, which is ``right``, when that takes
+    nothing of it back: another question asked for, one of their own, or how they came to
+    it. «Obtuso. Dale la siguiente», «¡24! ¿Y lo escribo?», «24, multipliqué 4 por 6», and
+    not «¿24? No sé» nor «24. No, 18»."""
     asked = _tokens(question.text, language)
     its_own = _digits(question.text, language) - _digits(" ; ".join(question.names), language)
     names = [_name_of(name, question.names, language) for name in question.names]
@@ -2243,7 +2282,10 @@ def _without_what_follows(words: str, question: Question, language: str) -> str:
 
     for at in (found.end() for found in _NEW_SENTENCE.finditer(words)):
         answer, rest = words[:at], _SENTENCES.split(words[at:])
-        if _bare(answer) and all(harmless(one, "?" in answer) for one in rest if _bare(one)):
+        if not _bare(answer):
+            continue
+        left = [one for one in rest if _bare(one) and not harmless(one, "?" in answer)]
+        if not left or _is_its_working(" ".join(left), right, question, language):
             return answer.strip() if any(map(_bare, rest)) else words
     return words
 
@@ -2418,6 +2460,8 @@ def _as_passed(words: str, question: Question, language: str) -> Passed:
     """How they say the right answer that the model has checked."""
     reasoned = _reasoned(words, question, language)
     if reasoned and (reasoned.option not in ("", *question.keys) or not reasoned.leaves(question)):
+        return "either"
+    if _went_wrong(words, question, language):
         return "either"
     known = _digits(" ; ".join((*question.keys, *question.options)), language)
 
