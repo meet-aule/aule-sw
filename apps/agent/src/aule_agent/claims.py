@@ -2268,7 +2268,10 @@ def result_beside_its_working(words: str, expression: str, told: str, language: 
     any doubt: two results, a count that ends in another number, one they ask, deny, suppose
     or change, or one beside a word that is not known here. A «perdón» before all of it is
     of the turn before. ``told`` is what the tutor said
-    of the exercise, for what the result may count."""
+    of the exercise, for what the result may count.
+
+    A count of it and the result after it need not say it again: «3, 6, 9, 12, 15, 18, 21,
+    son 21» is 21 for 6 × 3 (``_counted_to``)."""
     found = _ITEM.fullmatch(re.sub(r"[\s=?]+$", "", expression.strip()))
     if found is None:
         return None
@@ -2279,9 +2282,13 @@ def result_beside_its_working(words: str, expression: str, told: str, language: 
     operations = [item for item in read.items if item.operation]
     numbers = [item for item in read.items if not item.operation]
     beside = _outside(text, read.items)
+    own = _numbers(posed.key)
+    steps = own if set(re.findall(r"[-+*:/]", posed.key)) == {"*"} else set()
+    said_again = any(_same(posed, item) for item in operations)
+    counted = not operations and bool(steps) and _counted_to([n.value for n in numbers], steps)
     if (
         posed.value is None
-        or not any(_same(posed, item) for item in operations)
+        or not (said_again or counted)
         or "?" in text
         or "¿" in text
         or read.instead
@@ -2292,14 +2299,15 @@ def result_beside_its_working(words: str, expression: str, told: str, language: 
         or any(item.value is None or _joined_before(text, item.start, language) for item in numbers)
     ):
         return None
-    own = _numbers(posed.key)
-    steps = own if set(re.findall(r"[-+*:/]", posed.key)) == {"*"} else set()
     if not all(
         _same(posed, item) or (item.value is not None and _adds_groups(item, steps))
         for item in operations
     ):
         return None
     others = [item for item in numbers if item.value not in own]
+    if counted:
+        # What they say after the count, and not where they stop: «…, 18, 21».
+        others = [item for item in numbers[1:] if item.value == numbers[-1].value][1:]
     if not others:
         return None
     result = others[-1]
@@ -2324,6 +2332,21 @@ def result_beside_its_working(words: str, expression: str, told: str, language: 
         if any(last.value == worth - step for step in steps):
             return None
     return result.shown
+
+
+def _counted_to(said: Sequence[Fraction | None], steps: Set[Fraction]) -> bool:
+    """Whether the numbers ``said`` are a count, by one of the ``steps`` or one by one, and
+    then the number it comes to again: 3, 6, 9, 12 and 12."""
+    first = said.index(said[-1]) if said else 0
+    return (
+        2 <= first < MAX_SAID_COUNT
+        and set(said[first:]) == {said[-1]}
+        and len(said) > first + 1
+        and any(
+            list(said[: first + 1]) == [step * times for times in range(1, first + 2)]
+            for step in (*steps, Fraction(1))
+        )
+    )
 
 
 def result_of_theirs(facts: Sequence[Fact], expression: str) -> Fact | None:

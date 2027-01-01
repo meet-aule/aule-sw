@@ -11,7 +11,7 @@ Pure: no IO, and nothing here logs.
 
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Sequence, Set
 
 from . import answers, praise
 from .closing import plain
@@ -201,51 +201,72 @@ def told_alone(reply: str, language: str) -> str | None:
 
 def _story(reply: str, language: str) -> tuple[str, str] | None:
     """The product of ``told_alone`` and the sentences that tell it."""
-    told = [sentence for sentence in _SENTENCE.findall(_aloud(reply)) if sentence.strip()]
-    asks = [at for at, sentence in enumerate(told) if "?" in sentence]
-    if len(asks) != 1 or answers.asked_computation(reply, language) is not None:
+    split = question_of(reply, language)
+    if split is None:
         return None
-    [last] = asks
-    after = "".join(told[last + 1 :])
-    praised = (praise.opening(reply) or praise.agreeing(reply)) is not None
-    for start in range(last, -1, -1):
-        story = "".join(told[start : last + 1]).strip()
+    sentences, question, after = split
+    for start in range(len(sentences), -1, -1):
+        story = f"{''.join(sentences[start:])}{question}".strip()
         product = asked(story, language)
         if product is None:
             continue
-        said = answers.in_digits(f"{story} {after}", language)[0]
+        said = f"{story} {after}"
         if (
             min(product) < 2
             or sorted(re.findall(r"\d+(?:[.,/]\d+)*", said)) != sorted(map(str, product))
             or answers.mentions_quantity(re.sub(r"\d+", " ", said), language)
-            or changes(said)
-            or _NOT_PLAIN.search(said)
-            or _ASKS_MORE.search(after)
-            or not _is_over("".join(told[:start]), story, praised, language)
+            or not is_plain(said)
+            or not is_over("".join(sentences[:start]), story, reply, language)
         ):
             return None
         return f"{product[0]} × {product[1]}", story
     return None
 
 
-def _is_over(before: str, story: str, praised: bool, language: str) -> bool:
-    """Whether what the tutor said ``before`` a ``story``, each in its own sentence, is the
-    end of another exercise, and no part of this one: it has no number, or only what that
-    one came to in a reply that says yes to it, or the story is announced as a new one
-    («ahora otra»). Never what tells them that it was wrong."""
-    if _TELLS_WRONG.search(before):
+def question_of(reply: str, language: str) -> tuple[list[str], str, str] | None:
+    """What a ``reply`` of the tutor's says, in ``plain`` letters and with its numbers in
+    digits: the sentences before its question, the question, and what comes after. None when
+    it asks nothing, twice, or a computation, and when it asks something more after it."""
+    if language not in _GROUP or answers.asked_computation(reply, language) is not None:
+        return None
+    said = answers.in_digits(_aloud(reply), language)[0]
+    told = [sentence for sentence in _SENTENCE.findall(said) if sentence.strip()]
+    asks = [at for at, sentence in enumerate(told) if "?" in sentence]
+    if len(asks) != 1:
+        return None
+    after = "".join(told[asks[0] + 1 :])
+    return None if _ASKS_MORE.search(after) else (told[: asks[0]], told[asks[0]], after)
+
+
+def is_plain(said: str) -> bool:
+    """Whether nothing in ``said`` may change how many there are, or ask another thing of
+    them: money, the past, an estimate, how many kinds."""
+    return not changes(said) and _NOT_PLAIN.search(said) is None
+
+
+def tells_wrong(said: str) -> bool:
+    """Whether the tutor tells them that something was not right."""
+    return _TELLS_WRONG.search(said) is not None
+
+
+def is_over(before: str, story: str, reply: str, language: str) -> bool:
+    """Whether what the tutor said ``before`` a ``story``, each in its own sentence of the
+    ``reply``, is the end of another exercise, and no part of this one: it has no number, or
+    only what that one came to in a reply that says yes to it, or the story is announced as
+    a new one («ahora otra»). Never what tells them that it was wrong."""
+    if tells_wrong(before):
         return False
-    text = answers.in_digits(before, language)[0]
     numbered = [
         sentence
-        for sentence in _SENTENCE.findall(text)
+        for sentence in _SENTENCE.findall(before)
         if answers.mentions_quantity(sentence, language)
     ]
-    if numbered and _from_its_start(f"{text} {story}", language) in story:
+    if numbered and _from_its_start(f"{before} {story}", language) in story:
         return True
+    praised = praise.opening(reply) or praise.agreeing(reply)
     return (
-        (praised or not numbered)
-        and not changes(text)
+        (praised is not None or not numbered)
+        and not changes(before)
         and all(
             _CAME_TO.search(sentence) or _RESULT_ALONE.fullmatch(sentence) for sentence in numbered
         )
@@ -254,15 +275,47 @@ def _is_over(before: str, story: str, praised: bool, language: str) -> bool:
 
 def is_theirs(reply: str, said: Sequence[str], language: str) -> bool:
     """Whether the student, who ``said`` these lines in order, told the story of ``reply``
-    (``told_alone``) before: its groups by their name and its two numbers, in one line or in
-    two together. Not in any of them: a long class has every small number in it."""
+    (``told_alone``) before: its groups by their name and its two numbers."""
     found = _story(reply, language)
-    groups, numbers = _named("" if found is None else found[1], language)
+    if found is None:
+        return False
+    groups, numbers = _named(found[1], language)
+    return told_together(numbers, said, language, groups)
+
+
+def told_together(
+    numbers: Counter[str], said: Sequence[str], language: str, groups: Set[str] | None = None
+) -> bool:
+    """Whether the lines ``said`` have these numbers and the name of one of these ``groups``,
+    or of any, in one of them or in two together. Not in any of them: a long class has every
+    small number in it."""
     for at in range(len(said)):
         theirs, told = _named(" . ".join(said[at : at + 2]), language)
-        if groups & theirs and not numbers - told:
+        if (theirs if groups is None else groups & theirs) and not numbers - told:
             return True
     return False
+
+
+def asked_of(question: str, language: str) -> tuple[str, list[str]] | None:
+    """What a ``question`` of how many there are says before it, and the words of it from
+    what it counts on. None when it is another, or is of a group or of a step of the work."""
+    said = question.replace("¿", "").strip()
+    found = list(_ASKS[language].finditer(said))
+    if not found or found[-1].end() + 1 != len(said):
+        return None
+    words = re.findall(r"[a-z]+", found[-1]["rest"])
+    if not words or any(word in _NOT_ALL or is_group(word, language) for word in words):
+        return None
+    return said[: found[-1].start()], words
+
+
+def is_group(word: str, language: str) -> bool:
+    return re.fullmatch(_GROUP[language], word) is not None
+
+
+def says_no_more(word: str) -> bool:
+    """Whether a word of the question only asks how many there are in all."""
+    return word in _SAYS_NO_MORE
 
 
 def _named(text: str, language: str) -> tuple[set[str], Counter[str]]:

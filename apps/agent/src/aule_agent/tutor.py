@@ -66,6 +66,7 @@ from . import (
     closing,
     comparison,
     depiction,
+    drawn_groups,
     drill,
     equal_groups,
     farewell,
@@ -4004,8 +4005,8 @@ class Tutor(Agent):
         pose_exercise: nothing was checked, and no right answer was marked.
 
         Only a computation the reply's last question names plainly
-        (``answers.asked_computation``) or the plainest story of equal groups
-        (``_told_in_groups``); any other story stays with the model, and so
+        (``answers.asked_computation``), the plainest story of equal groups or how
+        many are drawn in them (``_told_in_groups``); any other story stays with the model, and so
         does a step of the student's own arithmetic or problem. The
         model reads the pose in the conversation as if it had made it, with
         what the checker said of it. Never raises."""
@@ -4046,27 +4047,54 @@ class Tutor(Agent):
         logger.info("exercise posed in code", extra={"taken": told is not None})
 
     def _told_in_groups(self, said: str) -> str | None:
-        """The product of the story of equal groups that is all a reply tells
-        (``equal_groups.told_alone``): «4 mesas con 3 vasos en cada una» is
-        4 × 3. None for one the student told or has in their homework, and in
-        a session over their exam, whose questions are the platform's."""
-        product = equal_groups.told_alone(said, self._language)
-        if product is None or self._reviewed is not None:
+        """The product of the story of equal groups that a reply ends by telling
+        (``equal_groups.told_alone``), «4 mesas con 3 vasos en cada una» is 4 × 3,
+        or of the equal groups drawn, when it asks how many there are
+        (``drawn_groups.asked``). None for one the student told or has in their
+        homework, for a story with other numbers than what was drawn with it, and
+        in a session over their exam, whose questions are the platform's."""
+        if self._reviewed is not None:
             return None
-        theirs = [line for exercises in self._homework.values() for line in exercises]
-        theirs += [
-            item.text_content or ""
-            for item in self.chat_ctx.items
-            if item.type == "message" and item.role == "user"
-        ]
-        theirs.append(self._turn_answered().words or "")
-        return None if equal_groups.is_theirs(said, theirs, self._language) else product
+        drawn, language = self._drawn_to_count(), self._language
+        product = equal_groups.told_alone(said, language)
+        if product is not None:
+            total = drawn_groups.total(drawn) if self._drew else None
+            if total is not None and total != answers.value(product):
+                return None
+            theirs = self._told_by_the_student()
+            return None if equal_groups.is_theirs(said, theirs, language) else product
+        product = drawn_groups.asked(said, drawn, language)
+        if product is None:
+            return None
+        theirs = self._told_by_the_student(before=drawn)
+        return None if drawn_groups.is_theirs(drawn, theirs, language) else product
+
+    def _drawn_to_count(self) -> Mapping[str, object] | None:
+        """The drawing up, None while another, or none, is on its way there."""
+        return self._up(self._turn_answered())[1] if self._owed is None else None
+
+    def _told_by_the_student(self, before: Mapping[str, object] | None = None) -> list[str]:
+        """Their homework and their lines, in order; with a drawing, only those
+        ``before`` it was first shown: after it they may tell what they see."""
+        said = [line for exercises in self._homework.values() for line in exercises]
+        for item in self.chat_ctx.items:
+            if item.type == "message" and item.role == "user":
+                said.append(item.text_content or "")
+            elif before is not None and item.type == "function_call" and item.name == "show":
+                with contextlib.suppress(ValueError, AttributeError):
+                    shown = drawn_groups.product(json.loads(item.arguments))
+                    if shown == drawn_groups.product(before):
+                        return said
+        return [*said, self._turn_answered().words or ""]
 
     def _tells_it_in_groups(self, exercise: OpenExercise) -> bool:
-        """Whether what the tutor asked last is the story of ``exercise``
-        (``equal_groups.told_alone``), after what the one before came to: «Son
-        30 vasos. Ahora otra: hay 4 mesas con 3 platos en cada una, …»."""
-        product = equal_groups.told_alone(self._said_since_the_student(shown=False), self._language)
+        """Whether what the tutor asked last is ``exercise``, told as a story or
+        drawn in equal groups, after what the one before came to: «Son 30 vasos.
+        Ahora otra: hay 4 mesas con 3 platos en cada una, …»."""
+        said = self._said_since_the_student(shown=False)
+        product = equal_groups.told_alone(said, self._language) or drawn_groups.asked(
+            said, self._drawn_to_count(), self._language
+        )
         return product is not None and answers.value(product) == answers.value(exercise.expression)
 
     def _stated(self, message: llm.ChatMessage) -> str:
