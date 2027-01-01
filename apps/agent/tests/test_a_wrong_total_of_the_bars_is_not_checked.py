@@ -68,6 +68,18 @@ def note(answer):
         ("es", MORE, "el Equipo A juntó 6 más", "6"),
         ("en", MORE, "six more", "6"),
         ("en", MORE, "Team A got 6 more", "6"),
+        # They add the two in place of comparing them.
+        ("es", MORE, "11", "11"),
+        ("es", MORE, "son once", "11"),
+        ("es", MORE, "me salió 11", "11"),
+        ("es", MORE, "entonces son 11", "11"),
+        ("es", MORE, "once latas más", "11"),
+        ("es", MORE, "hay 11 más", "11"),
+        ("es", MORE, "la diferencia es 11", "11"),
+        ("es", MORE, "11 porque sumé", "11"),
+        ("en", MORE, "eleven", "11"),
+        ("en", MORE, "I added them and got 11", "11"),
+        ("en", MORE, "11 more", "11"),
     ],
 )
 async def test_another_number_is_told_as_not_checked(language, line, turn, answer):
@@ -127,8 +139,19 @@ async def test_so_it_is_the_second_time_and_the_right_one_is_told_right():
         ("es", WEEK, "nueve"),
         ("es", MORE, "9"),
         ("en", BOTH, "8"),
-        # What the two come to, when it asks for how many more.
-        ("es", MORE, "11"),
+        # What the two come to, said for what it is or on the way to how many more.
+        ("es", MORE, "entre los dos son 11"),
+        ("es", MORE, "son 11 en total"),
+        ("es", MORE, "el total es 11"),
+        ("es", MORE, "el miércoles hay 11"),
+        ("es", MORE, "el miércoles juntaron 11"),
+        ("es", MORE, "primero 11"),
+        ("es", MORE, "once y ahora resto"),
+        ("es", MORE, "son 11 y luego le quito"),
+        ("en", MORE, "together they have 11"),
+        ("en", MORE, "the total is 11"),
+        ("en", MORE, "there are 11 cans"),
+        ("en", MORE, "11 and now I subtract"),
         ("es", MORE, "6 menos"),
         # Of something else.
         ("es", BOTH, "tengo 30 años"),
