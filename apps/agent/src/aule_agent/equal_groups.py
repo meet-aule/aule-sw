@@ -10,6 +10,7 @@ Pure: no IO, and nothing here logs.
 """
 
 import re
+from collections import Counter
 from collections.abc import Sequence
 
 from . import answers
@@ -24,6 +25,8 @@ _GROUP = {
     r"jars?|envelopes?|piles?|stacks?|towers?|bunches|bunch|teams?|tables?|shelves|shelf|"
     r"vases?|cartons?)",
 }
+# As many letters tell one name from another: «mesa» and «mesas», "shelf" and "shelves".
+_STEM = 4
 # What the groups have, two words at most: «lápices», «lápices rojos».
 _THING = r"(?P<thing>[a-z]{3,}(?: (?!cada|each)[a-z]{3,})?)"
 _HAS = {
@@ -44,19 +47,19 @@ def _told(language: str) -> tuple[re.Pattern[str], ...]:
     group, has, where = _GROUP[language], _HAS[language], _WHERE[language]
     many, size = rf"(?P<many>\d+) (?P<group>{group})", r"(?P<size>\d+)"
     if language == "en":
-        each = rf"(?:each(?: one| {group})?|every {group})"
+        each = rf"(?:each(?: one)?|(?:each|every) (?P<one>{group}))"
         ways = (
             rf"{_LEAD}{many} of {size}(?: {_THING})?{where}",
-            rf"{_LEAD}{many} (?:with|have|has|of) {size} {_THING} (?:in )?each{where}",
+            rf"{_LEAD}{many} (?:with|have|has|of) {size} {_THING} (?:in |on )?{each}{where}",
             rf"{_LEAD}{many}{where}{_BREAK}(?:and )?{each} {has} {size}(?: {_THING})?",
             rf"{_LEAD}{many}{where}{_BREAK}(?:and )?there are {size} {_THING} in {each}",
             rf"{each} {has} {size} {_THING}{_BREAK}(?:and )?{_LEAD}{many}{where}",
         )
     else:
-        each = rf"cada (?:una|uno|{group})"
+        each = rf"cada (?:una|uno|(?P<one>{group}))"
         ways = (
             rf"{_LEAD}{many} de {size}(?: {_THING})?(?: cada (?:una|uno))?{where}",
-            rf"{_LEAD}{many} con {size} {_THING} (?:en )?cada (?:una|uno){where}",
+            rf"{_LEAD}{many} con {size} {_THING} (?:en )?{each}{where}",
             rf"{_LEAD}{many}{where}{_BREAK}(?:y )?(?:en )?{each} {has} {size}(?: {_THING})?",
             rf"(?:en )?{each} {has} {size} {_THING}{_BREAK}(?:y )?{_LEAD}{many}{where}",
         )
@@ -128,7 +131,7 @@ def asked(text: str, language: str) -> tuple[int, int] | None:
     if computation is not None:
         product = re.fullmatch(r"(\d+) × (\d+)", computation)
         return (int(product[1]), int(product[2])) if product else None
-    said = " ".join(answers.in_digits(plain(text), language)[0].split())
+    said = " ".join(answers.in_digits(_aloud(text), language)[0].split())
     said = _from_its_start(said[: said.rfind("?") + 1].replace("¿", ""), language)
     question = list(_ASKS[language].finditer(said))
     if not question or question[-1].end() + 1 != len(said):
@@ -143,9 +146,69 @@ def asked(text: str, language: str) -> tuple[int, int] | None:
         # What announces it may come before: «Va otra: 5 filas de 12».
         for part in (told, *(told[at.end() :] for at in re.finditer(r"[.:] ", told))):
             found = way.fullmatch(part)
-            if found is not None and _asks_for_all(question[-1]["rest"], part, found, language):
+            if (
+                found is not None
+                and _of_one_kind(found)
+                and _asks_for_all(question[-1]["rest"], part, found, language)
+            ):
                 return int(found["many"]), int(found["size"])
     return None
+
+
+# With one of these a story may ask for something else than how many there are: what they
+# cost, what is left of what there was, about how many, or how many kinds, which may be the
+# same in every group.
+_NOT_PLAIN = re.compile(
+    r"\b(?:sol|soles|pesos?|dolar(?:es)?|euros?|centimos?|centavos?|monedas?|billetes?|plata|"
+    r"dinero|cuestan?|costo|costaron|precios?|pagan?|pago|valen?|habia|hubo|tenian?|eran?|"
+    r"dollars?|cents?|coins?|bills?|money|costs?|prices?|pays?|paid|worth|was|were|had|"
+    r"estim\w+|aproxim\w+|approx\w*|adivin\w+|guess|about|roughly|no hay \d+|"
+    r"colou?r(?:es|s)?|tipos?|clases?|sabor(?:es)?|kinds?|types?|flavou?rs?)\b"
+)
+# What the tutor may still say after the question, when it asks for nothing more.
+_ASKS_MORE = re.compile(
+    r"\b(?:cuant\w+|que|cual\w*|como|dime|di|cuentame|primero|antes|how|what|which|tell|say|first|"
+    r"before)\b"
+)
+
+
+def told_alone(reply: str, language: str) -> str | None:
+    """The product, "4 × 3", of a story of equal groups that is all that a ``reply`` of the
+    tutor's tells: its two numbers once and no other, groups of one kind, nothing of money
+    nor of the past, and the question of how many there are at the end. None with any doubt:
+    what is posed for it judges the student's answer."""
+    product = asked(reply, language)
+    if product is None or min(product) < 2:
+        return None
+    said = " ".join(answers.in_digits(_aloud(reply), language)[0].split())
+    if (
+        sorted(re.findall(r"\d+(?:[.,/]\d+)*", said)) != sorted(map(str, product))
+        or answers.mentions_quantity(re.sub(r"\d+", " ", said), language)
+        or changes(said)
+        or _NOT_PLAIN.search(said)
+        or _ASKS_MORE.search(said[said.rfind("?") + 1 :])
+    ):
+        return None
+    return f"{product[0]} × {product[1]}"
+
+
+def is_theirs(reply: str, said: Sequence[str], language: str) -> bool:
+    """Whether the student, who ``said`` these lines in order, told the story of ``reply``
+    before: its groups by their name and its two numbers, in one line or in two together.
+    Not in any of them: a long class has every small number in it."""
+    groups, numbers = _named(reply, language)
+    for at in range(len(said)):
+        theirs, told = _named(" . ".join(said[at : at + 2]), language)
+        if groups & theirs and not numbers - told:
+            return True
+    return False
+
+
+def _named(text: str, language: str) -> tuple[set[str], Counter[str]]:
+    """The names of groups that ``text`` says, by how they start, and its numbers."""
+    said = answers.in_digits(plain(text), language)[0]
+    words = (word for word in re.findall(r"[a-z]+", said) if re.fullmatch(_GROUP[language], word))
+    return {word[:_STEM] for word in words}, Counter(re.findall(r"\d+", said))
 
 
 def asked_still(text: str, before: tuple[int, int] | None, language: str) -> tuple[int, int] | None:
@@ -273,6 +336,12 @@ def may_change(said: str, product: tuple[int, int], language: str, *, last: str 
 def _aloud(said: str) -> str:
     """``said`` in ``plain`` letters, where «sí» would be «si»."""
     return " ".join(plain(re.sub(r"\bsí\b", " ", said, flags=re.IGNORECASE)).split())
+
+
+def _of_one_kind(found: re.Match[str]) -> bool:
+    """Whether the groups it counts are those it tells of: not «4 mesas. Cada caja tiene 3»."""
+    one = found.groupdict().get("one")
+    return one is None or one[:_STEM] == found["group"][:_STEM] or found["group"].startswith(one)
 
 
 def _asks_for_all(rest: str, told: str, found: re.Match[str], language: str) -> bool:

@@ -4014,7 +4014,8 @@ class Tutor(Agent):
         pose_exercise: nothing was checked, and no right answer was marked.
 
         Only a computation the reply's last question names plainly
-        (``answers.asked_computation``); a story stays with the model, and so
+        (``answers.asked_computation``) or the plainest story of equal groups
+        (``_told_in_groups``); any other story stays with the model, and so
         does a step of the student's own arithmetic or problem. The
         model reads the pose in the conversation as if it had made it, with
         what the checker said of it. Never raises."""
@@ -4030,6 +4031,7 @@ class Tutor(Agent):
                 # code as they go: what the tutor asks is a step of it.
                 return
             expression = answers.asked_computation(said, self._language)
+            expression = expression or self._told_in_groups(said)
             if expression is None:
                 return
             async with self._checking:
@@ -4052,6 +4054,23 @@ class Tutor(Agent):
             return
         # Whether the checker took it: never the computation.
         logger.info("exercise posed in code", extra={"taken": told is not None})
+
+    def _told_in_groups(self, said: str) -> str | None:
+        """The product of the story of equal groups that is all a reply tells
+        (``equal_groups.told_alone``): «4 mesas con 3 vasos en cada una» is
+        4 × 3. None for one the student told or has in their homework, and in
+        a session over their exam, whose questions are the platform's."""
+        product = equal_groups.told_alone(said, self._language)
+        if product is None or self._reviewed is not None:
+            return None
+        theirs = [line for exercises in self._homework.values() for line in exercises]
+        theirs += [
+            item.text_content or ""
+            for item in self.chat_ctx.items
+            if item.type == "message" and item.role == "user"
+        ]
+        theirs.append(self._turn_answered().words or "")
+        return None if equal_groups.is_theirs(said, theirs, self._language) else product
 
     def _stated(self, message: llm.ChatMessage) -> str:
         """A message of the student's as the homework verifier reads it, for

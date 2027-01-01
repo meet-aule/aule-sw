@@ -29,6 +29,7 @@ PLAIN = [
         "4 × 3",
     ),
     ("es", "Imagina 5 cajas. En cada caja hay 6 lápices. ¿Cuántos lápices hay?", "5 × 6"),
+    ("es", "¡Sí, eso es! Hay 5 cajas con 6 lápices cada una. ¿Cuántos lápices hay?", "5 × 6"),
     ("es", "Cada bolsa tiene 7 canicas y hay 4 bolsas. ¿Cuántas canicas son en total?", "4 × 7"),
     ("es", "Hay cuatro mesas con tres vasos en cada una. ¿Cuántos vasos hay en total?", "4 × 3"),
     ("es", "Va otra: hay 6 filas de 5 sillas. ¿Cuántas sillas hay en total?", "6 × 5"),
@@ -54,6 +55,9 @@ DOUBTFUL = [
     ("en", "There are 4 bags with 3 coins in each. How many coins are there?"),
     ("es", "Había 4 mesas con 3 vasos en cada una. ¿Cuántos vasos hay ahora?"),
     ("en", "There were 4 tables with 3 glasses in each. How many glasses are there now?"),
+    # About how many, and how many kinds, which may be the same in every box.
+    ("es", "Hay 4 mesas con 3 vasos en cada una. ¿Cuántos vasos hay en total? Estima."),
+    ("es", "Hay 4 cajas con 3 colores en cada una. ¿Cuántos colores hay en total?"),
     # The total is not what it asks, or not all that it asks.
     ("es", "Hay 4 mesas con 3 vasos en cada una. ¿Cuántas mesas hay?"),
     ("es", "Hay 4 mesas con 3 vasos en cada una. ¿Cuántos vasos hay en cada mesa?"),
@@ -160,6 +164,7 @@ async def test_with_any_doubt_nothing_is_posed(language, reply):
         # Their numbers of something else, as in the count of another one.
         (("Quiero practicar",), ["4 × 3"]),
         (("3, 6, 9, 12, son 12", "y 4 grupos"), ["4 × 3"]),
+        (("Me gustan las mesas", "ya", "3", "ya", "4"), ["4 × 3"]),
     ],
 )
 async def test_a_story_of_the_students_own_stays_with_the_model(said, expected):
