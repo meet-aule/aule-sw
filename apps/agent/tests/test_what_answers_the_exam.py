@@ -17,13 +17,14 @@ from test_board_answers import (
     press_done,
 )
 from test_checks import asked, calls_in, spoken
+from test_end_session import end_session
 from test_review import BOXES, CAKE, SHARED, replying, reviewing
 from test_told_right import AND_SAYS_IT, EXERCISE, TO_A_BOOK, notes_of
 from test_tutor import ScriptedChecker, Session, tool
 from test_written import CRATES, no_wait  # noqa: F401
 
 from aule_agent import claims
-from aule_agent.review import Review
+from aule_agent.review import SOLVED, Review
 from aule_agent.tutor import SHOWN, AskAgain, OpenExercise
 
 ALL_WEEK = {
@@ -285,6 +286,25 @@ async def test_the_exams_right_answer_keeps_the_rule_of_the_exam():
     assert notes_of(model) == [False] and len(marked) == 1
 
 
+# Regression: #1029, beside #976. Who answered the tutor's own is told that it was right,
+# though the model asked to end the session first, with the exam over or not.
+@pytest.mark.parametrize("where", [one for one in ITS_OWN if one != "the last one answered"])
+async def test_so_it_is_told_when_the_model_asked_to_end(where):
+    line, turn = FOUND_RIGHT["an exercise"]
+    tutor, _ = await asked_an_exercise(
+        ITS_OWN[where], line, EXERCISE, judged="Correct. Say so.", right=True
+    )
+    tutor.on_goodbye = lambda: None
+    session = Session()
+    await spoken(tutor, session, turn)
+
+    # Refused: the model reads why, and nothing is said in its place.
+    assert isinstance(await end_session(tutor, session), str) and session.said == []
+    model = Model(TO_A_BOOK, AND_SAYS_IT)
+    assert await replying(tutor, model, turn) == AND_SAYS_IT
+    assert notes_of(model) == [False, True]
+
+
 async def answered_on_the_board(where):
     """The reply to a right answer given with «Listo» on a drawing of the tutor's, and
     what was asked of the model for it."""
@@ -374,6 +394,28 @@ async def test_and_one_to_the_exams_stays_the_exams(questions, order):
     assert turn.review.news == "reached"
     assert all(note.startswith(claims.told(facts)) for note in notes)
     assert tutor._says_it_is_right(turn, TO_A_BOOK) == TO_A_BOOK
+
+
+# The exam tells of its own, unless an end was refused in the turn; of the tutor's, the reply
+# does, always.
+@pytest.mark.parametrize("refused", [False, True], ids=["no end asked", "an end refused"])
+@pytest.mark.parametrize("whose", ["the exam's", "the tutor's"])
+async def test_who_says_that_it_was_right(whose, refused):
+    exams = whose == "the exam's"
+    where = ((BOXES, CAKE), ()) if exams else ITS_OWN["one answered and another to come"]
+    asks = OF_THE_BOXES if exams else THE_TUTORS
+    tutor, turn, _ = await a_right_answer(where, asks, right=True, closes=True)
+    await tutor._told(tutor._checker, asks[2], turn)
+    turn.told_first = refused
+
+    assert tutor._is_of_the_exam(turn) is exams
+    if exams and not refused:
+        assert tutor._says_it_is_right(turn, TO_A_BOOK) == TO_A_BOOK
+        return
+    with pytest.raises(AskAgain):
+        tutor._says_it_is_right(turn, TO_A_BOOK)
+    # Asked once: the fixed line says it then.
+    assert tutor._says_it_is_right(turn, TO_A_BOOK) == f"{SOLVED['es']} {TO_A_BOOK}"
 
 
 async def test_it_is_known_though_the_exam_moved_on_with_nothing_to_tell():
