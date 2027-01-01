@@ -192,13 +192,6 @@ _BETWEEN_ADDED = re.compile(r"(?<=\d)(?:,\s|\s)[^\d]*(?=\d)")
 # 40 x 36" nor "2. Suma") and the second half of an operation cut in two.
 _STARTS_WITH_A_NUMBER = re.compile(r"\s*[-−–*·•]?\s*\d")
 _CUT_AT_RESULT = re.compile(rf"{_GIVING}$", re.IGNORECASE)
-# Between two results of which they choose none: "27 o tal vez 36". In «36 o mejor 27» they do.
-_OR_ELSE = re.compile(
-    r"(?:\s+[^\W\d_]+){0,2}[\s,?¿]*\b(?:o|or)\b"
-    r"(?!\s+(?:sea|mejor|m[aá]s\s+bien|rather|better|i\s+mean|no|not)\b)"
-    r"(?:\s+[^\W\d_]+(?:['’][^\W\d_]+)?){0,3}\s*",
-    re.IGNORECASE,
-)
 _RESULT_BELOW = re.compile(rf"\s*-?{_NUMBER}(?:\s*[.,;!?…]*\s*|,?\s+[^\W\d][^\d]*)")
 _CUT_AT_SIGN = re.compile(rf"\d\s*(?:[+*×·÷x]|\b(?:{_WORD_SIGN}))$", re.IGNORECASE)
 # These also close a title ("Reto 5:", "3 -"): the line below says its result.
@@ -1136,6 +1129,40 @@ def check(
     )
 
 
+def _in_steps(read: _Read) -> dict[int, bool]:
+    """Where the operations start that are written out in steps with a loose
+    equals sign, "6 x 13 = 6 x 10 = 60 y 6 x 3 = 18, 60 + 18 = 78", and whether
+    each came to its result in the end. "6 x 13 = 6 x 10" is no claim there that
+    they are the same: it is how a child goes on to the first step. With no
+    result after it, or with another operation, it is a claim like any other:
+    "3 + 4 = 8 + 1"."""
+    worked = {operation.start for operation, _ in read.given}
+    steps: dict[int, bool] = {}
+    for whole, step in read.given:
+        if not step.operation or step.start not in worked or whole.value == step.value:
+            continue
+        # Not where they go on from it: "5 x 12 = ... = 60, 60 + 12 = 72".
+        ends = any(
+            item.start > step.start and not item.operation and item.value == whole.value
+            for item in read.items
+        ) and not any(
+            item.start > step.start and item.operation and answers.value(item.first) == whole.value
+            for item in read.items
+        )
+        if _starts_it(whole, step) or (ends and _starts_near(whole, step)):
+            steps[whole.start] = ends
+    return steps
+
+
+# Between two results of which they choose none: "27 o tal vez 36". In «36 o mejor 27» they do.
+_OR_ELSE = re.compile(
+    r"(?:\s+[^\W\d_]+){0,2}[\s,?¿]*\b(?:o|or)\b"
+    r"(?!\s+(?:sea|mejor|m[aá]s\s+bien|rather|better|i\s+mean|no|not)\b)"
+    r"(?:\s+[^\W\d_]+(?:['’][^\W\d_]+)?){0,3}\s*",
+    re.IGNORECASE,
+)
+
+
 def _none_chosen(read: _Read) -> set[int]:
     """Where the numbers start that are two results with none chosen, «27 o 36» or «25, 26
     o 27»: no answer, though one is right. What they say again after it, «27 o 36,
@@ -1161,31 +1188,6 @@ def _none_chosen(read: _Read) -> set[int]:
                 break
             either.add(said[at - 1].start)
     return either
-
-
-def _in_steps(read: _Read) -> dict[int, bool]:
-    """Where the operations start that are written out in steps with a loose
-    equals sign, "6 x 13 = 6 x 10 = 60 y 6 x 3 = 18, 60 + 18 = 78", and whether
-    each came to its result in the end. "6 x 13 = 6 x 10" is no claim there that
-    they are the same: it is how a child goes on to the first step. With no
-    result after it, or with another operation, it is a claim like any other:
-    "3 + 4 = 8 + 1"."""
-    worked = {operation.start for operation, _ in read.given}
-    steps: dict[int, bool] = {}
-    for whole, step in read.given:
-        if not step.operation or step.start not in worked or whole.value == step.value:
-            continue
-        # Not where they go on from it: "5 x 12 = ... = 60, 60 + 12 = 72".
-        ends = any(
-            item.start > step.start and not item.operation and item.value == whole.value
-            for item in read.items
-        ) and not any(
-            item.start > step.start and item.operation and answers.value(item.first) == whole.value
-            for item in read.items
-        )
-        if _starts_it(whole, step) or (ends and _starts_near(whole, step)):
-            steps[whole.start] = ends
-    return steps
 
 
 def _step_after(operation: _Item, result: _Item) -> _Item | None:
