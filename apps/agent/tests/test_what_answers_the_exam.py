@@ -3,16 +3,21 @@ not always the exam's (``Tutor._is_of_the_exam``): once its questions are behind
 between two of them, the tutor asks things of its own. Code judged none of those, and
 the model did alone. Every question, chart and turn here is invented."""
 
+from dataclasses import replace
+
 import pytest
-from test_a_right_sum_of_other_numbers import RIGHT_NOW
+from test_a_right_sum_of_other_numbers import OTHERS, RIGHT_NOW
 from test_a_total_from_monday_to_friday import TEAMS
-from test_backing import Model, conversation
-from test_checks import calls_in, spoken
+from test_backing import Model, conversation, step, words
+from test_board_answers import LINE, AnswerScreen, answer_of, press_done
+from test_checks import asked, calls_in, spoken
 from test_review import BOXES, CAKE, SHARED, replying, reviewing
-from test_tutor import ScriptedChecker, Session
+from test_told_right import AND_SAYS_IT, EXERCISE, TO_A_BOOK, notes_of
+from test_tutor import ScriptedChecker, Session, tool
 from test_written import CRATES, no_wait  # noqa: F401
 
 from aule_agent.review import Review
+from aule_agent.tutor import SHOWN, OpenExercise
 
 ALL_WEEK = {
     "es": ("¿Cuántas latas juntó el Equipo A de lunes a viernes?", "Son treinta y dos en total."),
@@ -24,6 +29,7 @@ FOUR_MORE = {
     "that day?",
 }
 TWO_DAYS = "¿Cuántas latas juntó el Equipo A el miércoles y el jueves?"
+ONE_BAR = "¿Cuántas latas juntó el Equipo A el martes?"
 
 # The questions of the exam, and what the student says before the tutor's own question.
 TO_THE_END = ("24", "5 por 3, 15 lápices", "No, son 15.")
@@ -55,6 +61,14 @@ async def asked_over_the_chart(where, line, language="es"):
     tutor._showing, tutor._drawn = "bar_chart", TEAMS[language]
     before = turns[-1] if turns else "a ver"
     await tutor.update_chat_ctx(conversation(("user", before), ("assistant", line)))
+    return tutor, marked
+
+
+async def asked_an_exercise(where, line, exercise, **judged):
+    """The same with nothing drawn and ``exercise`` open for what it asks."""
+    tutor, marked = await asked_over_the_chart(where, line)
+    tutor._showing = tutor._drawn = None
+    tutor._checker = ScriptedChecker(exercise=exercise, **judged)
     return tutor, marked
 
 
@@ -164,3 +178,128 @@ def test_in_doubt_it_is_the_exams():
     # Only asked whether they are ready for what is written next.
     ready = after((CRATES, CAKE), (BOXES.text, "24, ¿por qué se multiplica?"))
     assert ready.heard("sí", "Son 4 veces 6. ¿Seguimos?", "es").being_answered
+
+
+# --- an exercise open --------------------------------------------------------------
+
+BESIDE_IT = ("¿Cuántas tapas son 9 más 5?", OpenExercise(4, "9 + 5"))
+
+
+# Regression: #NNN. The model told that such a sum was the answer, as code said nothing.
+@pytest.mark.parametrize("where", ITS_OWN.values(), ids=ITS_OWN)
+async def test_a_right_sum_beside_the_tutors_exercise_is_told(where):
+    tutor, marked = await asked_an_exercise(where, *BESIDE_IT)
+    before = len(marked)
+
+    assert "9 and 5, not about 12" in await told(tutor, OTHERS)
+    assert tutor._checker.calls == [] and len(marked) == before
+
+
+@pytest.mark.parametrize("where", THE_EXAMS.values(), ids=THE_EXAMS)
+async def test_nothing_is_told_of_one_while_the_exams_waits(where):
+    tutor, _ = await asked_an_exercise(where, *BESIDE_IT)
+
+    assert await told(tutor, OTHERS) == "" and tutor._checker.calls == []
+
+
+# --- a bar -------------------------------------------------------------------------
+
+
+# Regression: #NNN. Between two questions of the exam no bar was read.
+@pytest.mark.parametrize("where", ITS_OWN.values(), ids=ITS_OWN)
+@pytest.mark.parametrize(
+    ("turn", "check"), [("Siete.", "Wrong: they read 7"), ("Tres.", "Right: Martes: Equipo A")]
+)
+async def test_a_bar_the_tutor_asks_of_its_own_is_read(where, turn, check):
+    tutor, _ = await asked_over_the_chart(where, ONE_BAR)
+
+    assert check in await told(tutor, turn)
+
+
+@pytest.mark.parametrize("where", THE_EXAMS.values(), ids=THE_EXAMS)
+async def test_none_is_read_while_the_exams_waits(where):
+    tutor, _ = await asked_over_the_chart(where, ONE_BAR)
+
+    assert await told(tutor, "Siete.") == ""
+
+
+async def test_one_is_read_once_the_exam_is_over_though_a_question_was_left_open():
+    tutor, _ = await asked_over_the_chart(ITS_OWN["the last one answered"], ONE_BAR)
+    tutor._review = replace(tutor._review, left=Review((BOXES, CAKE)))
+
+    assert "Wrong: they read 7" in await told(tutor, "Siete.")
+
+
+async def test_a_problem_of_theirs_still_waits_for_the_exam_to_be_over():
+    brought = "Ayúdame con este problema: Ana tiene 12 canicas y regala 5. ¿Cuántas le quedan?"
+    between = ITS_OWN["one answered and another to come"]
+    for where, taken in ((between, False), (ITS_OWN["the last one answered"], True)):
+        tutor, _ = await asked_over_the_chart(where, ONE_BAR)
+        await spoken(tutor, Session(), brought)
+        assert (tutor._turn.homework_proposal is not None) is taken
+
+
+# --- the reply to a right answer ---------------------------------------------------
+
+FOUND_RIGHT = {
+    "a total": ALL_WEEK["es"],
+    "a bar": (ONE_BAR, "Tres."),
+    "an exercise": ("¿Cuánto es 48 más 13?", "Sesenta y uno"),
+}
+
+
+# Regression: #NNN. The reply went on to something else, and nobody told them.
+@pytest.mark.parametrize("where", ITS_OWN.values(), ids=ITS_OWN)
+@pytest.mark.parametrize("found", FOUND_RIGHT)
+async def test_a_right_answer_to_the_tutors_own_is_told_right(where, found):
+    line, turn = FOUND_RIGHT[found]
+    if found == "an exercise":
+        tutor, _ = await asked_an_exercise(
+            where, line, EXERCISE, judged="Correct. Say so.", right=True
+        )
+    else:
+        tutor, _ = await asked_over_the_chart(where, line)
+    model = Model(TO_A_BOOK, AND_SAYS_IT)
+
+    assert words(await asked(tutor, Session(), model, turn)) == AND_SAYS_IT
+    assert notes_of(model) == [False, True]
+
+
+async def test_the_exams_right_answer_keeps_the_rule_of_the_exam():
+    exercise = OpenExercise(4, "4 * 6")
+    tutor, marked = await asked_an_exercise(
+        THE_EXAMS["its question"], BOXES.text, exercise, judged="Correct. Say so.", right=True
+    )
+    model = Model(TO_A_BOOK)
+
+    assert words(await asked(tutor, Session(), model, "24")) == TO_A_BOOK
+    assert notes_of(model) == [False] and len(marked) == 1
+
+
+async def answered_on_the_board(where):
+    """The reply to a right answer given with «Listo» on a drawing of the tutor's, and
+    what was asked of the model for it."""
+    questions, turns = where
+    screen = AnswerScreen()
+    tutor, _, _ = reviewing(*questions, checker=ScriptedChecker(), board_exchange=screen.exchange)
+    for turn in turns or ("a ver",):
+        await spoken(tutor, Session(), turn)
+        if tutor._turn.exam_reply:
+            await replying(tutor, Model(), turn)
+    assert await tool(tutor, "show")(dict(LINE)) == SHOWN
+    line = "Mira la recta. ¿Dónde va tres cuartos?"
+    await tutor.update_chat_ctx(conversation(("user", "a ver"), ("assistant", line)))
+    done = await press_done(tutor, Session(), answer_of(LINE, screen.revision, {"value": 0.75}))
+    assert done["accepted"] and not done["open"]
+    model = Model(TO_A_BOOK, AND_SAYS_IT)
+    return words(await step(tutor, model, tutor.chat_ctx.copy())), notes_of(model)
+
+
+# Regression: #NNN. So it was with one given on the board.
+@pytest.mark.parametrize("where", ITS_OWN.values(), ids=ITS_OWN)
+async def test_so_is_one_given_on_the_board(where):
+    assert await answered_on_the_board(where) == (AND_SAYS_IT, [False, True])
+
+
+async def test_one_on_the_board_is_no_answer_to_the_exams():
+    assert await answered_on_the_board(THE_EXAMS["its question"]) == (TO_A_BOOK, [False])
