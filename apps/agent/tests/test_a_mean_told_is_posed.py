@@ -180,13 +180,23 @@ async def test_a_part_of_the_mean_is_no_try_at_it(language, asks, words, goes):
     assert sent(checker) == goes
 
 
-async def test_a_mean_that_the_student_brought_is_not_posed():
+@pytest.mark.parametrize(
+    ("words", "expected"),
+    [
+        ("saqué 5, 9 y 10 y quiero mi promedio", []),
+        # They added what the tutor had told: the mean that comes next is the tutor's.
+        ("5 más 9 más 10 son 24", ["(5 + 9 + 10) ÷ 3"]),
+    ],
+)
+async def test_a_mean_that_the_student_brought_is_not_posed(words, expected):
     tutor, checker = over("es")
-    await spoken(tutor, Session(), "saqué 5, 9 y 10 y quiero mi promedio")
+    context = tutor.chat_ctx.copy()
+    context.add_message(role="user", content=[words])
+    await tutor.update_chat_ctx(context)
 
     await tutor._pose_what_was_asked("Sacaste 5, 9 y 10. ¿Cuál es tu promedio?")
 
-    assert posed(checker) == []
+    assert posed(checker) == expected
 
 
 @pytest.mark.parametrize(("answered", "expected"), [(False, []), (True, ["(5 + 9 + 10) ÷ 3"])])

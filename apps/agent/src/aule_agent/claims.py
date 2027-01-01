@@ -1332,6 +1332,11 @@ def asked_in_all(asked: str, language: str) -> Asked | None:
     return Asked(parts, _listed([item.shown for item in read.items]))
 
 
+# As ``means`` writes one: (5 + 9 + 10) ÷ 3.
+_A_MEAN = re.compile(r"\((?P<added>\d+(?: \+ \d+)+)\) ÷ \d+")
+_MOST_ADDED = 8
+
+
 def beside(words: str, expression: str, said: str, language: str) -> Checked:
     """The right sums of a turn that gives no answer to the exercise open,
     ``expression``, when they take other numbers in the place of its own
@@ -1341,7 +1346,15 @@ def beside(words: str, expression: str, said: str, language: str) -> Checked:
     worth = answers.value(expression)
     if worth is None or not numbers:
         return Checked()
-    asked = Asked(tuple(_numbers(expression)), _listed(numbers), worth)
+    parts = tuple(_numbers(expression))
+    if mean := _A_MEAN.fullmatch(expression):
+        # «14 más 10» goes on from 5 + 9, and «24 entre 2» divides what they all add up to
+        # by another number.
+        added = [Fraction(number) for number in mean["added"].split(" + ")][:_MOST_ADDED]
+        parts += tuple(
+            sum(some) for n in range(2, len(added) + 1) for some in combinations(added, n)
+        )
+    asked = Asked(parts, _listed(numbers), worth)
     known = numbers_said([said], language)
     checked = held(check(words, [], [], language, leave=expression), asked, known=known)
     return checked if checked.aside else Checked()

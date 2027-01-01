@@ -21,6 +21,7 @@ from collections.abc import (
 )
 from dataclasses import dataclass, replace
 from functools import partial
+from types import ModuleType
 from typing import Any, Protocol
 
 import numpy as np
@@ -76,6 +77,7 @@ from . import (
     homework_sheet,
     interview,
     mascot_voice,
+    means,
     not_yet,
     notice,
     prices,
@@ -1727,8 +1729,9 @@ class Tutor(Agent):
         # like it: code registered it from the tutor's own words
         # (``_pose_what_was_asked``), or it was open when the answer was reached.
         self._a_step: int | None = None
-        # The exercise open that code took from a story of prices (``prices``), by its id.
-        self._of_prices: int | None = None
+        # The exercise open that code took from a story of prices or from a mean, by its id,
+        # and what reads whether a part of it is asked.
+        self._of_a_story: tuple[int, ModuleType] | None = None
         # The greeting said, when it asks about the student's day.
         self._asked_their_day = ""
         # Whether the student was asked whether to stop, and said no; and
@@ -4040,9 +4043,9 @@ class Tutor(Agent):
                 # code as they go: what the tutor asks is a step of it.
                 return
             expression = answers.asked_computation(said, self._language)
-            expression = expression or self._told_in_groups(said)
-            of_prices = expression is None
-            expression = expression or self._told_in_prices(said)
+            expression, reader = expression or self._told_in_groups(said), None
+            if expression is None:
+                expression, reader = self._told_in_a_story(said)
             if expression is None:
                 return
             async with self._checking:
@@ -4053,7 +4056,7 @@ class Tutor(Agent):
                 )
                 opened = checker.exercise
                 self._a_step = opened.id if opened is not None else None
-                self._of_prices = self._a_step if of_prices else None
+                self._of_a_story = (opened.id, reader) if opened and reader else None
                 self._note_the_pose(opened)
             posed = _pose_pair(expression, told or UNCHECKED)
             context = self.chat_ctx.copy()
@@ -4090,17 +4093,30 @@ class Tutor(Agent):
         theirs = self._told_by_the_student(before=drawn)
         return None if drawn_groups.is_theirs(drawn, theirs, language) else product
 
-    def _told_in_prices(self, said: str) -> str | None:
-        """The sum of two prices that a reply ends by asking, or the change of a payment
-        (``prices.asked``). None for what the student told or has in their homework, and
-        for a question of their exam."""
+    def _told_in_a_story(self, said: str) -> tuple[str, ModuleType] | tuple[None, None]:
+        """The sum of two prices, the change of a payment (``prices.asked``) or the mean
+        (``means.asked``) that a reply ends by asking, and what read it. None for what the
+        student told or has in their homework, and for a question of their exam."""
         if self._asks_of_the_exam(said):
-            return None
-        operation = prices.asked(said, self._language)
-        if operation is None:
-            return None
-        theirs = self._told_by_the_student()
-        return None if prices.is_theirs(said, theirs, self._language) else operation
+            return None, None
+        for reader in (prices, means):
+            expression = reader.asked(said, self._language)
+            if expression is not None:
+                theirs = self._told_by_the_student()
+                its_own = not reader.is_theirs(said, theirs, self._language)
+                return (expression, reader) if its_own else (None, None)
+        return None, None
+
+    def _asks_a_part(self, exercise: OpenExercise) -> bool:
+        """Whether the tutor asked last for a part of ``exercise``, which code took from a
+        story: «¿cuántos soles hay?», «¿cuánto suman?». An answer to it is no try."""
+        if self._of_a_story is None or self._of_a_story[0] != exercise.id:
+            return False
+        said = self._said_since_the_student(shown=False)
+        asked = answers.asked_computation(said, self._language)
+        if asked is not None and answers.value(asked) == answers.value(exercise.expression):
+            return False
+        return bool(self._of_a_story[1].asks_a_part(said, self._language))
 
     def _drawn_to_count(self) -> Mapping[str, object] | None:
         """The drawing up, None while another, or none, is on its way there."""
@@ -4199,16 +4215,13 @@ class Tutor(Agent):
         the exercise is posed again; or what the tutor said and showed since
         the student's last message names numbers other than the exercise's
         own and its steps' (``answers.names_other_numbers``), or asks for a part of a
-        story of prices («¿cuántos soles hay?», ``prices.asks_a_part``). The student's
+        story (``_asks_a_part``). The student's
         reply answers that, and is left to the model, whose own check still
         reaches the platform when it may be a step (``_is_left_behind``)."""
         return (
             exercise.aside
             or exercise.id == self._posed_elsewhere
-            or (
-                exercise.id == self._of_prices
-                and prices.asks_a_part(self._said_since_the_student(shown=False), self._language)
-            )
+            or self._asks_a_part(exercise)
             or (
                 answers.names_other_numbers(
                     answers.without_the_denied(

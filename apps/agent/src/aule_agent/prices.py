@@ -167,20 +167,37 @@ def asks_a_part(said: str, language: str) -> bool:
     wrong, is none to the whole."""
     if asked(said, language) is not None:
         return False
-    text = _PRICE.sub(" # ", _read(said, language))
-    at = text.rfind("?")
-    if _SETS_A_PART.search(text[at + 1 :]):
+    told, question, after = last_question(_PRICE.sub(" # ", _read(said, language)))
+    if sets_a_part(after):
         return True
-    if at < 0:
+    if not question:
         return False
-    start = max(text.rfind(mark, 0, at) for mark in "¿.!?:") + 1
-    question, told = text[start:at], text[:start]
     if _A_PART.search(question):
         return True
     words = set(re.findall(r"[a-z]+", _AS_AN_OPERATION.sub(" ", question, count=1)))
     whole = _BOTH.search(question) or _OF_CHANGE.search(question)
     known = _SAYS_OF_BOTH | _SAYS_OF_CHANGE | {*re.findall(r"[a-z]+", told), "la"}
     return not (words <= _AGAIN or (whole and words <= known))
+
+
+def asks_again(question: str) -> bool:
+    """Whether a question only asks for the result again, whatever the exercise."""
+    return _AGAIN.issuperset(re.findall(r"[a-z]+", question))
+
+
+def sets_a_part(said: str) -> bool:
+    """Whether what the tutor says with no question, or after it, sets a part of the work."""
+    return _SETS_A_PART.search(said) is not None
+
+
+def last_question(text: str) -> tuple[str, str, str]:
+    """What comes before the last question of a ``text``, the question, and what comes after
+    it: all of the text when it asks none."""
+    at = text.rfind("?")
+    if at < 0:
+        return "", "", text
+    start = max(text.rfind(mark, 0, at) for mark in "¿.!?:") + 1
+    return text[:start], text[start:at], text[at + 1 :]
 
 
 def _read(said: str, language: str) -> str:
