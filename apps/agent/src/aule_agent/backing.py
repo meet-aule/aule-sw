@@ -155,6 +155,10 @@ class State:
     misread: granted.Misread | None = None
     # What the student said in the turn it answers.
     words: str = ""
+    # Over a chart of bars (``chart_tables``): whether it may be of a page of the student's,
+    # which may have a table of its own; and whether this turn was refused one of its numbers.
+    page: bool = False
+    table_refused: bool = False
 
 
 @dataclass(frozen=True)
@@ -325,26 +329,46 @@ def _unseen(sentences: tuple[str, ...], state: State) -> tuple[str, str] | None:
     and its name ("" and "something" when they name none), or None when it
     shows it. A diagram drawn by parts may show anything, and what the exam's
     question names is on its card: «volvamos a la pregunta de la torta». Over a chart of
-    bars, so is what it counts («las pizzas del lunes»), and «la tabla» is the chart, but
-    for a student who wants a table (``chart_tables``)."""
+    bars, so is what it counts («las pizzas del lunes»), but for one said to be drawn or
+    told by its parts; and «la tabla» is the chart, but for a student who wants a table or
+    has one on their page (``chart_tables``)."""
     showing = state.showing
     if showing == "diagram":
         return None
     read = [plain(sentence) for sentence in sentences]
     on_its_card = {stem(word) for word in re.findall(r"\w+", plain(state.question))}
     on_the_chart = chart_tables.words_of(state.drawn)
-    if on_the_chart and not chart_tables.wanted(state.over, state.words):
+    if on_the_chart and not state.page and not chart_tables.wanted(state.over, state.words):
         read = [
             chart_tables.without_it(sentence)
-            if chart_tables.is_the_chart(sentence, state.drawn, state.language or "es")
+            if chart_tables.is_the_chart(
+                sentence, state.drawn, state.language or "es", refused=state.table_refused
+            )
             else plain(sentence)
             for sentence in sentences
         ]
 
     def in_words(found: re.Match[str]) -> str:
         said = {stem(word) for word in found[0].split()}
-        there = said <= on_its_card or (found[0].endswith("s") and said <= on_the_chart)
+        there = said <= on_its_card or (said <= on_the_chart and not _one_drawn(found))
         return "" if there and not _JUST_DRAWN.search(found.string[: found.start()]) else found[0]
+
+    def _one_drawn(found: re.Match[str]) -> bool:
+        # A chart may count the pieces themselves: «Porciones de pizza vendidas».
+        in_parts = any(
+            on_the_chart.isdisjoint(map(stem, re.findall(rf"\b{_PIECES}\b", part[0])))
+            for part in _IN_PARTS.finditer(found.string)
+        )
+        a_share = not found[0].endswith("s") and bool(
+            fractions_said(found.string)
+            or any(one.search(found.string) for one in (_SHARES, _MARKED, _LEFT))
+        )
+        return (
+            in_parts
+            or a_share
+            or _DREW_IT.search(found.string[: found.start()]) is not None
+            or _IT_WAS_DRAWN.match(found.string[found.end() :]) is not None
+        )
 
     for kind, words, name, shown_by in _SUBJECTS:
         if on_its_card or on_the_chart:
@@ -496,6 +520,23 @@ _COUNTED_BAR = re.compile(
     rf"(?:and |y |with |con |of which |de las cuales )?(?P<shaded>{_PART_COUNT}) "
     rf"(?:(?:of them|de ellas|{_PIECES}) )?(?:(?:is|are|esta|estan) )?"
     r"(?:shaded|painted|colou?red|(?:sombread|pintad|coloread)[oa]s?)\b"
+)
+# Of a thing that a chart counts: one that is drawn, and not the bar that stands for it. It
+# is told by its parts («partida en ocho», "three slices", «una parte de la pizza»), said to
+# be drawn, before it or after it, or, when it is a single one, told by a share of it.
+_IN_PARTS = re.compile(
+    rf"\b(?:(?:dividid|partid|cortad)[oa]s? en|(?:split|cut|divided) (?:into|in)"
+    rf"|{_PART_COUNT} (?:equal )?{_PIECES}|{_PIECES} (?:de (?:la|una|esta)|of (?:the|a|this)))\b"
+)
+_SHARES = re.compile(
+    r"\b(?:fraccion(?:es)?|fractions?|iguales|equal|enter[oa]|whole"
+    r"|(?:en|in|into) (?:mitades|medios|tercios|cuartos|quintos|sextos|octavos|partes"
+    r"|halves|thirds|fourths|quarters|fifths|sixths|eighths|parts)"
+    r"|(?:mitad|medio|tercio|cuarto|quinto|half|third|fourth|quarter|fifth) (?:de|of))\b"
+)
+_DREW_IT = re.compile(r"\b(?:dibuj[eo]|puse|muestro|mostre|drew|drawn|put up)(?: \w+){1,2} $")
+_IT_WAS_DRAWN = re.compile(
+    r" (?:que (?:yo )?(?:te )?(?:dibuj[eo]|puse|hice|mostre)|(?:that )?i (?:drew|made|put up))\b"
 )
 _EVERY_PART = re.compile(rf"\b(?:cada|each|every)(?: \w+){{0,4}} {_PIECES}\b")
 _ONE_PART = re.compile(
