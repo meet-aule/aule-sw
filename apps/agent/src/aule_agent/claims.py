@@ -39,7 +39,7 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from itertools import combinations, islice, pairwise, takewhile
 
-from . import answers, equal_groups, praise
+from . import answers, denials, equal_groups, praise
 from .answers import stem
 from .closing import SENTENCE, plain
 
@@ -826,8 +826,14 @@ def _just_told(text: str, asks: re.Match[str], before: Sequence[_Item]) -> bool:
     )
 
 
-def _read(text: str, language: str, at_hand: Sequence[_Item] = ()) -> _Read:
+def _read(
+    text: str, language: str, at_hand: Sequence[_Item] = (), *, their_turn: bool = False
+) -> _Read:
+    """What a text states. Of ``their_turn``, the one to verify, a number that it
+    says it is not («no es 20») is left out: it is no result."""
     text, spelled = answers.in_digits(text, language)
+    if their_turn:
+        text = denials.left_without(text)
     text = _with_signs(_lines_apart(text))
     items = tuple(_known(_item(found), text, language) for found in _ITEM.finditer(text))
     # Two numbers that answer two operations are two answers: "56. Espera, 12".
@@ -1101,7 +1107,10 @@ def check(
     said_before = [_read(line, language) for line in theirs]
     # The operations a lone number may be the result of, the learner's own last.
     before = [*left_open, *(item for line in said_before for item in line.items if item.operation)]
-    read = _read(words, language, before)
+    read = _read(words, language, before, their_turn=True)
+    denies = len(_NUMBERS.findall(read.text)) < len(
+        _NUMBERS.findall(answers.in_digits(words, language)[0])
+    )
     words = read.text
     left_out = answers.value(leave) if leave else None
     found: list[tuple[int, Fact]] = []
@@ -1230,6 +1239,7 @@ def check(
             verified.add(start)
     whole = (
         len(found) <= MAX_FACTS
+        and not denies
         and all(item.start in verified for item in read.items)
         and not answers.mentions_quantity(re.sub(r"\d+", " ", words), language)
     )

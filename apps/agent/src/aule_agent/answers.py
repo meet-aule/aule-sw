@@ -28,6 +28,8 @@ from itertools import pairwise
 from math import gcd
 from typing import Literal
 
+from . import denials
+
 Kind = Literal["help", "answer", "unclear_amount", "left"]
 
 # The longest text the platform takes as an answer.
@@ -360,12 +362,18 @@ def to_check(
     checker while ``expression`` is the exercise open. ``asked`` is what the
     tutor said of that exercise, None when it is not at hand: a number with a
     unit that is not in it stays with the model. ``last`` is what the tutor
-    said just before: a result it said itself is only repeated."""
+    said just before: a result it said itself is only repeated. A number that they
+    deny is none, and of «no es 20, es 25» only the 25 is sent."""
+    said = in_digits(words, language)[0]
+    if (left := denials.left_without(said)) != said:
+        if not _NUMBER.search(left):
+            return Reading(None, "left", False)
+        words = re.sub(r"[\s,;:.]*;[\s,;:.]*", ", ", left).strip(" ,")
     reading = _offered(words, expression, language, asked)
     if reading.kind == "left":
         told = f"{asked or ''} {last}"
-        if (said := _worked_out(words, expression, language, asked, told)) is not None:
-            reading = replace(reading, said=said, kind="answer")
+        if (result := _worked_out(words, expression, language, asked, told)) is not None:
+            reading = replace(reading, said=result, kind="answer")
     if reading.kind == "answer":
         number, plain = value(expression), _plain(in_digits(words, language)[0])
         percent = not _OF_PERCENTS.search(_plain(f"{asked or ''} {expression}")) and any(
