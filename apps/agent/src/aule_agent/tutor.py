@@ -6623,7 +6623,8 @@ class Tutor(Agent):
             # The claim only: never what the reply said.
             logger.info("a reply was asked again", extra={"claim": said.claim})
             raise AskAgain(said.note, tool=said.tool)
-        if said is not written and not asking.asks(said):
+        if said is not written and "?" not in said:
+            # «Ahora te toca una tabla» is left, which asks for nothing.
             said = self._asks_for_the_cell(written, state) or said
         if said is not written:
             # Counts only: what was left out is never logged.
