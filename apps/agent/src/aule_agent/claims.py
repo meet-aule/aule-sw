@@ -2296,6 +2296,7 @@ def result_beside_its_working(words: str, expression: str, told: str, language: 
         or "¿" in text
         or read.instead
         or _NOT_IT.search(beside)
+        or denials.left_without(read.text) != read.text
         or equal_groups.of_others(beside)
         or equal_groups.takes_back(beside)
         or answers.mentions_quantity(beside, language)

@@ -31,6 +31,13 @@ DENIED = [
     ("es", "no es 20, ¿verdad?"),
     ("es", "no son 20, no sé"),
     ("es", "no es veinte"),
+    # «Ah no, es 20» is heard the same, and «20 no es 25» compares the two.
+    ("es", "24, ah no es 20"),
+    ("es", "20 no es 25"),
+    ("es", "20, no creo que sea 20"),
+    ("es", "no es 4n + 2"),
+    ("es", "no son 20 soles con 50"),
+    ("es", "no son veinte soles con 50 céntimos"),
     ("en", "it's not 20"),
     ("en", "I don't think it's 20"),
     ("en", "I don't think 4 times 5 is 20"),
@@ -50,10 +57,12 @@ ANOTHER = [
     ("es", "no es 25, es 20", "es 20", True),
     ("es", "no, no es 25, son 20", "no, son 20", True),
     ("es", "no es 15 ni 25, es 20", "es 20", True),
+    ("es", "4 por 5 es 20, no es 25", "20", True),
     ("en", "it's not 20, it's 25", "it's 25", False),
     ("en", "it's not 25, it's 20", "it's 20", True),
     ("en", "I don't think it's 25, it's 20", "it's 20", True),
     ("en", "not 25, 20", "20", True),
+    ("en", "20, not 25", "20", True),
 ]
 # A «no» that denies nothing of the number, and what goes of it with the exercise open.
 AS_BEFORE = [

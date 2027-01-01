@@ -13,10 +13,16 @@ import re
 
 from .closing import plain
 
-_NUMBER = r"\d+(?:[.,/]\d+)*(?:\s*%|\s+(?:por\s+ciento|percent|mil)\b)?"
-# Not the first number of an operation, nor of an amount that goes on.
+# An amount said in two parts is one: «2 soles con 50 céntimos», "4 dollars and 30 cents".
+_IN_TWO = (
+    r"\d+(?:\s+[a-z]+)?\s+(?:con|with)\s+\d+(?:\s+(?!es\b|son\b|it\b)[a-z]+)?"
+    r"|\d+\s+(?:sol(?:es)?|dollars?|dolar(?:es)?|euros?|pesos?)\s+(?:y|and)\s+\d+"
+    r"\s+(?:centimos?|centavos?|cents?)"
+)
+_NUMBER = rf"(?:{_IN_TWO}|\d+(?:[.,/]\d+)*(?:\s*%|\s+(?:por\s+ciento|percent|mil)\b)?)"
+# Not the first number of an operation, nor of an amount that goes on, nor the 4 of «4n».
 _ALONE = (
-    r"(?![\d.,/]*\d|\s*[-+*/:×÷=−·%]|\s*x\s*\d|\s+(?:\d|de\s+\d|por|mas|menos|entre|dividido|sobre|y\s+medi[oa]"
+    r"(?![\d.,/]*\d|[a-z]|\s*[-+*/:×÷=−·%]|\s*x\s*\d|\s+(?:\d|de\s+\d|por|mas|menos|entre|dividido|sobre|y\s+medi[oa]"
     r"|plus|minus|times|divided|over|and\s+a\s+half)\b)"
 )
 _AN_OPERATION = (
@@ -55,6 +61,15 @@ _AFTER_IT = re.compile(
     # «25 no, 20».
     r"|\s+(?:no|not)(?=\s*[.,;:]\s*[^?¿\n]*\d))"
 )
+# A number said right before the denial, and what makes it doubtful too (``_in_doubt``).
+_RIGHT_BEFORE = re.compile(
+    rf"(?<![\d.,/])(?:(?:es|son|it\s*['’]?\s*s)\s+)?{_NUMBER}(?![a-z])"
+    r"(?:[\s.,;:…-]+(?:no|ah|ay|oh|eh|uy|perdon|espera|digo|wait|sorry|y|pero|and|but))*[\s.,;:…-]*$"
+)
+_MAY_CORRECT = re.compile(r"no\s+(?:(?:me|te|le|nos)\s+)?(?:es|son|sera|seran|dan?|salen?)\b")
+# What the result of an operation comes after: «4 por 5 es 20, no es 25».
+_WORKED_OUT = re.compile(r"\d\s*(?:=|es|son|dan?|hacen|is|are|makes?|gives?|equals?)?\s*$")
+_DIGITS = re.compile(r"\d+(?:[.,/]\d+)*")
 # A number that stands after one of these is the last of an operation: «4 por 5 no es».
 _OF_AN_OPERATION = re.compile(
     r"(?:[-+*/:×÷−·]|\b(?:x|por|mas|menos|entre|plus|minus|times|by|over))\s*$"
@@ -65,17 +80,36 @@ _MARK = re.compile(r"[.,;:!?¡¿\n…]")
 
 def left_without(text: str) -> str:
     """``text``, in digits, with each number that it denies blanked out with the words that
-    deny it, as long as it was: a mark stands in their place."""
+    deny it and the number left in doubt by them, as long as it was: a mark stands in their
+    place."""
     said = plain(text)
     if len(said) != len(text):
         return text
     for pattern in (_BEFORE_IT, _AFTER_IT):
         for found in pattern.finditer(said):
-            if not (_asked(said, found) or _OF_AN_OPERATION.search(said[: found.start()])):
-                blank = ";".ljust(found.end() - found.start())
-                text = f"{text[: found.start()]}{blank}{text[found.end() :]}"
+            start = found.start()
+            if _asked(said, found) or _OF_AN_OPERATION.search(said[:start]):
+                continue
+            before = _RIGHT_BEFORE.search(said[:start])
+            if before is not None and _in_doubt(said, before, found[0]):
+                start = before.start()
+            text = f"{text[:start]}{';'.ljust(found.end() - start)}{text[found.end() :]}"
         said = plain(text)
     return text
+
+
+def _in_doubt(said: str, before: re.Match[str], denial: str) -> bool:
+    """Whether the number said right before a denial is no clear answer either: «24, ah no
+    es 18» may be «ah no, es 18», «13/4 no es 2/3» compares the two and «20, no creo que sea
+    20» takes it back. Not the result of an operation that they worked out."""
+    first = said[: before.start()]
+    if _OF_AN_OPERATION.search(first) or _WORKED_OUT.search(first):
+        return False
+    return (
+        _MAY_CORRECT.match(denial) is not None
+        or _MARK.search(_DIGITS.sub("", before[0])) is None
+        or not {*_DIGITS.findall(before[0])}.isdisjoint(_DIGITS.findall(denial))
+    )
 
 
 def _asked(said: str, found: re.Match[str]) -> bool:
