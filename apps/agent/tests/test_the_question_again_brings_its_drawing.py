@@ -8,7 +8,7 @@ from dataclasses import replace
 import pytest
 from test_a_way_out_for_who_is_stuck import over
 from test_review import BOXES, CAKE
-from test_who_asks_to_hear_it_again import CHART, HINT, PETS, TELLS, told
+from test_who_asks_to_hear_it_again import CHART, HINT, PETS, TELLS
 from test_written import hears, no_wait  # noqa: F401
 
 from aule_agent import board_refresh, said_again
@@ -136,6 +136,7 @@ def test_a_power_with_the_request_is_the_answer_it_is_alone(question, answer, ne
 
 async def test_and_the_screen_marks_it():
     tutor, _, marked = over(TWOS, CAKE)
-    goes_on = f"¡Muy bien! Vamos con la pregunta 5. {CAKE.text}"
-    await told(tutor, "Es 2 a la 8, ¿me repites la pregunta?", goes_on)
+    # One more like it comes before the next question, as after any right answer.
+    says = "¡Muy bien, 2 a la 8! Y esta, ¿cómo se escribe 3 × 3 × 3 × 3 en una potencia?"
+    assert await hears(tutor, "Es 2 a la 8, ¿me repites la pregunta?", says) == says
     assert len(marked) == 1

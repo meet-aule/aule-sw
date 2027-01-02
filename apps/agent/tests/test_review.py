@@ -44,7 +44,7 @@ from aule_agent.review import (
 )
 from aule_agent.script import Reviewed
 from aule_agent.tutor import NOT_ENDED, SESSION_CLOSING, SHOWN, STOP_ASKED, OpenExercise, Tutor
-from aule_agent.written import Written
+from aule_agent.written import AGAIN, Written
 
 
 @pytest.fixture(autouse=True)
@@ -766,8 +766,10 @@ def test_saying_the_question_was_asked_already_still_goes_on(language, said):
 
 async def test_the_question_they_ask_to_see_again_is_the_one_they_answer():
     tutor, _, marked = reviewing(BOXES, CAKE)
-    await spoken(tutor, Session(), "¿Me muestras otra vez esa pregunta?")
-    assert AT_HAND.format(3) in await reads(tutor)
+    asks = "¿Me muestras otra vez esa pregunta?"
+    await spoken(tutor, Session(), asks)
+    # Code says it: the model is not asked.
+    assert await replying(tutor, Model(), asks) == AGAIN[0].format(BOXES.text)
     await spoken(tutor, Session(), "Son 24.")
     assert REACHED.format(3) in await reads(tutor) and len(marked) == 1
 
