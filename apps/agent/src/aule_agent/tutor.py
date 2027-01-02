@@ -2393,6 +2393,8 @@ class Tutor(Agent):
         if line := self._goes_on_in_the_exam(turn):
             return line
         goes_on = turn.goes_on or turn.refused or turn.has_chosen or self._due_of_the_exam(turn)
+        if not goes_on and turn.review and turn.review.done and turn.review.unwanted:
+            return self._takes_up_what_they_want(turn)
         return self._goes_on_line(turn) if goes_on else reply("declined", self._language)
 
     def _goes_on_in_the_exam(self, turn: _Turn) -> str:
@@ -2703,7 +2705,7 @@ class Tutor(Agent):
         # That it happened only: never the question nor what was said.
         logger.info("the tutor skipped ahead in the exam", extra={"drawn": drawn is not None})
         behind = review.goes_to_one_left(said, self._language)
-        if behind and review.reached and review.news != "reached":
+        if behind and (review.done or (review.reached and review.news != "reached")):
             return NOT_THAT_ONE
         return review.go_on
 
@@ -7438,6 +7440,9 @@ class Tutor(Agent):
             )
         if said and (instead := self._written_instead(turn, said)):
             return instead
+        if said and turn.review is not None and turn.review.done:
+            if turn.review.goes_to_one_left(said, self._language):
+                return self._goes_with_what_they_want(turn)
         # What the model asks after drawing something else is about that.
         if said and turn.review is not None and not self._drew:
             review = turn.review.confirmed_by(said, self._language)
@@ -7488,6 +7493,26 @@ class Tutor(Agent):
             said = theirs
         said = self._says_it_is_right(turn, self._short(without_our_checks(said)))
         return self._with_what_comes_next(turn, said)
+
+    def _goes_with_what_they_want(self, turn: _Turn) -> str:
+        """What is said in place of a reply that goes back to a question they left, or offers
+        to, with nothing of the exam still to come: it is asked again once."""
+        again = not turn.asked_again
+        # That it happened only: never the question nor what was said.
+        logger.info("a reply went back to a question they left", extra={"again": again})
+        if again:
+            turn.asked_again = True
+            raise AskAgain(NOT_THAT_ONE)
+        if self._drew:
+            return reply("look_at_screen", self._language)
+        return self._takes_up_what_they_want(turn)
+
+    def _takes_up_what_they_want(self, turn: _Turn) -> str:
+        """The fixed line for who left a question, with nothing of the exam still to come:
+        never that question, nor what was said just before."""
+        ways, last = next_step.LINES[self._language]["theirs"], self._last_line()
+        turn.then = next(way for way in ways if not last.endswith(way))
+        return f"{self._due_of_the_exam(turn)} {turn.then}".strip()
 
     def _without_offers(self, turn: _Turn, written: str) -> str:
         """The reply without the model's own offers to stop, once the student said no

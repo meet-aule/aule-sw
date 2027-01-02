@@ -483,9 +483,10 @@ problem that the tutor made up, with other numbers, is no such turn
 (`review.Review.answers_another`). Who plainly asks to leave the question leaves it in that
 turn, offered or not. From then on, and after a yes to the offer, one sentence of the exam's
 note says which ones they left and to go back only if they ask (`review.Review.unwanted`),
-and a reply that goes back is asked again, also once the next ones were solved
-(`review.NOT_THAT_ONE`). A yes to what the tutor's last line offered to do
-with them, as an example or a drawing (`next_step.takes_the_offer`), is none to the exam's next
+and a reply that goes back, or offers to, is asked again, also once the next ones were solved
+(`review.NOT_THAT_ONE`). With nothing of the exam left, the note asks for what they want to
+practice (`review.LEFT_TOO`), and a model that insists gives way to a line that takes it up.
+A yes to what the tutor's last line offered to do with them, as an example or a drawing (`next_step.takes_the_offer`), is none to the exam's next
 question: the exam stays where it was, and that turn's note says to give them that first
 (`review.THEY_SAID_YES`). Outside the exam,
 the second turn in a row with an end refused ends with a choice between a drawing and other
