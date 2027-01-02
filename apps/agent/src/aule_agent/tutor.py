@@ -639,14 +639,17 @@ _NOT_THE_WORK = tuple(key for key in REPLIES if key not in _OF_THE_WORK)
 _END_NEAR = ("primary_wrap_up", "primary_finish_exercise", "five_minutes_left", "two_minutes_left")
 
 
-# How long after an accepted turn a missing reply is reported. A reply normally
-# starts within four seconds; the model may have begun it before the turn was
-# accepted, hence the allowance.
-NO_REPLY_SECONDS = 15.0
+# How long after a turn the student may hear nothing before a fixed line goes on
+# (``_goes_on_if_nothing_is_heard``). A reply normally starts within four seconds; the
+# model may have begun it before the turn was accepted, hence the allowance.
+NO_REPLY_SECONDS = 10.0
 EARLY_REPLY_SECONDS = 5.0
-# How long one step of the model may take, the watchdog's time: a step not
-# over by then failed, as a request the model refused did.
-STEP_SECONDS = NO_REPLY_SECONDS
+# How long one step of the model may take: a step not over by then failed, as a
+# request the model refused did. The first try is given less, since a fixed line is
+# said before the next one: of 8,435 steps of test classes, one in a thousand took
+# over 1.7 seconds, and one in all over 5.
+FIRST_STEP_SECONDS = 5.0
+STEP_SECONDS = 15.0
 RAPPORT_RESPONSE_SECONDS = 4.0
 # How long a question about a story that nobody heard waits for the room to be
 # quiet before it is said: the student may be about to take the turn.
@@ -1867,6 +1870,8 @@ class Tutor(Agent):
         self._not_yet = not_yet
         self._notify = notify
         self._model_done_at = 0.0
+        # When the voice last began to say something (``_goes_on_if_nothing_is_heard``).
+        self._voiced_at = 0.0
         # The model's questions about stories said in this meeting: none is asked twice.
         self._followups: list[str] = []
         self._watches: set[asyncio.Task[None]] = set()
@@ -6480,14 +6485,16 @@ class Tutor(Agent):
         except BaseException:
             self._drop_early_reply()
             raise
-        self._in_background(self._report_a_missing_reply(time.monotonic()))
+        self._in_background(self._goes_on_if_nothing_is_heard(turn))
 
-    async def _report_a_missing_reply(self, accepted_at: float) -> None:
-        """Says in the log when an accepted turn got nothing back.
+    async def _goes_on_if_nothing_is_heard(self, turn: _Turn) -> None:
+        """Nobody is left in silence: when the voice said nothing since an accepted
+        turn, what was to be said is dropped and a fixed line goes on.
 
-        A session that goes quiet leaves no error behind; this is the trace of
-        where it stopped: before the model answered, or between it and the voice.
+        The log says where it stopped: before the model answered, or between it and the
+        voice. The page has a watch of its own for a tutor that cannot run this one.
         """
+        accepted_at = time.monotonic()
         await asyncio.sleep(NO_REPLY_SECONDS)
         answered = self._model_done_at >= accepted_at - EARLY_REPLY_SECONDS
         try:
@@ -6495,11 +6502,33 @@ class Tutor(Agent):
         except RuntimeError:
             # The session ended while waiting: there is nobody left to answer.
             return
-        if not answered or state == "thinking":
-            logger.warning(
-                "no reply after an accepted turn",
-                extra={"seconds": NO_REPLY_SECONDS, "model_answered": answered, "state": state},
-            )
+        if (answered and state != "thinking") or self._voiced_at >= accepted_at:
+            return
+        logger.warning(
+            "no reply after an accepted turn",
+            extra={"seconds": NO_REPLY_SECONDS, "model_answered": answered, "state": state},
+        )
+        # Nothing is said to who is talking or leaving, nor with the voice off (a teacher
+        # leads the class), nor in a first meeting, whose questions have their own watch
+        # (``_ask_owed``).
+        if turn is not self._turn or turn.end_asked or self._given_up or self._first_session:
+            return
+        if self._floor_taken or self.session.user_state == "speaking":
+            return
+        if self.session.output.audio is None or not self.session.output.audio_enabled:
+            return
+        await self._interrupt(wait=UNCUT_WAIT_SECONDS)
+        if turn is self._turn:
+            await self._says(self._after_a_silence(turn))
+
+    def _after_a_silence(self, turn: _Turn) -> str:
+        """What is said in place of a reply that never came: that they are right when code
+        knows it, with what comes next; else the question still open, or to say it again."""
+        then = self._goes_on_in_the_exam(turn)
+        if not then and turn.answered_right:
+            then = self._goes_on_line(turn)
+        then = then or self._open_question or reply("say_it_again", self._language)
+        return f"{reply('got_stuck', self._language)} {then}"
 
     async def typed(self, text: str) -> SpeechHandle | None:
         """A message typed instead of spoken.
@@ -6534,6 +6563,7 @@ class Tutor(Agent):
         # conversation another. Made before the gates, it goes before the check.
         written = message.model_copy(deep=True, update={"id": utils.shortuuid("item_")})
         self._note_reported(turn, written.id)
+        self._in_background(self._goes_on_if_nothing_is_heard(turn))
         return self.session.generate_reply(user_input=written)
 
     def _meanwhile(self) -> str:
@@ -6619,6 +6649,7 @@ class Tutor(Agent):
         # The board is read for the reply, which may draw the next exercise.
         await self._read_board(turn)
         await self._catches_up(turn)
+        self._in_background(self._goes_on_if_nothing_is_heard(turn))
         self.session.generate_reply(user_input=message)
 
     async def _answered_on_the_board(self, turn: _Turn) -> list[llm.ChatItem]:
@@ -7202,6 +7233,7 @@ class Tutor(Agent):
             async for frame in mascot_voice.spoken(frames, self._voice_pitch):
                 if first:
                     first = False
+                    self._voiced_at = time.monotonic()
                     if held is not None and held.first_audio is not None:
                         # The voice's own time, from the moment it got the text.
                         took("tts_ttfb", held.first_audio)
@@ -7226,7 +7258,7 @@ class Tutor(Agent):
     ) -> AsyncIterable[llm.ChatChunk | str]:
         """One step of the model, as it reaches the voice (``_said``).
 
-        A step that fails, or is not over within ``STEP_SECONDS``, is asked
+        A step that fails, or is not over in time (``FIRST_STEP_SECONDS``), is asked
         once more after a fixed line, so the student is not left in silence.
         One that fails again, or in a way no retry changes, gives the model up
         for the session, which closes with a fixed line (``_failed``). Nothing
@@ -7431,8 +7463,10 @@ class Tutor(Agent):
                         ),
                         took,
                     )
+                # Less for the first try, while the line said before the next is due.
+                seconds = FIRST_STEP_SECONDS if self._hold_on_due else STEP_SECONDS
                 said = self._said(
-                    _in_time(stream, STEP_SECONDS), tools, took, tool_start, state=state, short=True
+                    _in_time(stream, seconds), tools, took, tool_start, state=state, short=True
                 )
                 failure: Exception | None = None
                 try:

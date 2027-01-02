@@ -29,7 +29,7 @@ from aule_agent import tutor
 from aule_agent.replies import REPLIES
 
 FAST = Delays(scale=0.05)
-# The step's time in these sessions, instead of the watchdog's fifteen seconds.
+# The time of each step in these sessions, instead of five seconds and fifteen.
 STEP_SECONDS = 1.0
 END = "/v1/agent/session/end"
 REPLY = "Muy bien, cuéntame cómo lo pensaste."
@@ -108,12 +108,12 @@ def run(trouble: Any, turns: int, plans: dict[int, TurnPlan] | None = None) -> R
 
 @pytest.fixture(scope="module")
 def step_seconds() -> Iterator[None]:
-    saved = tutor.STEP_SECONDS
-    tutor.STEP_SECONDS = STEP_SECONDS
+    saved = tutor.FIRST_STEP_SECONDS, tutor.STEP_SECONDS
+    tutor.FIRST_STEP_SECONDS = tutor.STEP_SECONDS = STEP_SECONDS
     try:
         yield
     finally:
-        tutor.STEP_SECONDS = saved
+        tutor.FIRST_STEP_SECONDS, tutor.STEP_SECONDS = saved
 
 
 @pytest.fixture(scope="module")

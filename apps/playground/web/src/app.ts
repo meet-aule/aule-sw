@@ -35,6 +35,9 @@ import { inBold } from "./emphasis.ts";
 import { soundContext } from "./sound-context.ts";
 import { notYet, rightSound } from "./answer-sounds.ts";
 import { TutorGone } from "./tutor-gone.ts";
+import { ReplyWatch } from "./reply-watch.ts";
+import { playRecording, stopClip } from "./question-voice.ts";
+import { SESSION_CLIPS, type SessionClip } from "./contracts/voice.ts";
 import { setupHandoff, TEACHER } from "./teacher-handoff.ts";
 import { browserFamily, followLink } from "./link-stats.ts";
 import { seeYou } from "./class-days.ts";
@@ -309,6 +312,58 @@ const tutorGone = new TutorGone<RecoveryResponse>({
     if (GOOD_ENDINGS.has(answer.end_reason)) void sayGoodbye(languageOf(language));
   },
 });
+// Nobody is left in silence: a turn after which Aule is not heard (reply-watch.ts).
+const replies = new ReplyWatch({ silent: (times) => (times === 1 ? askToRepeat() : tutorSilent()) });
+// Aule's recorded lines for it, fetched as the session starts: by then there may be no network.
+let sessionClips: Record<SessionClip, Promise<ArrayBuffer | null>> | null = null;
+
+function keepSessionClips() {
+  const language = sessionLanguage();
+  const kept = ({ file }: { file: string }) =>
+    fetch(file).then((answer) => (answer.ok ? answer.arrayBuffer() : null)).catch(() => null);
+  sessionClips = { again: kept(SESSION_CLIPS.again[language]), silent: kept(SESSION_CLIPS.silent[language]) };
+}
+
+function sayRecorded(key: SessionClip) {
+  // A copy each time: decoding takes the bytes away.
+  playRecording(async () => new Response((await sessionClips?.[key])?.slice(0) ?? null, { status: 200 }), () => undefined);
+}
+
+/** Aule was not heard after the student's turn: its recorded voice asks for it again, and it is their turn. */
+function askToRepeat() {
+  if (!room || handoff.active || connectionLost) return;
+  report("no reply after a turn; asked again");
+  sayRecorded("again");
+  const line = item(SESSION_CLIPS.again[sessionLanguage()].text);
+  line.dataset.who = "tutor";
+  line.dataset.name = "Aule";
+  $("transcript").append(line);
+  followTranscript();
+  setTutorState("listening");
+}
+
+/** Nor after the next one: Aule's card says so, and «Intentar otra vez» starts another session. */
+function tutorSilent() {
+  if (!room || handoff.active || connectionLost || tutorLate) return;
+  report("no reply after two turns");
+  sayRecorded("silent");
+  tutorLate = true;
+  setTutorState("missing");
+  showIntro();
+  writeWords($("retry-session"), "retry");
+  $("retry-session").hidden = false;
+}
+
+/** Aule speaks: what the page was saying for it stops. */
+function tutorHeard() {
+  replies.heard();
+  stopClip();
+  if (!tutorLate || !tutorCame) return;
+  tutorLate = false;
+  hideKeepingFocus($("retry-session"), $("session-title"));
+  showIntro();
+}
+
 // The words for how a session ends or goes on, in that language unless another is given.
 const recoveryText = (key: string, language: string = sessionLanguage()) => recoveryMessage(key, language);
 
@@ -1767,6 +1822,7 @@ async function sendTyped(text: string, who: string) {
   progressiveBoard?.ask();
   try {
     await sending.localParticipant.sendText(text, { topic: CHAT_TOPIC });
+    replies.expect();
     // The session ended while the message was on its way: its words went with it.
     if (sending !== room) return true;
     // Typed words are not transcribed back, so the page writes them itself.
@@ -1814,8 +1870,9 @@ const boardAnswers = new BoardAnswers({
   send: async (answer) => {
     if (!room || !tutorIdentity) return null;
     try {
-      const reply = await room.localParticipant.performRpc({ destinationIdentity: tutorIdentity, method: ANSWER_RPC, payload: JSON.stringify(answer) });
-      return replyOf(reply);
+      const reply = replyOf(await room.localParticipant.performRpc({ destinationIdentity: tutorIdentity, method: ANSWER_RPC, payload: JSON.stringify(answer) }));
+      if (reply?.accepted) replies.expect();
+      return reply;
     } catch {
       return null;
     }
@@ -2195,6 +2252,7 @@ function watchTutor(participant: Participant) {
   if (participant.attributes[BOARD_RPC] === "1") progressiveBoard?.enable();
   if (!tutorCame) tutorArrived();
   const state = participant.attributes[AGENT_STATE] ?? "initializing";
+  if (state === "speaking") tutorHeard();
   setTutorState(state);
   // A tutor that looks at a photo the child chose says so (contracts/photo).
   const pictures = participant.attributes["aule.photos"];
@@ -2457,6 +2515,8 @@ async function startTalking() {
   if (sounds && sounds.state !== "running") sounds.resume().catch(() => undefined);
   if (!handoff.active) progressiveBoard?.ask();
   const generation = ++turnGeneration;
+  replies.hold();
+  stopClip();
   talking = true;
   // Keep even a long press within the bridge's ten second phrase.
   if (handoff.active) teacherTimer = window.setTimeout(() => void stopTalking(), 9300);
@@ -2487,6 +2547,8 @@ async function startTalking() {
       talking = false;
       stopTalkMeter();
       showTalk();
+      // A tutor that does not answer the press will not answer the turn either.
+      if (asking === "tutor") replies.expect();
       if (!connectionLost) {
         // For the log, the error's kind only: which half failed and its name or code.
         report(`talk not started: ${asking} ${errorText(error, "name") ?? "Error"} ${Reflect.get(Object(error), "code") ?? ""}`);
@@ -2508,7 +2570,12 @@ async function stopTalking(method = "end_turn") {
   closingTurn = true;
   const generation = turnGeneration;
   // Let go: the coach looks at the hold as it was, before the tail.
-  if (method === "end_turn") coachAfter(performance.now() - heldAt, talkVoice);
+  if (method === "end_turn") {
+    const held = performance.now() - heldAt;
+    coachAfter(held, talkVoice);
+    // Counted from here, and not once the tutor took the turn: one that cannot run never does.
+    if (!handoff.active) replies.expect(held);
+  }
   stopTalkMeter();
   showTalk();
   const speaking = room;
@@ -2634,7 +2701,7 @@ function tutorMissing() {
  */
 function showIntro(starting: boolean | "returned" = false) {
   if (tutorLate) {
-    write($("session-title"), recoveryText("missing_title"));
+    write($("session-title"), recoveryText(tutorCame ? "silent_title" : "missing_title"));
     write($("session-intro"), recoveryText("tutor_missing"));
   } else {
     if (firstSession) writeWords($("session-title"), "intro_title");
@@ -3790,6 +3857,8 @@ function teardown({ quiet = false } = {}) {
   clearInterval(clock);
   clearTimeout(tutorTimer);
   tutorGone.stop();
+  replies.heard();
+  stopClip();
   // Nothing of this session's photo of the homework, its sheet or its phone's code stays.
   homework.reset();
   homeworkReady = false;
@@ -4344,7 +4413,7 @@ $("end-yes").addEventListener("click", () => {
 // close (startSession), since the platform starts no other until then.
 $("retry-session").addEventListener("click", () => {
   const id = sessionId;
-  if (tutorCame || !teardown({ quiet: true })) return;
+  if ((tutorCame && !tutorLate) || !teardown({ quiet: true })) return;
   if (id) ending = sessionAction("end", { session_id: id }).then(() => {}, () => {});
   back();
 });
@@ -4435,6 +4504,7 @@ const sessionTools = setupSessionTools($, sessionLanguage, {
 });
 // A session shows with its tools away, and their words in its language.
 onShow("session", () => {
+  keepSessionClips();
   sessionTools.reset();
   boardDock.reset();
 });

@@ -582,7 +582,7 @@ test("a session Aule never came to ends saying so, and «Intentar otra vez» clo
   const goodbyes: string[] = [];
   const asked: string[] = [];
   const state = {
-    $: elements(), sessionId: null, tutorCame: false, room: null,
+    $: elements(), sessionId: null, tutorCame: false, tutorLate: false, room: null,
     // As teardown() does: leaving forgets that Aule came.
     leave: (line: string) => { said.push(line); state.tutorCame = false; },
     endedMessage, sessionRequest: () => ({ language: "es" }),
@@ -616,6 +616,10 @@ test("a session Aule never came to ends saying so, and «Intentar otra vez» clo
   state.tutorCame = true;
   state.$("retry-session").listeners.click();
   assert.deepEqual(asked, []);
+  // Unless it stopped answering (reply-watch.ts).
+  state.tutorLate = true;
+  state.$("retry-session").listeners.click();
+  assert.deepEqual(asked, ["teardown quiet=true", "end attempt", "back"]);
 });
 
 test("the talk coach waits for a working connection, a ready tutor, held turns, microphone and a free notice", () => {

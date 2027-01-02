@@ -279,6 +279,8 @@ class World:
         # it may raise what the API answers instead (``refusal``) or never
         # return, as a request that hangs.
         self.model_trouble: Callable[[dict[str, Any]], Awaitable[None]] | None = None
+        # The same for the voice, before the audio of each sentence.
+        self.voice_trouble: Callable[[str], Awaitable[None]] | None = None
         self.speaker = Speaker(self)
         self.stt = FakeSTT(self)
         self.vad = FakeVAD(self)
@@ -730,6 +732,8 @@ class FakeVoiceStream(tts.SynthesizeStream):
                     started = True
                 self._mark_started()
                 world.voiced.append((time.time(), sentence.token))
+                if world.voice_trouble is not None:
+                    await world.voice_trouble(sentence.token)
                 await asyncio.sleep(world.delays.scaled(world.delays.voice_first_audio, world.rng))
                 world.made.append((time.time(), sentence.token))
                 for frame in self._voice.frames_for(sentence.token):

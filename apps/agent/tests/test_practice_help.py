@@ -30,7 +30,7 @@ from aule_agent.tutor import OpenExercise, Tutor
 
 @pytest.fixture(autouse=True)
 def no_watch(monkeypatch):
-    monkeypatch.setattr(Tutor, "_report_a_missing_reply", AsyncMock())
+    monkeypatch.setattr(Tutor, "_goes_on_if_nothing_is_heard", AsyncMock())
 
 
 @pytest.mark.parametrize("route", [spoken, typed])

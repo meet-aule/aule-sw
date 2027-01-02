@@ -1052,6 +1052,7 @@ export default {
     service_full: "Aule is full right now; try again in a few minutes.",
     missing_title: "Aule couldn't make it",
     tutor_missing: "It's not your fault.",
+    silent_title: "Aule stopped answering",
     no_tutor: "Aule didn't make it to this session, so it doesn't count.",
   },
 
