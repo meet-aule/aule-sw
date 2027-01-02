@@ -161,6 +161,51 @@ GUESSES = [
     ),
 ]
 
+# After what they did, «tú solo» is «alone» with more words behind it too.
+ALONE = [
+    (
+        "Te corregiste tú solo al contar las columnas, buen trabajo.",
+        "Te corregiste por tu cuenta al contar las columnas, buen trabajo.",
+    ),
+    ("Lo sacaste tú solo en la tabla.", "Lo sacaste por tu cuenta en la tabla."),
+    ("Sumaste las filas tú solo y muy rápido.", "Sumaste las filas por tu cuenta y muy rápido."),
+    ("Lo viste tú solo cuando dibujaste.", "Lo viste por tu cuenta cuando dibujaste."),
+    ("Lo lograste tú solo porque contaste.", "Lo lograste por tu cuenta porque contaste."),
+    ("Ya has contado tú solo en la barra.", "Ya has contado por tu cuenta en la barra."),
+    ("Te diste cuenta tú solo al restar.", "Te diste cuenta sin ayuda al restar."),
+    ("Fuiste tú solo en la última fila.", "Fuiste tú en la última fila."),
+]
+
+# Only the sentence about words stays, with what goes with it.
+BESIDE_WORDS = [
+    (
+        'Tranquila, al inicio cuesta. El color del sol es "yellow". '
+        "¿Cuál de las dos palabras te suena más?",
+        'No te preocupes, al inicio cuesta. El color del sol es "yellow". '
+        "¿Cuál de las dos palabras te suena más?",
+    ),
+    (
+        "¡Muy bien, campeona! Esa palabra rima con gato. ¿Estás lista para otra?",
+        "¡Muy bien! Esa palabra rima con gato. ¿Vamos con otra?",
+    ),
+    (
+        "¿Estás listo? Vamos a leer una oración.",
+        "¿Empezamos? Vamos a leer una oración.",
+    ),
+    (
+        "Lo hiciste tú sola.\nAhora busca otra palabra.",
+        "Lo hiciste por tu cuenta.\nAhora busca otra palabra.",
+    ),
+    (
+        "Tranquilo. No te preocupes por las sílabas.",
+        "Con calma. No te preocupes por las sílabas.",
+    ),
+    (
+        "¿Estás cansada? Lee esta oración. Estás cansada. ¿Cuál es el adjetivo?",
+        "¿Te cansaste? Lee esta oración. Estás cansada. ¿Cuál es el adjetivo?",
+    ),
+]
+
 # What is said as the model wrote it.
 STAYS = [
     # «Solo» that is only.
@@ -171,6 +216,10 @@ STAYS = [
     "¿Puedes hacerlo solo con sumas?",
     "Inténtalo solo con las unidades.",
     "Llegaste solo a 12.",
+    "Sumaste solo en la primera fila.",
+    "Contaste bien y tú solo en la última fila fallaste.",
+    "Hazlo tú solo cuando termine la música.",
+    "Lo hiciste tú solo al final.",
     # Of things, and of others.
     "Haz una lista de números.",
     "¿Lista de números o tabla?",
@@ -201,6 +250,14 @@ STAYS = [
     "Rosa le dice a Luis: ¿estás seguro?",
     "En «estás cansada», ¿cuál es el adjetivo?",
     "¿Cuál palabra va aquí: estás cansada o estás cansado?",
+    # What goes with a sentence about words: before it, after it, and given by it.
+    "Estás cansada. ¿Cuál es el adjetivo?",
+    "Ponlo en femenino. Estás cansado.",
+    "¿Cuál oración va bien? a) Estás cansada. b) Estás cansado.",
+    "¿Cuál oración va bien?\n- Estás cansada\n- Estás cansado",
+    "Lee esta oración. ¿Estás lista?",
+    "Completa la siguiente frase:\n¿Estás lista?",
+    'Estás cansada es "you are tired". ¿Cuál de las dos palabras es nueva?',
     # No sure way to put them.
     "Si estás cansada o aburrida, dime.",
     "¿Estás lista o cansada?",
@@ -225,7 +282,19 @@ def test_what_guesses_is_put_so_that_it_suits_anybody(written, said):
     assert suits(written) == said
 
 
-@pytest.mark.parametrize(("written", "said"), GUESSES)
+# Regression: #1059. «Te corregiste tú solo al contar» was taken for «only».
+@pytest.mark.parametrize(("written", "said"), ALONE)
+def test_alone_after_what_they_did_is_put_with_more_words_behind_it(written, said):
+    assert suits(written) == said
+
+
+# Regression: #1059. One «palabras» left «Tranquila, …», two sentences before, as written.
+@pytest.mark.parametrize(("written", "said"), BESIDE_WORDS)
+def test_what_is_said_to_them_beside_an_exercise_about_words_is_put(written, said):
+    assert suits(written) == said
+
+
+@pytest.mark.parametrize(("written", "said"), GUESSES + ALONE + BESIDE_WORDS)
 def test_what_was_put_once_stays(written, said):
     assert suits(said) == said
 
