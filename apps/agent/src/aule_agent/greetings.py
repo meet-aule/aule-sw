@@ -92,6 +92,7 @@ def greeting(
     session_number: int | None = None,
     session_zero: bool = False,
     review: Reviewed | None = None,
+    offer: bool = False,
 ) -> str:
     """The greeting for this session.
 
@@ -99,11 +100,15 @@ def greeting(
     sessions in a row never open the same way; without it, one at random. Every
     one says that the tutor is an AI; the first session (number 0) also says
     that the family gets a summary, and a session zero asks what they like. One
-    that goes over a question of an exam (``review``) asks about it.
+    that goes over a question of an exam (``review``) asks about it. Before the
+    ``offer`` of a practice nothing is asked, as the offer is the question.
     """
     plain, named = _HELLO[language]
     hello = named.format(name=name) if name else plain
     introduction = _INTRODUCTION[language].format(tutor=tutor)
+    if offer:
+        first = _FIRST_SESSION[language] if session_zero or session_number == 0 else ""
+        return " ".join(filter(None, (hello, introduction, first)))
     if review is not None:
         look, thought, start = _EXAM_REVIEW[language]
         first = _FIRST_SESSION[language] if session_number == 0 else ""

@@ -9,7 +9,7 @@ use sea_orm::{
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-use super::{Bank, Phase, Progress, Runner, Want};
+use super::{Bank, Phase, Progress, Reading, Runner};
 use crate::auth::Session;
 use crate::entity::{attempt, child, session};
 use crate::error::{ApiError, ApiResult};
@@ -150,24 +150,24 @@ fn restore<'a>(state: &'a AppState, start: Option<Value>) -> ApiResult<Runner<'a
 
 // As in the first meeting, read only unresolved speech before taking the lock.
 // update rechecks the revision, active session and care response after the await.
-async fn understand(state: &AppState, room: &Session, text: &str, revision: u64) -> ApiResult<Want> {
+async fn understand(state: &AppState, room: &Session, text: &str, revision: u64) -> ApiResult<Reading> {
     if !state.intents.on() || !room.engine || text.trim().is_empty() || text.chars().count() > 500 {
-        return Ok(Want::Other);
+        return Ok(Reading::default());
     }
     let Some(row) = session::Entity::find_by_id(room.id).one(&state.db).await? else {
-        return Ok(Want::Other);
+        return Ok(Reading::default());
     };
     if row.status != "active" || !row.engine || row.learning_erased {
-        return Ok(Want::Other);
+        return Ok(Reading::default());
     }
     let runner = restore(state, row.engine_start)?;
     if runner.progress.revision != revision
         || !runner.needs_reading(text)
         || super::super::first::care(&state.db, room.id).await?
     {
-        return Ok(Want::Other);
+        return Ok(Reading::default());
     }
-    let Some(child_id) = row.child_id else { return Ok(Want::Other) };
+    let Some(child_id) = row.child_id else { return Ok(Reading::default()) };
     let Some(name) = child::Entity::find_by_id(child_id)
         .select_only()
         .column(child::Column::Nickname)
@@ -175,11 +175,11 @@ async fn understand(state: &AppState, room: &Session, text: &str, revision: u64)
         .one(&state.db)
         .await?
     else {
-        return Ok(Want::Other);
+        return Ok(Reading::default());
     };
     let words = normalizar(text);
     if normalizar(&name).split_whitespace().any(|n| words.split_whitespace().any(|w| w == n)) {
-        return Ok(Want::Other);
+        return Ok(Reading::default());
     }
     Ok(runner.understand(&state.intents, text).await)
 }
@@ -192,7 +192,7 @@ async fn update(
 ) -> ApiResult<Value> {
     let reading = match answer {
         Some((text, revision, false)) if !cared => understand(state, room, text, revision).await?,
-        _ => Want::Other,
+        _ => Reading::default(),
     };
     let db = state.db.begin().await?;
     let row = session::Entity::find_by_id(room.id)
@@ -265,7 +265,13 @@ pub(crate) async fn step(state: &AppState, room: &Session) -> ApiResult<Value> {
     if row.status == "ended" || row.learning_erased {
         return Err(ApiError::Conflict("practice is not active"));
     }
-    let runner = restore(state, row.engine_start)?;
+    let mut runner = restore(state, row.engine_start)?;
+    // The screen draws them again, and under a clue they answer nothing.
+    let options = if runner.progress.clue_asked {
+        None
+    } else {
+        runner.opening().turn.lines.pop().and_then(|line| line.choices)
+    };
     let p = &runner.progress;
     let card=(p.phase==Phase::Question).then(|| {
         let task=runner.task();
@@ -275,7 +281,7 @@ pub(crate) async fn step(state: &AppState, room: &Session) -> ApiResult<Value> {
     let now = when::now();
     let mut step = json!({"stage":p.phase,"route":[],"progress":null,"card":card,
         "elapsed_seconds":(now-row.started_at.unwrap_or(now)).whole_seconds().max(0),"closed":p.phase==Phase::Stopped});
-    if let Some(options) = runner.opening().turn.lines.last().and_then(|l| l.choices.as_ref()) {
+    if let Some(options) = options {
         step["choices"] = json!(options);
     }
     Ok(step)

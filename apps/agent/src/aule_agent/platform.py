@@ -467,7 +467,7 @@ class Platform:
             self._practice_revision = None
         else:
             self._practice_revision = revision
-        return replace(written, resume=resume)
+        return replace(written, resume=resume, greets=opening and revision == 0)
 
     async def leave_practice(self) -> bool:
         """Hand a request to work on a photo back to the ordinary tutor."""

@@ -21,9 +21,13 @@ use std::collections::BTreeSet;
 use super::{Line, Turn, choices};
 use crate::learning::NewAttempt;
 use bank::{Program, Route, Task};
-use understand::Want;
+use understand::{Given, Reading, Want};
 
 const QUESTIONS: usize = 3;
+// Turns not understood in one step before the class goes on without them.
+const UNCLEAR: u8 = 3;
+// The program's buttons accept or refuse the practice, not an answer said back.
+const CONFIRM: [&str; 2] = ["Sí", "No"];
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -36,6 +40,8 @@ enum Phase {
 }
 
 /// No speech, transcripts, expected answers, family data or generated text.
+/// `pending` is the answer said back to the learner until they confirm it: a
+/// number in digits or an option as written.
 #[derive(Deserialize, Serialize)]
 struct Progress {
     skill: String,
@@ -50,7 +56,12 @@ struct Progress {
     thinking: bool,
     #[serde(default)]
     after_clue: bool,
+    /// The last thing asked is a clue, so the question's options answer nothing.
+    #[serde(default)]
+    clue_asked: bool,
     unknown: u8,
+    #[serde(default)]
+    pending: Option<String>,
     declined: bool,
 }
 
@@ -76,7 +87,9 @@ impl Progress {
             quiet: 0,
             thinking: false,
             after_clue: false,
+            clue_asked: false,
             unknown: 0,
+            pending: None,
             declined: false,
         }
     }
@@ -146,6 +159,7 @@ impl Reply {
             && p.index < QUESTIONS - 1
             && p.hints < 2
             && !p.thinking
+            && p.pending.is_none()
             && self.turn.converse.is_none()
             && !self.turn.lines.is_empty()
         {
@@ -167,7 +181,7 @@ impl<'a> Runner<'a> {
         self.route.tasks.iter().find(|t| &t.id == key).expect("validated progress")
     }
 
-    fn prompt(&self, out: &mut Reply) {
+    fn prompt(&mut self, out: &mut Reply) {
         let lines = &self.program.lineas;
         let buttons = |keys: [&str; 2]| choices(&keys.map(|k| self.program.lectores[k][0].clone()));
         let line = match self.progress.phase {
@@ -182,7 +196,15 @@ impl<'a> Runner<'a> {
                 line.choices = buttons(["next", "repeat"]);
                 line
             }
-            Phase::Question => self.task().question(),
+            Phase::Question => {
+                self.progress.clue_asked = false;
+                let mut line = self.task().question();
+                if let (Some(answer), Some(confirm)) = (&self.progress.pending, lines.get("confirm")) {
+                    line.say = confirm.replace("{answer}", &self.task().aloud(answer));
+                    line.choices = choices(&CONFIRM.map(String::from));
+                }
+                line
+            }
             Phase::Released => return,
             Phase::Stopped => {
                 out.turn.closed = true;
@@ -192,7 +214,7 @@ impl<'a> Runner<'a> {
         out.turn.lines.push(line);
     }
 
-    fn opening(&self) -> Reply {
+    fn opening(&mut self) -> Reply {
         let mut out = Reply::empty();
         self.prompt(&mut out);
         out
@@ -200,6 +222,7 @@ impl<'a> Runner<'a> {
 
     fn release(&mut self, out: &mut Reply, declined: bool) {
         self.progress.phase = Phase::Released;
+        self.progress.pending = None;
         self.progress.declined = declined;
         if declined {
             out.say(&self.program.lineas["decline"])
@@ -207,10 +230,50 @@ impl<'a> Runner<'a> {
     }
 
     fn answer(&mut self, raw: &str, care: bool) -> Reply {
-        self.respond(raw, care, Want::Other)
+        self.respond(raw, care, Reading::default())
     }
 
-    fn respond(&mut self, raw: &str, care: bool, reading: Want) -> Reply {
+    /// A yes or a no to the answer said back, with no other answer in the turn.
+    fn confirmed(&self, raw: &str) -> Option<bool> {
+        let pending = self.progress.pending.as_ref()?;
+        let cleaned = normalizar(raw);
+        let first =
+            raw.split(['.', ',', ';', ':', '!', '¡', '?', '¿']).map(normalizar).find(|s| !s.is_empty())?;
+        let says = |key: &str, button: &str| {
+            [&cleaned, &first]
+                .into_iter()
+                .any(|said| self.program.matches(key, said) || *said == normalizar(button))
+        };
+        let yes = says("yes", CONFIRM[0]);
+        let only = || self.task().said(raw, self.program).named.iter().all(|answer| answer == pending);
+        ((yes || says("no", CONFIRM[1])) && (cleaned == first || only())).then_some(yes)
+    }
+
+    /// An answer they may be giving, to say back. After a clue it has to be
+    /// named: any other words are for what the clue asks.
+    fn doubtful(&self, raw: &str, given: Given) -> Option<String> {
+        let said = self.task().said(raw, self.program);
+        let answer = match given {
+            Given::Unread => said.result,
+            Given::Nothing => None,
+            Given::Maybe(answer) | Given::Sure(answer) => Some(answer),
+        }?;
+        (!self.progress.after_clue || said.named.contains(&answer)).then_some(answer)
+    }
+
+    /// Whether the turn answers the question right, when the rules alone can tell.
+    fn settled(&self, raw: &str) -> Option<bool> {
+        if self.progress.phase != Phase::Question {
+            return None;
+        }
+        match self.confirmed(raw) {
+            Some(true) => self.task().right(self.progress.pending.as_ref()?),
+            Some(false) => None,
+            None => self.task().grade(raw, self.program),
+        }
+    }
+
+    fn respond(&mut self, raw: &str, care: bool, reading: Reading) -> Reply {
         let mut out = Reply::empty();
         let lines = &self.program.lineas;
         let cleaned = normalizar(raw);
@@ -219,6 +282,8 @@ impl<'a> Runner<'a> {
             return self.opening();
         }
         self.progress.revision += 1;
+        let (confirmed, settled) = (self.confirmed(raw), self.settled(raw));
+        self.progress.pending = None;
         if care || heard("stop") {
             self.progress.phase = Phase::Stopped;
             if !care {
@@ -238,14 +303,21 @@ impl<'a> Runner<'a> {
         }
         self.progress.quiet = 0;
         self.progress.thinking = false;
+        if confirmed == Some(false) {
+            return self.opening();
+        }
         // A literal answer takes priority over an instruction. For instance,
         // "no" can be a legitimate alternative on a question.
         let literal =
             self.progress.phase == Phase::Question && self.task().opciones.iter().any(|o| o == raw.trim());
-        let result =
-            (self.progress.phase == Phase::Question).then(|| self.task().grade(raw, self.program)).flatten();
-        // The model never supplies a result, advances a question or ends a session.
-        let want = if literal || result.is_some() { Want::Other } else { reading };
+        // The model only points at an answer they named. Code grades it, and
+        // the model never advances a question or ends a session. A wish to
+        // leave said along with it comes first.
+        let result = settled.or_else(|| match &reading.given {
+            Given::Sure(answer) if reading.want != Want::Leave => self.task().right(answer),
+            _ => None,
+        });
+        let want = if literal || result.is_some() { Want::Other } else { reading.want };
         if !literal && (heard("change") || want == Want::Leave) {
             self.release(&mut out, false);
             return out;
@@ -254,17 +326,16 @@ impl<'a> Runner<'a> {
             return self.opening();
         }
         match want {
-            Want::Clarify if self.progress.unknown == 0 && self.progress.index < QUESTIONS - 1 => {
-                self.progress.unknown = 1;
-                return Reply::aside("practice_choose", None);
-            }
             Want::Wait => {
                 self.progress.thinking = true;
                 return Reply::aside("practice_wait", None);
             }
             Want::Ask => return Reply::aside("practice_ask", None),
-            Want::Listen if self.progress.phase != Phase::Offer => {
-                return if self.progress.phase == Phase::Question && self.task().reto {
+            // A sum told aloud may end in its result: that is asked back below.
+            Want::Listen
+                if self.progress.phase == Phase::Question && !matches!(reading.given, Given::Maybe(_)) =>
+            {
+                return if self.task().reto {
                     Reply::aside("practice_wait", None)
                 } else {
                     Reply::aside("practice_listen", None)
@@ -281,35 +352,35 @@ impl<'a> Runner<'a> {
                     match self.progress.unknown {
                         1 => return Reply::aside("practice_example", Some(self.route.example.clone())),
                         2 => return Reply::aside("practice_locate", None),
-                        _ => self.release(&mut out, false),
+                        _ => self.move_on(&mut out),
                     }
-                } else if heard("yes") || heard("next") || heard("help") || want == Want::Ready {
-                    self.progress.unknown = 0;
-                    self.progress.phase =
-                        if self.progress.phase == Phase::Offer { Phase::Example } else { Phase::Question };
-                    self.prompt(&mut out);
+                } else if self.progress.phase == Phase::Example
+                    || heard("yes")
+                    || heard("next")
+                    || heard("help")
+                    || want == Want::Ready
+                {
+                    // The example asks for nothing that could be misunderstood.
+                    self.move_on(&mut out);
                 } else {
-                    self.clarify(&mut out);
+                    self.unclear(&mut out, None);
                 }
             }
             Phase::Question => {
                 let task = self.task();
                 let help = !literal && (heard("help") || want == Want::Help);
                 let skip = !literal && heard("skip");
+                let doubtful = if result.is_none() { self.doubtful(raw, reading.given) } else { None };
                 if skip {
                     out.say(&lines["skip"]);
                     self.advance(&mut out, false);
-                } else if help && (task.reto || self.progress.hints == 2) {
-                    // Stop measuring. Let the tutor work through the obstacle
-                    // with them instead of reading the answer or moving on.
-                    self.release(&mut out, false);
-                } else if !help && result == Some(false) && self.progress.after_clue {
+                } else if !help && self.progress.after_clue && result != Some(true) && doubtful.is_none() {
                     // They may be answering the small step in the clue. Return
                     // to the original question once, without marking it wrong.
                     self.progress.after_clue = false;
                     self.prompt(&mut out);
                 } else if !help && result.is_none() {
-                    self.clarify(&mut out);
+                    self.unclear(&mut out, doubtful);
                 } else {
                     self.progress.unknown = 0;
                     if !help && result == Some(true) {
@@ -325,17 +396,13 @@ impl<'a> Runner<'a> {
                         // An exit check measures the first response only.
                         // Teaching resumes after it, never during the check.
                         if task.reto || self.progress.hints == 2 {
-                            if self.progress.tried {
-                                out.evidence = Some(self.attempt(false))
-                            }
-                            if let Some(solution) = &task.solucion {
-                                out.say(solution)
-                            }
-                            self.advance(&mut out, false);
+                            self.move_on(&mut out);
                         } else {
                             let index = usize::from(self.progress.hints);
                             self.progress.hints += 1;
                             self.progress.after_clue = true;
+                            // The tutor's own words for a clue end on the question.
+                            self.progress.clue_asked = false;
                             if want == Want::Help || (help && index == 1) {
                                 return Reply::aside(
                                     "practice_clue",
@@ -346,8 +413,10 @@ impl<'a> Runner<'a> {
                             if index == 1 {
                                 out.say(&self.route.mistake)
                             }
+                            self.progress.clue_asked = true;
                             let mut hint = task.question();
                             hint.say = task.pistas[index].clone();
+                            hint.choices = None;
                             out.turn.lines.push(hint);
                         }
                     }
@@ -358,13 +427,48 @@ impl<'a> Runner<'a> {
         out
     }
 
-    fn clarify(&mut self, out: &mut Reply) {
-        self.progress.unknown += 1;
-        if self.progress.unknown >= 2 {
-            self.release(out, false);
-        } else {
+    /// Asks again, saying back the answer they may have given. After a few
+    /// times the practice goes on, or ends here if they never accepted it.
+    fn unclear(&mut self, out: &mut Reply, answer: Option<String>) {
+        self.progress.pending = answer.filter(|_| self.program.lineas.contains_key("confirm"));
+        let asks_back = self.progress.pending.is_some();
+        self.progress.unknown = self.progress.unknown.saturating_add(1);
+        // An answer to say back on the last turn still gets its yes or no.
+        if self.progress.unknown >= UNCLEAR + u8::from(asks_back) {
+            self.progress.pending = None;
+            return if self.progress.phase == Phase::Offer {
+                self.release(out, false)
+            } else {
+                self.move_on(out)
+            };
+        }
+        // What they then stand by is their answer, not a step of the clue.
+        self.progress.after_clue &= !asks_back;
+        if !asks_back {
             out.say(&self.program.lineas["unsure"]);
         }
+        if asks_back || (self.progress.phase == Phase::Question && self.progress.unknown > 1) {
+            self.prompt(out);
+        }
+    }
+
+    /// On to the next step. A question left unsolved has its solution told.
+    fn move_on(&mut self, out: &mut Reply) {
+        self.progress.unknown = 0;
+        self.progress.phase = match self.progress.phase {
+            Phase::Offer => Phase::Example,
+            Phase::Example => Phase::Question,
+            _ => {
+                if self.progress.tried {
+                    out.evidence = Some(self.attempt(false))
+                }
+                if let Some(solution) = &self.task().solucion {
+                    out.say(solution)
+                }
+                return self.advance(out, false);
+            }
+        };
+        self.prompt(out);
     }
 
     fn attempt(&self, solved: bool) -> NewAttempt {

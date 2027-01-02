@@ -494,24 +494,54 @@ versions. Keep the package in place until rooms using it have drained.
   the student's grade. A newer independent success, a guardian correction or
   a decline in the last session can displace it. There is no automatic offer
   at an open first meeting.
-- An accepted offer presents a worked example on the board. Two practice
+- The offer opens the class. Before it, the agent says hello, that the tutor is
+  an AI and, in a first session, that the family gets a summary. A class joined
+  again after the student has answered leaves that out.
+- An accepted offer presents a worked example on the board. Whatever is said of
+  it goes on to the first question, unless it asks for something. Two practice
   items can each give two hints. A separate check uses the first response.
   Correct after help earns the same partial credit as assisted tutor work.
   Skips, silence and unreadable answers supply no evidence. A care response
-  stops the script. A request to work on a photo, a decline or a change of
-  subject returns control to the ordinary tutor in the same room.
+  stops the script. A request to work on a photo, a decline, a change of
+  subject or silence returns control to the ordinary tutor in the same room.
+  Not being understood never does, once the offer is accepted.
 
 A short pause during an exercise can prompt one offer of help after 25
 seconds. Explicit thinking time suppresses the offer, including on reconnect.
-After two clues, a further request for help returns the turn to the regular
-tutor without disclosing the key or scoring a request. A request for help
-during the independent check ends that check without credit.
+After two clues, a further request for help tells the solution and goes on to
+the next question. A wrong try before it is stored as unsolved. The request
+itself is never scored. During the independent check it tells the solution and
+ends the practice without credit.
 
-Answers and explicit commands use the local readers. When configured, Jev
-can interpret other gated speech from the stage and the utterance. A reading
-cannot supply evidence. The platform rechecks care and the current revision
-before using it. The agent accepts a teaching aside only for the next revision,
-using the approved example or a single released clue. No new setting is needed.
+Answers and explicit commands use the local readers. A sentence is graded when
+it gives one result, in doubt or not ("creo que es 12, ¿no?"). When it names
+several, or asks about one, Jev chooses which of them is the final answer, from
+the stage, the utterance and the answers named in it. It never sees the right
+one, and the platform does the grading. Its choice counts from 0.70 when one
+answer was named and nothing else was asked, and from 0.90 otherwise. An answer
+that is still uncertain, or any while Jev is unavailable, is said back with the
+optional line `confirm` (`{answer}` is its place), over a plain yes and no, and
+counts only after a yes. The voice gets each line
+as written, so an answer with marks goes there in words: the option's first
+reading in `lecturas`, or the number ("3/8" is "tres octavos"). A program
+without that line asks again with `unsure`. After three unclear turns a
+question has its solution told. An offer they have not accepted returns control
+to the tutor and is not counted as declined.
+
+A clause that only one option has names that option ("son 7 y queda 2" for
+"Falta 1. Son 7 y queda 2"). When a sentence names none, or only a part of one,
+Jev chooses among all the options on the screen and is not told which is right.
+Where the unit of a key names a part, "3 octavos" and "3/8" both give the 3 of
+a key in "octavos".
+
+A clue asks a small question of its own, so the options stay off the screen
+until the main question is asked again. Words after a clue that give no right
+or doubtful answer to the main question return to it, and nothing is counted.
+
+When configured, Jev also reads what other gated speech asks for, in the same
+request. The platform rechecks care and the current revision before using a
+reading. The agent accepts a teaching aside only for the next revision, using
+the approved example or a single released clue. No new setting is needed.
 
 The manifest may declare `tasks.path` and `tasks.grades`. Each listed grade
 requires a corresponding lowercase JSON file in that directory, with
@@ -524,7 +554,7 @@ requires two distinct practice items and two alternate exit items (`reto`).
 An item supplies an exact numerical key or tappable alternatives, two hints
 and a solution. A numeric answer may include the complete unit in `unidad`,
 even when that unit contains several words. The loader checks both variants.
-The evaluator records `practice-v2` for this reader. Home activities and
+The evaluator records `practice-v3` for this reader. Home activities and
 open tasks cannot be scored or selected.
 See the [synthetic contract tests](tests/support/skill_practice.rs).
 
@@ -533,8 +563,9 @@ marked `skill_practice` includes a revision. Each answer must carry the
 revision of the prompt the agent showed. A stale request replays the current
 prompt. An explicit `resume` hands the room back to the tutor. Only the
 platform can authorize this transition. The progress record holds task IDs,
-phase and counters. Checked evidence and progress commit in the same
-transaction. The usual transcript and memory consents still apply.
+phase, counters and, until the next turn, the answer waiting for a yes. Checked
+evidence and progress commit in the same transaction. The usual transcript and
+memory consents still apply.
 
 ### Guided first meeting
 

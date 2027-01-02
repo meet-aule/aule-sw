@@ -5,10 +5,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path};
 
 use aule_core::texto::normalizar;
+use math_check::Heard;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::super::{Line, answer::Answer, choices, visuals};
+use super::super::{
+    Line,
+    answer::{Answer, Said},
+    choices, visuals,
+};
 use super::board::Board;
 use crate::learning::{CheckedItem, Skill, is_grade, is_slug};
 
@@ -113,13 +118,18 @@ impl Program {
         }
         for key in [
             "offer", "ready", "check", "right", "assisted", "retry", "help", "unsure", "decline", "finish",
-            "revisit", "stop", "skip",
+            "revisit", "stop", "skip", "confirm",
         ] {
-            if !self.lineas.get(key).is_some_and(|s| {
-                fits(s, 220)
-                    && (key != "offer" || s.contains("{skill}"))
-                    && !s.replace(if key == "offer" { "{skill}" } else { "" }, "").contains(['{', '}'])
-            }) {
+            let slot = match key {
+                "offer" => "{skill}",
+                "confirm" => "{answer}",
+                _ => "",
+            };
+            // Programs written before the engine could ask back have no such line.
+            let valid = self.lineas.get(key).map_or(key == "confirm", |s| {
+                fits(s, 220) && s.contains(slot) && !s.replace(slot, "").contains(['{', '}'])
+            });
+            if !valid {
                 return Err(format!("invalid practice line {key}"));
             }
         }
@@ -193,47 +203,97 @@ impl Task {
         }
     }
 
-    pub fn grade(&self, text: &str, program: &Program) -> Option<bool> {
-        if !self.eligible() {
-            return None;
-        }
-        let answer = Answer {
+    fn answer(&self) -> Answer<'_> {
+        Answer {
             respuesta: self.canonical(),
             opciones: &self.opciones,
             lecturas: &self.lecturas,
             acepta: &[],
-        };
+        }
+    }
+
+    /// The part the unit names, if it does: 8 for "octavos".
+    fn part(&self) -> Option<String> {
+        let unit = self.unidad.as_ref().filter(|_| self.opciones.is_empty())?;
+        let key = self.canonical();
+        match math_check::hear_result(&format!("{key} {unit}"), crate::exercise::notation("es")) {
+            Heard::Number { text, .. } if !key.contains('/') => Some(text.split_once('/')?.1.to_owned()),
+            _ => None,
+        }
+    }
+
+    /// How many of those parts a number heard is: three for "3/8". Its value
+    /// says nothing of them, as "8 cuartos" are not the 2 of a key in "cuartos".
+    fn parts<'t>(&self, heard: &'t str) -> Option<&'t str> {
+        let (count, part) = heard.split_once('/')?;
+        (count.bytes().all(|b| b.is_ascii_digit()) && self.part()? == part).then_some(count)
+    }
+
+    fn words<'t>(&self, text: &'t str) -> &'t str {
         let mut words = text.trim();
         if self.opciones.is_empty() {
             words = words.strip_prefix("S/").unwrap_or(words).trim();
-            if let Some(unit) = &self.unidad {
+            if let Some(unit) = self.unidad.as_ref().filter(|_| self.part().is_none()) {
                 words = without_unit(words, unit);
             }
         }
-        // During a conversation a number can be the source of confusion.
-        // Require a result, or an explicit option, before accepting evidence.
-        if words.split_whitespace().nth(1).is_some() && !self.opciones.iter().any(|o| o == words) {
-            let normalized = normalizar(words);
-            let named = !self.opciones.is_empty()
-                && (self.lecturas.iter().flatten().any(|form| normalizar(form) == normalized)
-                    || (1..=4).any(|n| program.matches(&format!("posicion_{n}"), &normalized)));
-            if !named
-                && (words.contains(['?', '¿'])
-                    || !matches!(
-                        math_check::hear_result(words, crate::exercise::notation("es")),
-                        math_check::Heard::Number { .. }
-                    ))
-            {
-                return None;
-            }
+        words
+    }
+
+    /// Grades what the rules alone can tell is the answer.
+    pub fn grade(&self, text: &str, program: &Program) -> Option<bool> {
+        if !self.eligible() {
+            return None;
         }
-        answer.grade(words, &program.lectores)
+        let (answer, words) = (self.answer(), self.words(text));
+        let normalized = normalizar(words);
+        let whole = words.split_whitespace().nth(1).is_none()
+            || self.opciones.iter().any(|o| o == words)
+            || (!self.opciones.is_empty()
+                && (self.lecturas.iter().flatten().any(|form| normalizar(form) == normalized)
+                    || (1..=4).any(|n| program.matches(&format!("posicion_{n}"), &normalized))));
+        // During a conversation a number can be the source of confusion.
+        // Require a result before accepting evidence.
+        let said = answer.said(words, &program.lectores);
+        if !whole && !said.clear {
+            None
+        } else if let Some(count) = said.result.as_deref().and_then(|heard| self.parts(heard)) {
+            answer.right(count)
+        } else if whole || self.opciones.is_empty() {
+            answer.grade(words, &program.lectores)
+        } else {
+            answer.right(&said.result?)
+        }
+    }
+
+    /// The answers a turn may be giving, for when `grade` cannot tell.
+    pub fn said(&self, text: &str, program: &Program) -> Said {
+        self.answer().said(self.words(text), &program.lectores)
+    }
+
+    /// Whether an answer `said` names is right.
+    pub fn right(&self, named: &str) -> Option<bool> {
+        self.answer().right(self.parts(named).unwrap_or(named))
+    }
+
+    /// An answer `said` names, for the voice. It gets every line as written,
+    /// and may take "3/8" for a date or "1,250" for thousands. An answer with
+    /// marks is said in the option's authored words, or as a number in words.
+    pub fn aloud(&self, named: &str) -> String {
+        if named.chars().all(|c| c.is_alphabetic() || c.is_ascii_digit() || c == ' ') {
+            return named.to_owned();
+        }
+        let option = self.opciones.iter().position(|o| o == named);
+        let authored = option.and_then(|i| self.lecturas.get(i)?.first().cloned());
+        authored
+            .or_else(|| math_check::say::spanish_number(&named.replace(',', ".")))
+            .unwrap_or_else(|| named.to_owned())
     }
 
     pub fn checked(&self, hints: u8) -> CheckedItem {
         CheckedItem::new(
             &serde_json::to_vec(self).expect("serializable task"),
-            "practice-v2",
+            "practice-v3",
             i32::from(hints),
         )
     }

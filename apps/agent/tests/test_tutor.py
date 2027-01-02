@@ -1289,8 +1289,8 @@ class ScriptedEngine:
     for then, its answers to what is said, and its answer to every photo of
     the homework it is told about (None: it could not be told)."""
 
-    def __init__(self, opening=(), *replies, awaits=None, photo=None):
-        self._opening = Reply(lines=tuple(opening), awaits=awaits)
+    def __init__(self, opening=(), *replies, awaits=None, photo=None, greets=False):
+        self._opening = Reply(lines=tuple(opening), awaits=awaits, greets=greets)
         self.replies, self.photo = list(replies), photo
         # What it heard, in order: the student's words, and each photo's reading.
         self.heard = []
@@ -1328,6 +1328,49 @@ async def scripted_turn(tutor, session, text="tres cuartos"):
         except StopResponse:
             return False, updates
     return True, updates
+
+
+async def test_a_practice_opens_saying_the_tutor_is_an_ai_and_asks_only_its_offer():
+    summary = {"es": " Tu familia recibe un resumen", "en": " Your family gets a summary"}
+    for language, number, zero in (("es", 4, False), ("es", 0, False), ("en", 0, True)):
+        offer = Line("¿Hacemos tres ejercicios?")
+        tutor = Tutor(
+            language=language,
+            gates=ScriptedGates(ALLOW),
+            engine=ScriptedEngine([offer], greets=True),
+            student_name="Liam",
+            session_number=number,
+            session_zero=zero,
+        )
+        session = Session()
+
+        await enter(tutor, session)
+
+        hello, asked = (text for text, *_ in session.said)
+        usual = greeting(language, "Aule", "Liam", 4).rsplit(". ", 1)[0]
+        assert hello.startswith(usual) and "?" not in hello
+        assert (summary[language] in hello) is (number == 0)
+        assert asked == offer.say
+        # No question about their day waits for an answer.
+        assert not tutor._asked_their_day
+
+
+async def test_a_name_the_gate_stops_is_left_out_before_a_practice_too():
+    engine = ScriptedEngine([Line("¿Empezamos?")], greets=True)
+    stopped = ScriptedGates(Decision(Action.REDIRECT, "redirect"))
+    context = "The student's name is Nombremalo."
+    tutor = Tutor(
+        language="es", gates=stopped, engine=engine, student_name="Nombremalo", context=context
+    )
+    session = Session()
+
+    await enter(tutor, session)
+
+    assert [text for text, *_ in session.said] == [
+        "¡Hola! Mi nombre es Aule. Soy tu tutor de inteligencia artificial.",
+        "¿Empezamos?",
+    ]
+    assert "Nombremalo" not in tutor.instructions
 
 
 async def test_the_session_opens_with_the_engines_words_and_no_model():
