@@ -3885,11 +3885,12 @@ class Tutor(Agent):
                             asked=self._said_since_the_student(shown=False) if alone else None,
                             since=None if answers_a_line else self._asked_since(),
                         )
-                    if not (verified.facts or verified.unsure or another) and (
+                    if (claims.leaves_the_total(verified) and not another) and (
                         exercise is None or (off_it and not brought)
                     ):
                         total = self._total_of_groups(turn, words)
-                        verified, another = total if total.facts else verified, total.last
+                        if total.facts or not verified.facts:
+                            verified, another = total if total.facts else verified, total.last
                     verified = _said_exactly(verified, words, self._language)
                     if answers_a_line:
                         # What was asked is not at hand either: a right sum
