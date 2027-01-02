@@ -25,7 +25,7 @@ from fractions import Fraction
 from itertools import combinations
 from typing import Any, Literal
 
-from . import amounts, answers, asking, backing, board, claims, denials, visuals
+from . import amounts, answers, asking, backing, board, claims, denials, powers, visuals
 from .closing import SENTENCE, plain
 
 # The page's call when the student taps the button (worker.py).
@@ -95,7 +95,7 @@ def card(
     asked = answers.asked_computation(said, language)
     if not asked or _A_MEASURE.search(text):
         return None
-    return {"kind": "exercise", "lines": [f"{asked} = ?"]}
+    return {"kind": "exercise", "lines": [f"{powers.on_the_board(asked)} = ?"]}
 
 
 _LENGTH = r"(\d+(?:[.,]\d+)?)\s*(?:(cm|m|km|centimetros?|metros?|centimeters?|meters?)\b\s*)?"

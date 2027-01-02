@@ -2099,6 +2099,13 @@ _BECAUSE_TYPED = re.compile(
     r"\b(?:x|p|por)q\b|\bya que\b|(?<!¿)\bpor que\b(?![^.!]*\?)|\bsince\b", re.IGNORECASE
 )
 _THAT_TYPED = re.compile(r"\bq\b", re.IGNORECASE)
+_ONCE_MORE = r"(?:otra vez|de nuevo|again|once more)"
+# A number and little else: «3/8», «me sale tres octavos».
+_SHORT = (
+    r"(?:(?:me (?:sale|da)|es|son|it['’]?s|i (?:get|got)) )?"
+    r"(?:\d|(?:una?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez"
+    r"|one|two|three|four|five|six|seven|eight|nine|ten)\b)[\w/., ]{0,24}\W*"
+)
 # How they say that they hold on to what they said, and the same said the first time: «3/8
 # sigue siendo mayor», «sigo pensando que 3/8», «para mí es 3/8», "3/8 is still bigger".
 _HOLDS_ON = tuple(
@@ -2114,7 +2121,18 @@ _HOLDS_ON = tuple(
         (r"\b(?:for|to) me(?=,| (?:it|that|the|\d))", "i think"),
         (r"\bi keep (?:getting|saying|thinking)\b|\bi insist(?: (?:on|that))?\b", "i think"),
         (r"\bstill\b ?", ""),
+        # «Otra vez 3/8», «3/8 otra vez», «me sale otra vez 3/8», when that is all they say.
+        (rf"^\W*{_ONCE_MORE}[,:]? (?={_SHORT}$)", ""),
+        (rf"^(?={_SHORT}$)(?P<said>.*\w),? {_ONCE_MORE}(?=\W*$)", r"\g<said>"),
+        (rf"^(\W*(?:me (?:sale|da)|es|son|it['’]?s|i get)) {_ONCE_MORE} (?=\d)", r"\1 "),
     )
+)
+# A no to the tutor, and what they said before it: «no, sigue siendo 3/8».
+_NO_AND_THE_SAME = re.compile(
+    r"^\W*no+(?:,? no+)*[,.;:!]+ (?=(?:(?:me )?siguen? |sigo |insisto|(?:todav[ií]a|a[uú]n|igual) "
+    r"(?:es|son|creo|sigue|sigo) |para m[ií]\b|it['’]?s still |(?:i )?still |i (?:keep|insist) "
+    r"|(?:for|to) me\b))",
+    re.IGNORECASE,
 )
 _ASKS_IF_IT_IS_SO = re.compile(r"\b(?:no|verdad|cierto|right|isn['’]?t it) ?\?\W*$", re.IGNORECASE)
 
@@ -2123,6 +2141,7 @@ def _typed(words: str) -> str:
     """What is typed in short as it is said, less its laughs, and one way for
     every because: «así q es 24 jaja». And an answer held on to, as it is given."""
     said = _THAT_TYPED.sub("que", _BECAUSE_TYPED.sub("porque", _LAUGHS.sub(" ", words)))
+    said = _NO_AND_THE_SAME.sub("", said)
     return "".join(map(_as_given, SENTENCE.findall(said)))
 
 

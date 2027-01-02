@@ -82,9 +82,11 @@ from . import (
     next_step,
     not_yet,
     notice,
+    powers,
     prices,
     right_answer,
     said_again,
+    sequences,
     visuals,
 )
 from .experiments import Experiment
@@ -2147,6 +2149,8 @@ class Tutor(Agent):
                     return UNCHECKED
                 if self._turn_answered().to_show:
                     return board_refresh.ONLY_THE_BOARD
+                # `5 * 2 ** 8` is 5 * 2^8 here and for the platform.
+                expression = powers.written(expression)
                 async with self._checking:
                     before = checker.exercise
                     told = await checker.pose(
@@ -4263,9 +4267,9 @@ class Tutor(Agent):
         """The right answer in ``words`` to the problem that the tutor told last, which
         nothing else judges, ``verified`` being what they state in it: so many groups when
         nobody says that each has as many (``equal_groups.as_of_each``) and, over the
-        exam or with an exercise open, two prices or a mean. Over a question of the exam
-        still open, groups told in any way. Nothing for any other answer: what it is, is
-        for the model to say."""
+        exam or with an exercise open, two prices, a mean or the term of a sequence. Over a
+        question of the exam still open, groups told in any way. Nothing for any other
+        answer: what it is, is for the model to say."""
         exercise = self._checker.exercise if self._checker is not None else None
         over_it = turn.review is not None and turn.review.answers_another
         if verified is None:
@@ -4292,7 +4296,7 @@ class Tutor(Agent):
                     found = claims.of_a_product(verified, words, told, product, self._language)
         elif (over_it or exercise is not None) and not verified.facts:
             asked = self._said_since_the_student(shown=False)
-            sums = (reader.asked(asked, self._language) for reader in (prices, means))
+            sums = (reader.asked(asked, self._language) for reader in (prices, means, sequences))
             if sought := next(filter(None, sums), None):
                 reading = answers.to_check(words, sought, self._language, asked, asked)
                 if reading.kind == "answer" and reading.said is not None:
@@ -4831,12 +4835,13 @@ class Tutor(Agent):
         return None if drawn_groups.is_theirs(drawn, theirs, language) else product
 
     def _told_in_a_story(self, said: str) -> tuple[str, ModuleType] | tuple[None, None]:
-        """The sum of two prices, the change of a payment (``prices.asked``) or the mean
-        (``means.asked``) that a reply ends by asking, and what read it. None for what the
-        student told or has in their homework, and for a question of their exam."""
+        """The sum of two prices, the change of a payment (``prices.asked``), the mean
+        (``means.asked``) or the term of a sequence (``sequences.asked``) that a reply ends by
+        asking, and what read it. None for what the student told or has in their homework,
+        and for a question of their exam."""
         if self._asks_of_the_exam(said):
             return None, None
-        for reader in (prices, means):
+        for reader in (prices, means, sequences):
             expression = reader.asked(said, self._language)
             if expression is not None:
                 theirs = self._told_by_the_student()
@@ -4855,6 +4860,8 @@ class Tutor(Agent):
         asked = asked or reader.asked(said, self._language)
         if asked is not None:
             return answers.value(asked) != answers.value(exercise.expression)
+        if reader is sequences:
+            return sequences.asks_a_part(said, exercise.expression, self._language)
         return bool(reader.asks_a_part(said, self._language))
 
     def _drawn_to_count(self) -> Mapping[str, object] | None:
@@ -4878,12 +4885,15 @@ class Tutor(Agent):
     def _tells_it_in_groups(self, exercise: OpenExercise) -> bool:
         """Whether what the tutor asked last is ``exercise``, told as a story or
         drawn in equal groups, after what the one before came to: «Son 30 vasos.
-        Ahora otra: hay 4 mesas con 3 platos en cada una, …»."""
+        Ahora otra: hay 4 mesas con 3 platos en cada una, …». Or as the term of a
+        sequence, whose other terms and place are no other exercise's."""
         said = self._said_since_the_student(shown=False)
         product = equal_groups.told_alone(said, self._language) or drawn_groups.asked(
             said, self._drawn_to_count(), self._language
         )
-        return product is not None and answers.value(product) == answers.value(exercise.expression)
+        if product is None:
+            return sequences.asks_for_it(said, exercise.expression, self._language)
+        return answers.value(product) == answers.value(exercise.expression)
 
     def _stated(self, message: llm.ChatMessage) -> str:
         """A message of the student's as the homework verifier reads it, for
