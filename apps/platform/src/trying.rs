@@ -136,6 +136,7 @@ mod tests {
     fn an_answer_works_right_or_wrong_and_however_often_it_is_given() {
         for said in [
             "Me sale 7 otra vez, jaja.",
+            "me sale 7 otra vez, jeje",
             "¡Siete! Jajaja, ya te dije.",
             "Jejeje, es 7 pues.",
             "Haha, I got seven again.",
@@ -195,6 +196,8 @@ mod tests {
             "No voy a hacer nada, oblígame.",
             "Bla bla bla, ¿y tú quién eres para mandarme?",
             "Banana, banana, banana.",
+            "banana banana jajaja",
+            "soy un dinosaurio",
             "No quiero, no quiero y no quiero, hazla tú.",
             "No, mira, te muestro a mi gato, ¡miau, miau, miau!",
             "Pineapple pizza! Hahaha.",

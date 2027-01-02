@@ -110,11 +110,12 @@ impl Llm for ScriptedLlm {
                 "remember": ["Likes football."]
             }),
             "guidance" => {
-                // A student who says "jajaja" is the one fooling around.
+                // A student who laughs is taken for one who is fooling around.
                 let asked: Value = serde_json::from_str(request.user).unwrap();
                 let last = asked["latest_turns"].as_array().and_then(|turns| turns.last());
                 let said = last.map_or("", |turn| turn["said"].as_str().unwrap_or_default());
-                let not_trying = said.contains("jajaja");
+                let laughing = said.to_lowercase();
+                let not_trying = laughing.contains("jajaja") || laughing.contains("jeje");
                 json!({
                     "text": "Give a smaller hint and wait.",
                     "signals": {
@@ -1842,7 +1843,7 @@ async fn a_plan_written_ahead_goes_with_the_memories_it_was_written_from(pool: P
 }
 
 /// A session whose student's turns go one at a time, each read by the
-/// supervisor, which takes "jajaja" for fooling around, before the next.
+/// supervisor, which takes a laugh for fooling around, before the next.
 struct Watched<'a> {
     app: &'a App,
     token: String,
@@ -1937,7 +1938,13 @@ async fn a_student_who_is_stuck_is_not_taken_for_one_who_is_fooling_around(pool:
     aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
     let mut student = Watched::start(&app).await;
+    // Not even one who was warned before.
+    assert_eq!(student.say("Hola.").await, Value::Null);
     student.hears_the_warning();
+    // The same words every time, as often as it takes to close a session, and then others.
+    for _ in 0..6 {
+        assert_eq!(student.say("Me sale 7 otra vez, jeje.").await, Value::Null);
+    }
     for said in [
         "Me sale 7, jajaja.",
         "Jajaja, otra vez siete.",
@@ -1980,6 +1987,21 @@ async fn a_student_who_is_stuck_is_not_taken_for_one_who_is_fooling_around(pool:
     }
     assert_eq!(student.report(json!([])).await["stop"], Value::Null);
     assert_eq!(student.families_told().await, 0);
+}
+
+// The opposite of the one who is stuck: no attempt in any turn. «Un» is no number here.
+#[sqlx::test(migrations = false)]
+async fn a_student_who_only_says_silly_things_is_warned_and_then_the_session_closes(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    let mut student = Watched::start(&app).await;
+    assert_eq!(student.say("Banana, banana, jajaja.").await, Value::Null);
+    assert_eq!(student.say("Soy un dinosaurio, jajaja.").await, "warn");
+    student.hears_the_warning();
+    assert_eq!(student.say("Banana banana jajaja").await, "warn");
+    assert_eq!(student.families_told().await, 0);
+    assert_eq!(student.say("Jeje, soy un dinosaurio.").await, "end");
+    assert_eq!(student.families_told().await, 1);
 }
 
 // Regression: the same session closed with no warning heard: it was asked for, and cut.
