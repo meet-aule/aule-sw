@@ -25,9 +25,12 @@ _ALONE = (
     r"(?![\d.,/]*\d|[a-z]|\s*[-+*/:×÷=−·%]|\s*x\s*\d|\s+(?:\d|de\s+\d|por|mas|menos|entre|dividido|sobre|y\s+medi[oa]"
     r"|plus|minus|times|divided|over|and\s+a\s+half)\b)"
 )
+# One of its numbers: 3/4 is an operation already, and with one reading alone a long chain of
+# them ends soon (``test_patterns_end``).
+_OPERAND = _NUMBER.replace("[.,/]", "[.,]")
 _AN_OPERATION = (
-    rf"(?:{_NUMBER}(?:\s*(?:[-+*/:×÷−·]|por|mas|menos|entre|dividido|plus|minus|times|divided|by)"
-    rf"\s*)+)+{_NUMBER}\s+"
+    rf"(?:{_OPERAND}(?:\s*(?:[-+*/:×÷−·]|por|mas|menos|entre|dividido|plus|minus|times|divided|by))+"
+    rf"\s*)+{_OPERAND}\s+"
 )
 # What is denied, in each language, and what may stand between it and the number.
 _IT_IS_NOT = (
@@ -47,7 +50,9 @@ _IT_IS_NOT = (
 )
 # The things counted, and another number denied with it: «no es 20 ni 25».
 _THINGS = r"(?:\s+(?!es\b|son\b|it\b|sino\b|but\b|pero\b)[a-z]+){0,2}(?=\s*(?:[.,;:!\n]|$))"
-_AND_ANOTHER = rf"(?:\s*,?\s*(?:ni|nor|o|or)\s+(?:(?:es|son|it\s*['’]?\s*s)\s+)?{_NUMBER}{_ALONE})*"
+_AND_ANOTHER = (
+    rf"(?:\s*(?:,\s*)?(?:ni|nor|o|or)\s+(?:(?:es|son|it\s*['’]?\s*s)\s+)?{_NUMBER}{_ALONE})*"
+)
 _BEFORE_IT = re.compile(
     rf"\b(?:(?:i|it|that|they|eso|creo\s+que)\s+)?(?:{'|'.join(_IT_IS_NOT)}){_NUMBER}{_ALONE}{_AND_ANOTHER}(?:{_THINGS})?"
     r"(?:\s*,?\s*(?:sino|but)\b(?:\s+que\b)?)?"
