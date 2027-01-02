@@ -364,6 +364,93 @@ def last_asked(
     return text, product
 
 
+# How many groups there are, and how many in each, asked one after the other.
+_HOW_MANY = re.compile(r"\b(?:cuant[oa]s|how many)\b")
+_IN_EACH = {
+    "es": rf"(?:cada|por {_GROUP['es']})",
+    "en": r"(?:each|every|per)",
+}
+# What those two questions say beside the words of the story.
+_ASKS_WHAT_IS_THERE = frozenset(
+    "hay son ves ve tiene tienen trae traen lleva llevan en y de por cada una uno la las el los "
+    "are is there do does you see have has in and of per each every one the".split()
+)
+# That their number was not it, and to look again: «casi», «no son 16», «mira otra vez».
+_NOT_THAT_ONE = re.compile(
+    r"\b(?:casi|almost|not quite)\b(?= *[.,:;!])"
+    r"|\b(?:otra vez|una vez mas|once more|one more time)\b"
+    r"|\b(?:no (?:son|es|hay)|dijiste|contaste|te (?:dio|da|salio|sale)|not|"
+    r"you (?:said|got|counted)) \d+\b"
+)
+
+
+# «5 filas con 3 sillas», which may be 3 in all until the tutor asks how many in each.
+_NOT_SAID_OF_EACH = {
+    language: (
+        re.compile(
+            rf"(\b\d+ {_GROUP[language]} {has} \d+ [a-z]{{3,}}"
+            r"(?: (?!cada|each)[a-z]{3,})?)(?= ?[,.;:])"
+        ),
+        each,
+    )
+    for language, has, each in (("es", "con", "cada una"), ("en", "with", "each"))
+}
+
+
+def sent_back(
+    said: Sequence[tuple[bool | None, str]], language: str
+) -> tuple[str, tuple[int, int]] | None:
+    """What the tutor told of the groups and their product, when its last question in ``said``,
+    the conversation in order, sends the student back to the two parts of it: «¿cuántas filas
+    hay y cuántas fichas en cada una?». The total may be their answer to that too. None for
+    any other question, and when the groups may be others since they were told."""
+    if language not in _GROUP:
+        return None
+    alone, each = _NOT_SAID_OF_EACH[language]
+    story, product, back, lines = "", None, False, []
+    for own, words in (*said, (True, "")):
+        if not own:
+            lines.append(words)
+        elif lines:
+            text, lines = "\n".join(lines), []
+            back = product is not None and _asks_both_parts(text, story, product, language)
+            if back:
+                story = f"{story}\n{text}"
+                continue
+            story, product = text, asked_still(text, product, language)
+            if product is None:
+                told = answers.in_digits(_aloud(text), language)[0]
+                product = asked(alone.sub(rf"\1 {each}", told), language)
+    return (story, product) if back and product is not None else None
+
+
+def _asks_both_parts(text: str, story: str, product: tuple[int, int], language: str) -> bool:
+    """Whether ``text`` asks how many of the groups of ``story`` there are and how many in
+    each, and nothing else, with no number that is not theirs."""
+    said = " ".join(answers.in_digits(_aloud(text), language)[0].split())
+    said = _NOT_THAT_ONE.sub(" ", said)
+    asks = [at.end() for at in _HOW_MANY.finditer(said)]
+    end = said.rfind("?")
+    if len(asks) != 2 or end < asks[1] or re.search(r"\w", said[end:]) or changes(said):
+        return False
+    numbers = {int(number) for number in re.findall(r"\d+", said)}
+    parts = said[asks[0] : asks[1]], said[asks[1] : end]
+    if "?" in parts[1]:
+        return False
+    named = {answers.stem(word) for word in re.findall(r"[a-z]+", _aloud(story))}
+    words = {*re.findall(r"[a-z]+", " ".join(parts))} - _ASKS_WHAT_IS_THERE
+    if not {answers.stem(word) for word in words - {"cuantas", "cuantos", "how", "many"}} <= named:
+        return False
+    groups = re.compile(rf" ({_GROUP[language]})\b")
+    each = re.compile(rf"\b{_IN_EACH[language]}\b")
+    return numbers <= {*product} and any(
+        (found := groups.match(many)) is not None
+        and answers.stem(found[1]) in named
+        and each.search(size) is not None
+        for many, size in (parts, parts[::-1])
+    )
+
+
 def says(text: str, product: str, result: str) -> bool:
     """Whether ``text``, in digits, says that the groups of ``product`` come to ``result``:
     «5 filas de 12 son 72», "5 rows of 12 make 72"."""

@@ -1374,6 +1374,15 @@ async def _replayed(frames: list[rtc.AudioFrame]) -> AsyncIterable[rtc.AudioFram
         )
 
 
+def _before_their_turn(said: Sequence[tuple[bool, str]]) -> list[tuple[bool, str]]:
+    """The last messages of ``said``, without the student's turn, which may be in the
+    conversation already."""
+    recent = [*said[-WORK_AT_HAND_MESSAGES:]]
+    while recent and recent[-1][0]:
+        recent.pop()
+    return recent
+
+
 def _said_exactly(found: claims.Checked, words: str, language: str) -> claims.Checked:
     """``found`` without the numbers that ``words`` do not say as they are: 32,
     of «32 y algo» or «casi 32», is neither right nor wrong."""
@@ -3944,33 +3953,32 @@ class Tutor(Agent):
     ) -> tuple[str, tuple[int, int] | None]:
         """What the tutor told last in ``said``, all the conversation, and the product
         it asks, None for anything else (``equal_groups.last_asked``)."""
-        recent = [*said[-WORK_AT_HAND_MESSAGES:]]
-        while recent and recent[-1][0]:
-            # The student's turn may be in the conversation already.
-            recent.pop()
-        return equal_groups.last_asked(recent, self._language)
+        return equal_groups.last_asked(_before_their_turn(said), self._language)
 
     def _total_of_groups(self, turn: _Turn, words: str) -> claims.Checked:
         """The student's answer to how many there are in the equal groups that the
         tutor asked aloud (``claims.total_of_groups``), when they say no operation:
         told nothing, the model said that 25 was right for 4 rows of 5. Not of a
-        question of the exam, nor of the exercise open, which the platform judges."""
+        question of the exam, nor of the exercise open, which the platform judges. Sent
+        back to how many rows and how many in each, only the right total is told."""
         if turn.after_a_stop or self._after_a_fixed_line() or self._is_of_the_exam(turn):
             return claims.Checked()
-        told, product = self._product_asked(
-            [
-                (item.role == "user", item.text_content or "")
-                for item in self.chat_ctx.items
-                if item.type == "message" and item.role in ("user", "assistant")
-            ]
-        )
+        said = [
+            (item.role == "user", item.text_content or "")
+            for item in self.chat_ctx.items
+            if item.type == "message" and item.role in ("user", "assistant")
+        ]
+        (told, product), total = self._product_asked(said), claims.total_of_groups
+        if product is None:
+            back = equal_groups.sent_back(_before_their_turn(said), self._language)
+            (told, product), total = back or ("", None), claims.total_after_all
         exercise = self._checker.exercise if self._checker is not None else None
         if product is None or (
             exercise is not None
             and (exercise.probe or answers.value(exercise.expression) == product[0] * product[1])
         ):
             return claims.Checked()
-        return claims.total_of_groups(words, product, told, self._language)
+        return total(words, product, told, self._language)
 
     def _held_to_the_question(
         self, turn: _Turn, verified: claims.Checked, words: str

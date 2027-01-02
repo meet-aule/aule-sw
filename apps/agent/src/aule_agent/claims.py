@@ -1861,6 +1861,20 @@ _GIVES_A_TOTAL = re.compile(
 _NO_TOTAL_AFTER = re.compile(r"(?:\b(?:el|la|los|las|de|en|al?|the|of|in|by|to)|[-−])\s*$")
 
 
+# The two parts told before their total: «hay 3 filas y 4 fichas en cada una: …».
+_THE_PARTS = {
+    language: re.compile(
+        rf"\W*(?:(?:{has}) )?(?P<one>\d+)(?: (?!{both}\b)[^\W\d_]+){{0,3}},? {both}"
+        rf"(?: (?:{has}))?(?: [^\W\d_]+)? (?P<other>\d+)(?: [^\W\d_]+){{0,5}}\s*[,.:;]\s*",
+        re.IGNORECASE,
+    )
+    for language, has, both in (
+        ("es", "son|hay|tiene|tienen|veo", "(?:y|con|de)"),
+        ("en", "there are|there['’]s|it['’]s|i see|they have", "(?:and|with|of)"),
+    )
+}
+
+
 def total_of_groups(words: str, product: tuple[int, int], asked: str, language: str) -> Checked:
     """The number that a turn gives as the total of the ``product`` the tutor ``asked``
     (``equal_groups``), with no operation in it: «son 25», «5, 10, 15, 20, 25. son 25».
@@ -1905,6 +1919,18 @@ def total_of_groups(words: str, product: tuple[int, int], asked: str, language: 
         return found
     # A count that stops before the total is not over.
     return Checked() if way and not again and last < worth else Checked(last=number.shown)
+
+
+def total_after_all(words: str, product: tuple[int, int], asked: str, language: str) -> Checked:
+    """The right total of the ``product`` in a turn, when the tutor ``asked`` for the two parts
+    of it (``equal_groups.sent_back``): «4, 8, 12, son 12», «3 filas y 4 fichas: 4, 8, 12, son
+    12». Nothing for any other number, which may be their answer to one of the parts."""
+    text = answers.in_digits(words, language)[0]
+    parts = _THE_PARTS[language].match(text)
+    if parts and sorted((int(parts["one"]), int(parts["other"]))) == sorted(product):
+        text = text[parts.end() :]
+    found = total_of_groups(text, product, asked, language)
+    return found if found.right else Checked()
 
 
 def _another_result(
@@ -2320,6 +2346,9 @@ def slips(
             checked = replace(checked, facts=_beside_its_result(words, language))
         if product is not None and not (checked.facts or checked.unsure or exam):
             checked = total_of_groups(words, product, asked, language)
+        elif not (product or checked.facts or checked.unsure or exam):
+            if back := equal_groups.sent_back(said[:at], language):
+                checked = total_after_all(words, back[1], back[0], language)
         right = [fact for fact in checked.facts if fact.right]
         results = {answers.value(fact.said) for fact in right}
         kinds = {_kind(fact.expression) for fact in right}
