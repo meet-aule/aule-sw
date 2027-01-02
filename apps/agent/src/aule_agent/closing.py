@@ -86,6 +86,72 @@ _CLOSES = re.compile(
     )
 )
 
+# Or said to be closed, over or sent already, while it goes on. Not what is still to come:
+# «el resumen se envía al final».
+_OURS = r"(?:la|esta|nuestra|tu|el|este|nuestro|the|this|our|your|today s)"
+_SESSION = r"(?:sesion|clase|session|lesson|class)"
+_ITS_DAY = rf"(?: (?:(?:de|of|for|from) )?(?:hoy|today|{_OURS} {_SESSION}))"
+_FOR_THEM = r"(?: (?:para|a|for|to) (?:tu familia|your family))"
+_SENT = r"(?:cerrad[oa]|enviad[oa]|mandad[oa]|closed|sent)"
+_ENDED = r"(?:termin|acab|finaliz)ad[oa]|over|finished|ended|done"
+# Not of a class: «la clase está completa», with all who are in it.
+_COMPLETE = rf"{_ENDED}|complet(?:ad)?[oa]|completed?"
+_BY_NOW = r"(?: (?:ya|hoy|now|already|today|just))"
+
+
+def _said_of(what: str, done: str, did: str, we_did: str) -> str:
+    """Of ``what``, that it is ``done`` or that it or we ``did`` it, in either order."""
+    being = (
+        r"(?:se ha|ha(?: ya)?(?: sido| quedado)?|esta|quedo|fue|is|was"
+        r"|has(?: already| now| just)?(?: been)?|s)"
+    )
+    return (
+        rf"(?:{_OURS} {what}{_BY_NOW}{{0,2}} (?:{being}{_BY_NOW}? {done}|{did})"
+        rf"|(?:(?:{being}{_BY_NOW}? {done}|{did})"
+        rf"|(?:(?:he|hemos|(?:we|i)(?: ve| have)?){_BY_NOW}? {done}|{we_did})) {_OURS} {what})"
+    )
+
+
+_SESSION_OVER = _said_of(
+    f"{_SESSION}{_ITS_DAY}?",
+    f"(?:{_SENT}|{_ENDED})",
+    r"(?:se )?(?:cerro|termino|acabo|finalizo|ended|finished|closed)",
+    r"(?:cerramos|terminamos|acabamos|finalizamos)",
+)
+# A summary of theirs, of a story, may well be finished: of ours, only the day's.
+_SUMMARY_OVER = _said_of(
+    f"(?:resumen|summary){_ITS_DAY}?{_FOR_THEM}?",
+    _SENT,
+    r"(?:se )?(?:cerro|envio|mando)",
+    r"(?:cerramos|enviamos|mandamos|cerre|envie|mande|(?:te|le) (?:envie|mande))",
+)
+_ITS_SUMMARY_OVER = _said_of(
+    f"(?:resumen|summary){_ITS_DAY}",
+    f"(?:{_COMPLETE})",
+    r"(?:se )?(?:termino|acabo|completo|finalizo)",
+    r"(?:terminamos|acabamos|completamos)",
+)
+_REVIEW_OVER = _said_of(
+    f"(?:repaso|review)(?:{_ITS_DAY}| (?:de|of) {_OURS} (?:prueba|examen|test|exam)| del examen)?",
+    f"(?:{_SENT}|{_COMPLETE})",
+    r"(?:se )?(?:cerro|termino|acabo|completo|finalizo|ended|finished|closed)",
+    r"(?:cerramos|terminamos|acabamos|completamos|finalizamos)",
+)
+# With nothing after it that makes it something else: «la clase terminó la maqueta».
+_AND_NO_MORE = (
+    rf"(?:{_FOR_THEM}|{_BY_NOW}| (?:aqui|here|por hoy|for today))*"
+    r"(?= *(?:[,.;:!?…)»\"]|$)| (?:y|pero|asi|and|but|so)\b)"
+)
+_ALREADY_OVER = re.compile(
+    rf"\b(?:{_SESSION_OVER}|{_SUMMARY_OVER}|{_ITS_SUMMARY_OVER}){_AND_NO_MORE}"
+)
+_REVIEW_ALREADY_OVER = re.compile(rf"\b{_REVIEW_OVER}{_AND_NO_MORE}")
+# «La sesión no se cerró», «cuando la sesión ya terminó».
+_NOT_SO = re.compile(
+    r"(?:\b(?:no|not|ni|nunca|never|aun|cuando|si|hasta|vez|despues de|apenas|when|once|if|until"
+    r"|after|before|whether)|n t)(?: (?:que|ya|se|have|has|we|i|it))* $"
+)
+
 # The day summed up, in the past: «hoy vamos a trabajar fracciones» opens a
 # session and «la pizza de hoy» only names it. A question is never one.
 _DID = (
@@ -119,14 +185,33 @@ def plain(text: str) -> str:
     return "".join(letter for letter in decomposed if unicodedata.category(letter) != "Mn")
 
 
+def _says_it_is(over: re.Pattern[str], sentence: str) -> bool:
+    """Whether the sentence says so, and does not ask it: «¿ya terminó tu clase?»."""
+    if "?" in sentence:
+        # Only what comes before the question.
+        before, *asked = re.split(r"¿|[,;:](?=[^,;:]*$)", sentence)
+        sentence = before if asked else ""
+    read = " ".join(plain(sentence).replace("’", " ").replace("'", " ").split())
+    starts = (found.start() for found in over.finditer(read))
+    return any(_NOT_SO.search(read[max(0, at - 40) : at]) is None for at in starts)
+
+
 def closes(sentence: str) -> bool:
-    """Whether the sentence closes the session: a goodbye, the session said to
-    be over, the work put off to another day, the student sent to rest, or the
-    day summed up."""
+    """Whether the sentence closes the session: a goodbye, the session or its
+    summary said to be over, the work put off to another day, the student sent
+    to rest, or the day summed up."""
     read = plain(sentence)
-    if _CLOSES.search(read) is not None:
+    if _CLOSES.search(read) is not None or _says_it_is(_ALREADY_OVER, sentence):
         return True
     return "?" not in sentence and _SUMS_UP.search(read) is not None
+
+
+def without_the_review_over(reply: str) -> str:
+    """The reply without the sentences that say that the review of their exam is over;
+    the reply itself, untouched, when it has none. For one that still goes on."""
+    sentences = SENTENCE.findall(reply)
+    kept = [one for one in sentences if not _says_it_is(_REVIEW_ALREADY_OVER, one)]
+    return reply if kept == sentences else "".join(kept).strip()
 
 
 def without(reply: str) -> str:

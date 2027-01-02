@@ -67,11 +67,12 @@ def _bare(said: str) -> str:
 # count only where a clause begins, and not as a noun, «suma es lo que hiciste».
 _DO_ES = (
     r"(?:acerca|agrega|agrupa|anota|arma|arrastra|busca|calcula|cambia|colorea|compara|comprueba"
-    r"|completa|copia|corrige|corta|cubre|cuenta|di|dibuja|divide|elige|empieza|encierra|encuentra"
+    r"|completa|copia|corrige|corta|cubre|cuenta|deletrea|describe|di|dibuja|divide|elige|empieza"
+    r"|encierra|encuentra"
     r"|escoge|escribe|escucha|estima|explica|haz|intenta|inventa|junta|lee|marca|mide|mira|mueve"
-    r"|multiplica|muestra|observa|ordena|parte|piensa|pinta|pon|prueba|quita|repasa|reparte|repite"
-    r"|resta|resuelve|responde|revisa|senala|separa|sigue|simplifica|suma|tapa|termina|toca|traza"
-    r"|une|usa|vuelve)"
+    r"|menciona|multiplica|muestra|nombra|observa|ordena|parte|piensa|pinta|pon|pronuncia|prueba"
+    r"|quita|repasa|reparte|repite|resta|resuelve|responde|revisa|senala|separa|sigue|simplifica"
+    r"|subraya|suma|tapa|termina|toca|traduce|traza|une|usa|vuelve)"
 )
 _THEM_TOO_ES = (
     r"(?:agrupemos|calculemos|comparemos|completemos|comprobemos|contemos|dibujemos|dividamos"
@@ -85,17 +86,23 @@ _WITH_ES = (
 )
 _DO_EN = (
     r"(?:add|arrange|check|choose|circle|color|colour|compare|complete|copy|count|cover|cut|divide"
-    r"|drag|draw|explain|fill|find|finish|fix|give|go|group|guess|have a (?:go|look|try)|keep"
-    r"|let ?s (?:add|check|compare|count|divide|draw|look|measure|multiply|read|split|subtract"
-    r"|think|try|write)|look|make|mark|measure|move|multiply|name|order|pick|point|put|read"
-    r"|repeat|round|say|see (?:if|what|how)|share|show|simplify|solve|sort|split|start|subtract"
-    r"|take|tap|tell|think|touch|try|use|work|write)"
+    r"|describe|drag|draw|explain|fill|find|finish|fix|give|go|group|guess|have a (?:go|look|try)"
+    r"|keep|let ?s (?:add|check|compare|count|divide|draw|look|measure|multiply|read|split|subtract"
+    r"|think|try|write)|look|make|mark|measure|move|multiply|name|order|pick|point|pronounce|put"
+    r"|read|repeat|round|say|see (?:if|what|how)|share|show|simplify|solve|sort|spell|split|start"
+    r"|subtract|take|tap|tell|think|touch|translate|try|use|work|write)"
 )
 # What a clause may begin with before it: «y ahora», «muy bien, Ana, ahora solo».
 _LEADS = (
     r"(?:(?:y|pero|ahora|entonces|luego|despues|primero|mejor|solo|asi que|a ver|bien|si quieres"
     r"|si puedes|por favor|and|but|now|then|so|first|next|just|please|ok|okay|if you (?:like|want)"
     r"),? )*"
+)
+# What follows a colon is to be said or written: «repite: good morning». Not after any
+# other: «mira: 5 × 3 son 15» only tells them so.
+_SAY_THIS = (
+    r"(?:(?:completa|copia|deletrea|di|escribe|lee|pronuncia|repite|traduce)(?:me|l[oa]s?)?"
+    r"|complete|copy|pronounce|read|repeat|say|spell|translate|write)"
 )
 # «Mira, 4/5 es mayor» and «piensa que 4/5 es mayor» only tell them so, and «sigue
 # así» is praise.
@@ -108,7 +115,7 @@ _IMAGINE = (
     r"|five|six|seven|eight|nine|ten)))"
 )
 _ORDERS = re.compile(
-    rf"(?:^|[,;:.!?¡¿(—–-]) *{_LEADS}(?:{_IMAGINE}"
+    rf"(?:^|[,;:.!?¡¿(—–-]) *{_LEADS}(?:{_IMAGINE}|{_SAY_THIS}(?= ?:)"
     rf"|(?:(?:{_WITH_ES}|{_THEM_TOO_ES}){_NOT_ES}|{_DO_EN}{_NOT_EN})(?= [\w¿\"“«]|[.!;]|$))"
 )
 # Said to be so of anyone: «siempre puedes partirlo», «con esto puedes saber cuánto falta».
@@ -312,29 +319,229 @@ _NOT_MORE = re.compile(
 )
 
 
+# After a no, what they want in its place: «no, dame de dividir», "no, let's do shapes".
+_BEFORE_IT = r"(?:(?:mejor|ahora|pero|y|entonces|aule|profe|but|now|then|maybe|please) )*"
+_GIVE_ME = r"(?:dame|ponme|hazme|give me|let ?s (?:do|try|learn|practi[cs]e|study|work on|go with))"
+_INSTEAD = re.compile(
+    rf"{_BEFORE_IT}(?:otras? cosas?\b|(?:{_GIVE_ME}|hagamos|hacemos|practiquemos|repasemos"
+    r"|probemos|veamos|aprendamos|vamos con"
+    r"|(?:quiero|quisiera|prefiero|podemos) (?:hacer|practicar|aprender|estudiar)"
+    r"|(?:can|could) we (?:do|try|learn|practi[cs]e|study)"
+    r"|i (?:want|wanna|d like)(?: to)? (?:do|try|learn|practi[cs]e|study)) \w)"
+)
+# Or only its name, in answer to whether to go on: after «¿aquí se suma?», «no, de restar» is
+# the answer.
+_ONLY_NAMED = re.compile(
+    rf"{_BEFORE_IT}(?:(?:de|con|sobre|about|some|las?|los|el|un[oa]s?) ){{0,2}}{_WORK}"
+    rf"(?: (?:de|del|con|y|o|and|or|with|of) (?:\w+ )?\w+){{0,2}}"
+    r"(?: (?:mas|dificil\w*|facil\w*|por favor|porfa(?:vor)?|porfis|please|aule|profe|ahora|now))*"
+)
+# In doubt they want no more: a rest, another day, something that is no work.
+_NOT_WORK = re.compile(
+    r"\b(?:descans\w*|pausa|tiempo|minut\w*|segund[oi]\w*|rato|ratito|agua|bano|pipi|comer|comida"
+    r"|dormir|sueno|jug(?:ar|uemos)|jueg\w*|parar|paremos|termin\w*|acab\w*|salir|irme|irnos|casa"
+    r"|manana|despues|luego|otro (?:dia|rato|momento)|nada|cans\w*|aburr\w*|flojera|permiso"
+    r"|breaks?|rest|stop|leave|home|later|tomorrow|another (?:day|time)|nothing|tired|bored|time"
+    r"|minutes?|moment|water|bathroom|bed|sleep|play|games?|eat)\b"
+)
+
+
+def _clauses(heard: str) -> list[str]:
+    return [" ".join(re.findall(r"\w+", part)) for part in re.split(r"[,.;:!?¡¿]+", _bare(heard))]
+
+
+def _asks_instead(heard: str, *, named: bool = False) -> bool:
+    """Whether the student says no and asks for other work in its place. With ``named``,
+    the name of that work alone asks for it."""
+    # «No dame de dividir», heard without its comma.
+    said = re.sub(rf"^(no+) (?={_GIVE_ME}\b)", r"\1, ", _bare(heard))
+    first, *then = [clause for clause in _clauses(said) if clause] or [""]
+    if not _NOTHING_MORE.match(first) or _NOT_WORK.search(said) or says_tired(heard):
+        return False
+    return any(
+        _INSTEAD.match(clause) or (named and _ONLY_NAMED.fullmatch(clause)) for clause in then
+    )
+
+
 def wants_more(heard: str) -> bool:
     """Whether the student asks for more work, or for other work. Not whether they also
     speak of leaving, which is read elsewhere (``farewell``)."""
-    clauses = [
-        " ".join(re.findall(r"\w+", part)) for part in re.split(r"[,.;:!?¡¿]+", _bare(heard))
-    ]
-    return any(
+    return _asks_instead(heard) or any(
         _MORE.search(words) is not None and _NOT_MORE.search(words) is None
-        for clause in clauses
+        for clause in _clauses(heard)
         # «¿Por qué no hacemos otro?» asks for it.
         for words in [re.sub(r"^(?:y )?(?:por que no|why don ?t we|why not) ?", "y si ", clause)]
     )
 
 
+def agrees(heard: str) -> bool:
+    """Whether what they answer to an offer to go on is a yes, and no more: «sí, vamos»."""
+    return farewell.answer_to_stopping(re.sub(r"(?i)\bvamos\b", " ", heard)) == "yes"
+
+
 def answer_to_another(heard: str, before: str) -> Literal["yes", "no", ""]:
-    """What they answer to the tutor's line ``before``, when it ended on an offer to go
-    on, of these lines or in the model's own words: «¿Vamos con otro?». "" for any other
-    line, or when it is neither."""
-    offered = any(map(wants_more, SENTENCE.findall(before.strip())[-1:]))
-    if not offered or farewell.offers_to_stop(before):
+    """What they answer to the tutor's line ``before``, when it asks whether to go on, or
+    whether there is anything more, in these lines or in the model's own words: «¿Vamos con
+    otro?». A no with what they want in its place is a yes. "" for any other line, or when
+    it is neither."""
+    if farewell.offers_to_stop(before):
         return ""
-    answer = farewell.answer_to_stopping(re.sub(r"(?i)\bvamos\b", " ", heard))
-    return "" if answer == "maybe" else answer
+    if _asks_to_go_on(before) and _NOTHING_MORE.match(_bare(heard)):
+        return "yes" if wants_more(heard) or _asks_instead(heard, named=True) else "no"
+    offered = any(map(wants_more, SENTENCE.findall(before.strip())[-1:]))
+    return "yes" if offered and agrees(heard) else ""
+
+
+# What the tutor offers to do for them: a no to it is none to going on.
+_HELP_ES = r"(?:pistas?|ayuda|ejemplos?|vez|forma|manera)\b"
+_HELP_EN = r"(?:hints?|clues?|help|examples?|time|way)\b"
+_MORE_ES = rf"(?:otr[oa]s?|mas|siguiente)\b(?! {_HELP_ES})"
+_MORE_EN = rf"(?:another|more|next)\b(?! {_HELP_EN})"
+# A question of the tutor's on whether to go on, or whether there is anything more, and not
+# about the work: «¿quieres seguir?», «¿hacemos otra?», «¿algo más?».
+_ANYTHING_MORE = re.compile(
+    r"\b(?:algo mas"
+    r"|seguimos|sigamos|continuamos|continuemos|lo intentamos|(?:podemos|animas a|para) (?:seguir"
+    r"|continuar)|te parece si"
+    # Not «¿quieres que te explique?», nor «¿quieres cambiar tu respuesta?».
+    r"|(?<!\bsi )(?:quieres|quisieras|te gustaria|te animas)(?! (?:que (?:te|yo|l[oa]s?)\b|decir"
+    rf"|cambiar (?:tu|la|esa) respuesta|(?:un[oa]?|otr[oa]|mas|alguna?) (?:\w+ )?{_HELP_ES}"
+    rf"|{_HELP_ES}))"
+    r"|(?:quieres|vamos|hacemos|hagamos|probamos|practicamos|pasamos|leemos|resolvemos"
+    rf"|list[oa]s?)(?: \w+){{0,4}}? {_MORE_ES}"
+    r"|anything else|shall we|keep going"
+    r"|(?:should|can|could) we (?:keep|go on|continue|do|try|move)"
+    r"|(?:you (?:want|wanna)|would you like)(?! (?:me to|to (?:say|change)\b|(?:an?|another|some"
+    rf"|any|more) (?:\w+ )?{_HELP_EN}|{_HELP_EN}))"
+    rf"|(?:want|wanna|ready|how about)(?: \w+){{0,5}}? {_MORE_EN}"
+    r"|ready to (?:go on|continue|move on))\b"
+)
+# Or on whether they have a doubt: who has none may well go on.
+_ANY_DOUBT = re.compile(
+    r"\b(?:(?:alguna|otra|mas) (?:otra )?(?:dudas?|preguntas?)|te (?:puedo )?ayud\w+"
+    r"|(?:any|more) (?:other |more )?questions?|can i help)\b"
+)
+# Who says no to a break goes on.
+_A_BREAK = re.compile(r"\b(?:pausas?|descans\w+|breaks?|(?:a|to) rest)\b")
+# And what says no: «no, gracias», «mejor no». «No sé» is an answer.
+_NOTHING_MORE = re.compile(
+    r"(?:(?:mejor|ya|yo|pues|(?:creo )?que|la verdad|por ahora|ahor(?:a|ita)|todavia|aun|hoy"
+    r"|a[yh]|[eou]h|uy|mm+|ok|bueno|aule|profe|well|um|i think),? )*"
+    r"(?:no+p?e?|nah|nada|para nada|ningun[oa]?|ya (?:esta|termine|acabe)|(?:eso )?es todo"
+    r"|nothing|none|not (?:really|now|today)|i don ?t(?: really)? (?:want|feel|think so)"
+    r"|i d rather not|that s (?:all|it)|i m (?:good|done|fine)|(?:muchas )?gracias|thanks"
+    r"|thank you)\b"
+    r"(?! (?:lo )?(?:se|entiendo|entendi)\b| (?:idea|me acuerdo|recuerdo)\b)"
+)
+# They will not do what they were told to: «no quiero», «no quiero leer», "I don't want to
+# read it". Not «no quiero ir a dormir», which may be what someone in the story says.
+_REFUSES = re.compile(
+    r"(?:(?:mejor|pero|es que|la verdad|ahor(?:a|ita)|hoy|yo|ya|a[yh]|uy|mm+|no+|aule|profe"
+    r"|well|um|but),? )*"
+    r"(?:no (?:l[oa]s? )?(?:quiero|quisiera)|no (?:tengo|me dan?) (?:la )?ganas?|no me provoca"
+    r"|i (?:really )?(?:don ?t|do not) (?:really )?(?:want|wanna|feel like)"
+    r"|i (?:won ?t|d rather not))\b"
+    r"(?: (?:to|de|it|that|this|eso|esto|es[ea]|est[ea]|nada|ahor(?:a|ita)|hoy|now|today|aule"
+    r"|profe|por favor|porfa|gracias|thanks|please))*"
+    r"(?: *(?:[,.;:!?]|$)| (?:porque|because|(?:leer|escrib|repet|dec|hac|respond|contest|intent"
+    r"|practic|habl|pens|resolv|copi|traduc|dibuj|calcul|estudi|trabaj|empez|termin|pronunci"
+    r"|read|writ|repeat|answer|practi[cs]|speak|talk|think|solv|copy|translat|draw|study|spell"
+    r"|finish)\w*|do|doing|say|saying|try|trying)\b)"
+)
+# Who does not know how is owed help, and not asked whether to stop.
+_LOST = re.compile(r"\b(?:no (?:lo )?(?:se|entiendo|entendi)|don ?t (?:know|understand|get))\b")
+# What the tutor would do for them: a no to it refuses no work.
+_OFFERS_HELP = re.compile(
+    r"\b(?:quieres|quisieras|te gustaria|necesitas|want|would you like|need)\b(?: \w+){0,2}?"
+    rf" (?:{_HELP_ES}|{_HELP_EN}|que (?:te|yo|l[oa]s?)\b|me to\b)"
+)
+# They are bored, and not someone in a story: «aburrido» may be the answer.
+_BORED = re.compile(
+    r"\b(?:me (?:aburr\w+|estoy aburriendo)|(?:estoy|toy|ando) (?:\w+ )?aburrid[oa]"
+    r"|que aburrid[oa]|i (?:m|am) (?:\w+ )?bored|(?:this|it) ?i?s (?:\w+ )?boring)\b"
+)
+
+
+def _asked_last(line: str) -> str:
+    """What the tutor's line asks of them: its last question, or its last request."""
+    asked = [sentence for sentence in SENTENCE.findall(line) if asks_for_something(sentence)]
+    return next((one for one in reversed(asked) if "?" in one), asked[-1] if asked else "")
+
+
+def _asks_to_go_on(line: str) -> bool:
+    """Whether the tutor's line asks whether to go on, or whether there is anything more."""
+    last = _asked_last(line)
+    if _A_BREAK.search(_bare(last)):
+        return False
+    return _ANYTHING_MORE.search(_bare(last)) is not None or wants_more(last)
+
+
+# What they are told to say, as it is: in quotes, or after a colon. «Say goodbye!» may be a
+# goodbye, and «¿cómo se dice "adiós"?» asks for another word.
+_TO_SAY = re.compile(
+    rf"(?:(?:^|[.,;:!?¡¿\n]) *{_LEADS}|\b(?:y|and|puedes|podrias|(?:can|could) you|now you) )"
+    r"(?:(?:repite|lee|di|pronuncia)(?:l[oa]s?)?|repetir|leer|decir|pronunciar"
+    r"|repeat|read|say|pronounce)\b[^.!?:«“\"\n]{0,60}?(?:: *)?(?P<opens>[«“\"]|(?<=: )|(?<=:))"
+)
+_CLOSING = {"«": "»", "“": "”", '"': '"'}
+# «Goodbye significa adiós» tells what a word means: the tutor's own goodbye does not.
+_ON_A_WORD = re.compile(r"\b(?:significan?|quieren? decir|se dicen?|means?|(?:you|we|they) say)\b")
+# «Di "bye" si quieres parar»: what to say when they mean it.
+_WHEN_THEY_WANT = re.compile(
+    r"\b(?:si|cuando|if|when(?:ever)?) (?:ya )?"
+    r"(?:quier|dese|necesit|prefier|tengas|tienes|estes|estas|te |you |we )"
+)
+# A longer line is not read for them: every request in it is tried with every sentence.
+_LINE_READ = 600
+
+
+def _letters(text: str) -> str:
+    return "".join(re.findall(r"\w", plain(text)))
+
+
+def says_back(heard: str, line: str) -> bool:
+    """Whether all that the student says is the very words that the tutor's ``line`` has
+    just asked them to repeat, read or say, once or more: «goodbye», after «repite:
+    goodbye». They are not theirs: no goodbye, nor how they are. In doubt they are, as
+    when the tutor says goodbye too, or «di "bye" si quieres parar»."""
+    if len(line) > _LINE_READ or farewell.offers_to_stop(line):
+        return False
+    said, line = _letters(heard), plain(line)
+    for asked in _TO_SAY.finditer(line):
+        ends = [asked.end() + one.end() for one in SENTENCE.finditer(line[asked.end() :])]
+        if asked["opens"]:
+            ends = [line.find(_CLOSING[asked["opens"]], asked.end())]
+        for end in ends:
+            words = _letters(line[asked.end() : end]) if end > 0 else ""
+            if words and said and not said.replace(words, ""):
+                rest = SENTENCE.findall(f"{line[: asked.start()]}. {line[end:]}")
+                return not any(
+                    _WHEN_THEY_WANT.search(one)
+                    or (closes(one) or farewell.speaks_of_stopping(one))
+                    and not _ON_A_WORD.search(one)
+                    for one in rest
+                )
+    return False
+
+
+def answers_it(heard: str, line: str) -> bool:
+    """Whether the student's turn answers what the tutor's ``line`` just before asked of
+    them, a question or something to read, repeat or write: «red», «ok», what they read
+    aloud. Whether it is right is not known here. Not after an offer to stop or a goodbye,
+    nor when they are tired or bored, want nothing more or will not do it."""
+    if says_back(heard, line):
+        return True
+    said, last = _bare(heard), _asked_last(line)
+    if not last or not re.search(r"\w", said) or any(map(closes, SENTENCE.findall(line))):
+        return False
+    if farewell.offers_to_stop(line) or says_tired(heard) or _BORED.search(said):
+        return False
+    if answer_to_another(heard, line) == "no":
+        return False
+    if _REFUSES.match(said) and not (_LOST.search(said) or _OFFERS_HELP.search(_bare(last))):
+        return False
+    wanted = _ANY_DOUBT.search(_bare(last)) or _A_BREAK.search(_bare(last))
+    return not (wanted and _NOTHING_MORE.match(said))
 
 
 _OR = re.compile(r"\b(?:o|or|no|not|ni)\b")

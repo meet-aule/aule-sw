@@ -42,6 +42,7 @@ from aule_agent.tutor import (
     SESSION_CLOSING,
     SESSION_GOES_ON,
     STOP_ASKED,
+    THEY_ANSWERED,
     Tutor,
     checked,
 )
@@ -138,7 +139,7 @@ async def test_their_answer_to_whether_to_stop_lets_the_model_end_the_session(la
     asked.add_message(role="assistant", content=REPLY)
     await tutor.update_chat_ctx(asked)
     assert await hear(tutor, session, "Mejor sigamos.")
-    assert await end_session(tutor, session) == ToolResult(STOP_ASKED, reply_required=False)
+    assert await end_session(tutor, session) == THEY_ANSWERED
     assert closed == ["closed"]
 
 
@@ -177,7 +178,7 @@ async def test_a_no_ends_nothing_and_they_are_not_asked_again(language, no, work
     talk.add_message(role="assistant", content=REPLY)
     await tutor.update_chat_ctx(talk)
     assert await hear(tutor, session, work)
-    assert [await end_session(tutor, session) for _ in range(2)] == [NOT_ENDED, NOT_ENDED]
+    assert [await end_session(tutor, session) for _ in range(2)] == [THEY_ANSWERED] * 2
     assert closed == [] and session.said == []
 
     # Their own words bring it up again: they are asked, and nothing closes.
