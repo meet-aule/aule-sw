@@ -84,6 +84,7 @@ from . import (
     notice,
     prices,
     right_answer,
+    said_again,
     visuals,
 )
 from .experiments import Experiment
@@ -340,6 +341,25 @@ CHOSEN = {
         "not offer other work nor end the session."
     ),
 }
+# And of who said no to leaving the exam's question and is still stuck at it: what its reply
+# brings (``Review.brings``), which may be nothing that it said already.
+BRINGS = {
+    "": "",
+    "drawing": (
+        "They want to stay with this question and are still stuck at it. Say nothing that you "
+        "said in your last replies. With show, draw it in a way they have not seen, and nothing "
+        "that gives its answer away. Then ask one short question about the drawing."
+    ),
+    "step": (
+        "They want to stay with this question and are still stuck at it. Say nothing that you "
+        "said in your last replies, nor ask it again: ask one smaller step of it, in a way that "
+        "you have not tried yet. Do not put the question off nor end the session."
+    ),
+}
+SAY_IT_ANEW = (
+    "Not yet: you have just said this to them, in the same words. Say something else that takes "
+    "them on, in one or two short sentences, and end with what they are to do now."
+)
 # What the model reads when its reply to an answer that code found right does
 # not say so (``Tutor._says_it_is_right``).
 SAY_IT_IS_RIGHT = (
@@ -507,6 +527,10 @@ class _Turn:
     counted: str = ""
     # The line said after its reply, which left them nothing to do (``next_step``).
     then: str = ""
+    # What was left out of its reply, as said just before, and out of the one before it
+    # (``said_again``): a model that writes the same each time has it said once.
+    left_out: str = ""
+    left_out_before: str = ""
     # Its reply before it was said short (``Tutor._short``): what is left out
     # may be what names the exam's question it asks about.
     wrote: str = ""
@@ -2400,6 +2424,9 @@ class Tutor(Agent):
         if review.owes:
             turn.follows = review.ended_too_soon()
             return review.owes_and_goes_on
+        if review.stayed and (line := self._goes_on_anew(turn)):
+            # «¿Cómo seguirías?», turn after turn, took who is stuck nowhere.
+            return line
         after = review.comes_next("", self._language) if review.still_due else None
         if after is None:
             return ""
@@ -2407,6 +2434,15 @@ class Tutor(Agent):
         before = self._last_line()
         turn.then = next_step.line("", turn.heard, at, self._language, before=before, number=number)
         return turn.then
+
+    def _goes_on_anew(self, turn: _Turn) -> str:
+        """What code says to who is stuck at the exam's question when the model has nothing
+        new for them (``Review.stuck``). "" when they are not, or were just right."""
+        review = turn.review
+        if review is None or not review.needs_news or turn.answered_right:
+            return ""
+        turn.follows, line = review.stuck()
+        return line
 
     def _answers_the_work(self, turn: _Turn) -> bool:
         """Whether the turn answers the work, with a number or in the words of any
@@ -2888,6 +2924,7 @@ class Tutor(Agent):
             refused_before=self._turn.refused_in_a_row,
             after_a_way_out=self._turn.way_out,
             after_choosing=bool(self._turn.chose),
+            left_out_before=self._turn.left_out,
         )
         _ANSWERING.set((self, self._turn))
         return self._turn
@@ -3875,7 +3912,8 @@ class Tutor(Agent):
                 board.requests_display(words) or depiction.replaces(turn.wanted, self._up(turn)[0])
             )
         )
-        if turn.chose == "drawing" and self._engine is None and turn.board_help == "explain":
+        drawing = turn.chose == "drawing" or self._brings(turn) == "drawing"
+        if drawing and self._engine is None and turn.board_help == "explain":
             # Only its first step is made to draw: the next one speaks of it.
             turn.request_display = True
         if turn.view and turn.board_help != "off":
@@ -5277,7 +5315,7 @@ class Tutor(Agent):
             turn.right_told = True
             if turn.review is not None and turn.review.missed and not turn.review.misses:
                 # A right step of the exam's question: they are not stuck at it.
-                self._moves_the_review(turn, replace(turn.review, missed=0))
+                self._moves_the_review(turn, turn.review.has_a_step())
         try:
             async with asyncio.timeout(RIGHT_SEND_SECONDS):
                 await self._right(right_answer.message(light=light))
@@ -5433,6 +5471,7 @@ class Tutor(Agent):
                 exam,
                 board_refresh.NOTE if answered.to_show else "",
                 CHOSEN[answered.chose],
+                BRINGS[self._brings(answered)],
                 note,
                 MAY_BE_LEAVING if answered.leaving and not answered.end_asked else "",
                 response_language(self._language),
@@ -7330,8 +7369,52 @@ class Tutor(Agent):
                 )
                 return self._says_it_is_right(turn, line)
             said = theirs
+        if not (said := self._without_what_it_said(turn, said)):
+            if self._drew:
+                return self._says_it_is_right(turn, reply("look_at_screen", self._language))
+            line = self._goes_on_anew(turn) or self._back_to_work(turn)
+            return self._says_it_is_right(turn, line)
         said = self._says_it_is_right(turn, self._short(without_our_checks(said)))
         return self._with_what_comes_next(turn, said)
+
+    def _brings(self, turn: _Turn) -> str:
+        """What the reply to who is stuck at the exam's question, and wants to stay with it,
+        has to bring (``Review.brings``): with no board, no drawing."""
+        brings = turn.review.brings if turn.review is not None else ""
+        if brings == "drawing" and (self._show is None or turn.board_help != "explain"):
+            return "step"
+        return brings
+
+    def _without_what_it_said(self, turn: _Turn, said: str) -> str:
+        """The reply without the sentences that the tutor said in its last one
+        (``said_again``), unless they ask to hear it again or whether they are right. With
+        nothing else in it the reply is asked again once, and so is one to who is stuck at
+        the exam's question (``Review.needs_news``) with nothing that they have not heard,
+        whatever it asks. "" when nothing is left of it, or nothing new for who is stuck."""
+        drilling = self._drill is not None and self._drill.open
+        if drilling or self._drew or turn.asks_if_right or said_again.asks_to_hear_it(turn.heard):
+            return said
+        before = (self._last_line(), turn.left_out_before)
+        kept = said_again.without(said, before, self._language)
+        stuck = turn.review is not None and turn.review.needs_news
+        if stuck:
+            lines = (item for item in self.chat_ctx.items if item.type == "message")
+            told = (item.text_content or "" for item in lines if item.role == "assistant")
+            nothing = not said_again.is_new(kept, (*told, *before), self._language)
+        else:
+            nothing = kept != said and said_again.only_repeats(kept, before)
+        if kept == said and not nothing:
+            return said
+        turn.left_out, again = said, nothing and not turn.asked_again
+        # Counts only: what was left out is never logged.
+        logger.info(
+            "what was just said was left out of a reply",
+            extra={"chars": len(said) - len(kept), "again": again},
+        )
+        if again:
+            turn.asked_again = True
+            raise AskAgain(SAY_IT_ANEW)
+        return "" if stuck and nothing else kept
 
     def _without_offers(self, turn: _Turn, written: str) -> str:
         """The reply without the model's own offers to stop, once the student said no
@@ -7381,6 +7464,8 @@ class Tutor(Agent):
             before=self._last_line(),
             number=number,
         )
+        if line and turn.review is not None and turn.review.stayed:
+            line = self._goes_on_anew(turn) or line
         if not line:
             return said
         turn.then = line
