@@ -740,6 +740,14 @@ _WHAT_NOW = re.compile(
     r"\bque (?:quieres|prefieres|te gustaria) (?:hacer|practicar|ver) ahora\b"
     r"|\bwhat (?:do you want|would you like) to (?:do|practi[cs]e|work on) (?:now|next)\b"
 )
+_ASKS_WHAT = re.compile(
+    r"\b(?:cuant[oa]s?|cual(?:es)?|que|como|donde|quien(?:es)?|cuando|how|what|which|where|who|why)\b"
+)
+# What they want to do, or whether to begin it.
+_ASKS_WHAT_THEY_WANT = re.compile(
+    r"\b(?:quier\w+|prefier\w+|gust\w+|parece|tema|ayud\w+|necesit\w+|vamos|empe\w+|segui(?:mos|r)"
+    r"|want|like|prefer|topic|help|need|start|shall)\b"
+)
 # A choice in the model's own words, with what they were on in it: «¿Seguimos con esto, o
 # vamos con otro?». Not «¿hacemos otro, o cambiamos de tema?», once it is done.
 _A_CHOICE = (
@@ -791,6 +799,20 @@ def chooses(heard: str, before: str, language: str, *, way_out: bool = False) ->
         return "stay" if all(parts) and in_order and agrees(heard) else ""
     lost = answers.to_check(heard, "", language).kind == "help"
     return "drawing" if lost or agrees(heard) or _SHOW_ME.search(said) else ""
+
+
+def asks_what_now(line: str) -> bool:
+    """Whether the tutor's line asks what they want to do now, in words that are not of a
+    fixed line said in the middle of something (``LINES``)."""
+    ours = any(line.rstrip().endswith(way) for lines in LINES.values() for way in lines["unsure"])
+    return not ours and _WHAT_NOW.search(_bare(_asked_last(line))) is not None
+
+
+def gives_work(line: str) -> bool:
+    """Whether the tutor's line asks something of what they are at: «¿cuántas hay en cada
+    una?», and not what they want to do, nor whether to begin."""
+    asked = _bare(_asked_last(line))
+    return bool(_ASKS_WHAT.search(asked) and not _ASKS_WHAT_THEY_WANT.search(asked))
 
 
 def leaves_nothing(reply: str, heard: str, language: str) -> bool:

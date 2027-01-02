@@ -246,11 +246,11 @@ async def test_it_stays_while_the_tutor_is_on_it(language, shown, said):
     assert tutor._review.reached and tutor._review.at == 1
 
 
-# The student left it, and not the tutor: it is not gone back to.
-async def test_a_question_the_student_asked_to_leave_stays_behind():
+# The student went past it, and not the tutor: it is not gone back to.
+async def test_a_question_the_student_says_was_asked_stays_behind():
     page = Page()
     tutor, _, _ = reviewing(BOXES, CAKE, board_exchange=page.exchange)
-    await spoken(tutor, Session(), "La siguiente, por favor.")
+    await spoken(tutor, Session(), "Ya me la preguntaste.")
 
     said = "Antes, ¿cuántos lápices hay en las 4 cajas?"
     assert await says(tutor, "Mmm.", said) == said
@@ -305,7 +305,7 @@ async def test_those_they_missed_do_not_close_the_one_still_open(language, said)
     [
         ((), "Quiero ver las otras que fallé en el examen."),
         ((), "Muéstrame mi examen y dame otra de las que fallé."),
-        ((), "Ya vi mi hoja. Pasemos a la siguiente."),
+        ((), "Ya me la preguntaste. Quiero ver las otras."),
         # Answered, it is any of the others.
         (("24",), "¿Cuáles fallé?"),
         (("24",), "Muéstrame las que fallé."),
