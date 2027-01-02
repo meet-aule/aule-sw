@@ -32,6 +32,7 @@ from . import (
     backing,
     board,
     claims,
+    columns,
     denials,
     drawn_groups,
     equal_groups,
@@ -786,6 +787,9 @@ def left_behind(
             computation = answers.asked_computation(line, language)
             if computation and answers.value(computation) == worth:
                 # The step that finishes it: 1440 + 252, for 47 × 36.
+                pass
+            elif (step := columns.asked([line], expression, language)) and step.right:
+                # The sum of one of its columns: «5 más 2, más la que llevas», for 58 + 27.
                 pass
             elif asks_another(drawing, line, language, since=since) or (
                 # «Un cuadrado de lado 6» with 24 ÷ 6 open: a number of it by chance.

@@ -55,6 +55,19 @@ async def test_what_they_carry_is_in_the_sum_asked(language, said, passed, caplo
     assert "wrong answer told" not in caplog.text
 
 
+# As it was heard: with the 5 and the 2 named before, the line asked no other exercise.
+@pytest.mark.parametrize(("said", "verdict"), [("8", "Right"), ("9", "Wrong")])
+async def test_so_it_is_once_the_units_are_done(said, verdict):
+    before = (
+        "¿Cuánto es 8 más 7?",
+        "15",
+        "¡Muy bien! Escribes el 5. ¿Qué sumas ahora?",
+        "las decenas",
+    )
+    told, in_code, asked = await checked(said, *before, TENS["es"])
+    assert f"{verdict}: 5 + 2 + 1 = {said}." in told and in_code == [told] and asked == []
+
+
 @pytest.mark.parametrize("language", ["es", "en"])
 @pytest.mark.parametrize("said", ["9", "7"])
 async def test_a_wrong_one_is_told_wrong_as_that_step(language, said):

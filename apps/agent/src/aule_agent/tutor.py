@@ -503,7 +503,8 @@ class _Turn:
     to_tell: str | None = None
     # What they write of the equal groups asked, with no result to verify (``claims.written``).
     written: claims.Written | None = None
-    # The step of the exercise open that it answers, worked out by columns (``columns``).
+    # The step of the exercise open that it answers, worked out by columns when it can be
+    # (``columns``): then only the whole result goes to the platform.
     step: columns.Step | None = None
     # Or that it is not right yet: once a turn too, and never after a right one.
     not_yet_told: bool = False
@@ -4125,6 +4126,9 @@ class Tutor(Agent):
                         or self._asked_something_else(exercise, words)
                     )
                 )
+                if off_it and turn.step is None and self._asks_an_unknown_step(exercise):
+                    # For the model's own check, when this turn is in the conversation.
+                    turn.step = columns.UNKNOWN
                 if exercise is not None:
                     reading = (
                         answers.Reading(None, "left", False)
@@ -5157,6 +5161,25 @@ class Tutor(Agent):
             logger.warning("step asked not read", extra={"error": type(error).__name__})
             return None
 
+    def _asks_an_unknown_step(self, exercise: OpenExercise) -> bool:
+        """Whether the tutor's last words have numbers that are not those of ``exercise``,
+        ask no computation that code can read, and do not go back to it: «8 + 8 = 16.
+        ¿Cuánto falta para 24?», for 24 ÷ 8. What they come to is for the model to say."""
+        last = self._said_since_the_student(shown=False)
+        return (
+            not exercise.probe
+            and self._engine is None
+            and answers.value(exercise.expression) is not None
+            and answers.asked_computation(last, self._language) is None
+            and not columns.goes_back(last)
+            and answers.names_other_numbers(
+                answers.without_the_denied(last, exercise.expression, self._language),
+                exercise.expression,
+                self._language,
+            )
+            and not self._tells_it_in_groups(exercise)
+        )
+
     def _given_for_the_step(self, turn: _Turn, words: str, exercise: OpenExercise) -> str | None:
         """The one number that ``words`` give for the step asked (``turn.step``). None when
         none was, for any other turn, and when it is what the whole exercise comes to."""
@@ -5518,16 +5541,15 @@ class Tutor(Agent):
         it against ``exercise``. Not once the tutor asked another exercise, nor
         when it is the right result, verified in code, of the step that the
         tutor had just asked. Nor is anything but the whole result when what it
-        asked is a step that code knows by its columns (``turn.step``), or one
-        that it cannot work out (``_asks_an_unknown_step``): it would be told
-        wrong for not being the whole. In any other doubt it does."""
+        asked is a step (``turn.step``), known by its columns or not: it would
+        be told wrong for not being the whole. In any other doubt it does."""
         if turn.left_behind == exercise.id:
             # That it happened only: never the exercise nor the answer.
             logger.info("answer to another exercise than the one open")
             return False
         whole = answers.value(exercise.expression)
         if whole is None or claims.numbers_said([said], self._language) != {whole}:
-            if turn.step is not None or self._asks_an_unknown_step(turn, exercise):
+            if turn.step is not None:
                 logger.info("answer to a step of the exercise open")
                 return False
         facts = turn.verified.facts
@@ -5537,26 +5559,6 @@ class Tutor(Agent):
         of_them = claims.numbers_said([fact.expression for fact in facts], self._language)
         passed = claims.numbers_said([said], self._language)
         return passed.isdisjoint(results) or not passed <= results | of_them
-
-    def _asks_an_unknown_step(self, turn: _Turn, exercise: OpenExercise) -> bool:
-        """Whether the tutor's last words have numbers that are not those of ``exercise``,
-        ask no computation that code can read, and do not go back to it: «8 + 8 = 16.
-        ¿Cuánto falta para 24?», for 24 ÷ 8."""
-        last = self._said_since_the_student(shown=False)
-        return (
-            not turn.after_a_stop
-            and not exercise.probe
-            and self._engine is None
-            and answers.value(exercise.expression) is not None
-            and answers.asked_computation(last, self._language) is None
-            and not columns.goes_back(last)
-            and answers.names_other_numbers(
-                answers.without_the_denied(last, exercise.expression, self._language),
-                exercise.expression,
-                self._language,
-            )
-            and not self._tells_it_in_groups(exercise)
-        )
 
     async def _checked_after_a_pose(
         self, checker: Checker, before: OpenExercise | None, told: str

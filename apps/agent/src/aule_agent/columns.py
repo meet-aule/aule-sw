@@ -22,44 +22,56 @@ from .closing import SENTENCE, plain
 # How many of the tutor's last lines are read, when the last ones name nothing.
 LOOKS_BACK = 3
 
+# «Decenas de huevos» are of no column, nor are "the ones I got wrong".
+_OF_THINGS = r"(?! de (?!(?:l[oa]s|cada|ambos|est[eo]s?|es[eo]s?)\b)[a-z]{3,})"
+_ENGLISH = r"(?:in|add|adding|with|subtract|subtracting|from|of) the"
 _PLACES = (
-    re.compile(r"\b(?:unidad(?:es)?|ones|units?)\b"),
-    re.compile(r"\b(?:decenas?|tens)\b"),
-    re.compile(r"\b(?:centenas?|hundreds)\b"),
+    re.compile(
+        rf"\b(?:las|sus|de) unidades\b{_OF_THINGS}|\bunidades (?:tiene|hay en) (?:el )?\d"
+        r"|\b(?:ones|units?) (?:place|column|digits?)\b"
+        rf"|\b{_ENGLISH} (?:ones|units)\b(?! [a-z])"
+    ),
+    re.compile(rf"\bdecenas?\b{_OF_THINGS}|\btens\b(?! of\b)"),
+    re.compile(rf"\bcentenas?\b{_OF_THINGS}|\bhundreds\b(?! of\b)"),
 )
 _NAMED = ("ones", "tens", "hundreds")
-_MOVES = (
-    r"(?:llev(?:a|as|amos|abas|aste)|sub(?:es|e|imos|iste)|guard(?:as|amos|aste)"
-    r"|pas(?:as|amos|aste))"
-)
-_TAKES = r"(?:prest\w+|pid\w+|ped\w+|tom(?:as|amos|aste)|quit(?:as|amos|aste))"
+_CARRIES = r"(?:llev(?:as|amos|abas|aste))"
+_MOVES = r"(?:sub(?:es|imos|iste)|guard(?:as|amos|aste)|pas(?:as|amos|aste))"
+_LENDS = r"(?:prest(?:as?|amos|aste|o|ado)|(?:pid(?:es|io)|ped(?:imos|iste))(?: prestad[oa]s?)?)"
 # «La que llevas», «el 1 que prestaste», "the one you carry": one more number of the sum.
 _WITH_IT = re.compile(
     r"\b(?:l[oa]s?|el|un[oa]?)(?: \d+| decenas?| centenas?| numero)? que (?:te |nos |le |ya )*"
-    rf"(?:{_MOVES}|{_TAKES})\b"
+    rf"(?:{_CARRIES}|{_MOVES}|{_LENDS})\b"
     r"|\b(?:la|lo|el) (?:llevad[oa]|prestad[oa]|acarreo)\b"
-    r"|\bthe (?:\w+ )?(?:(?:that )?you (?:just )?(?:carry|carried|borrow(?:ed)?|lent|took)"
+    r"|\bthe (?:\w+ )?(?:(?:that )?you (?:just )?(?:carry|carried|borrow(?:ed)?|lent)"
     r"|carry|carried (?:one|ten|1))\b"
 )
-# «¿Cuánto llevas?», «¿cuál es la que llevas?», "what do you carry?".
+# «¿Cuánto llevas?», «¿cuál es la que llevas?», "what do you carry?". Not how many they have
+# so far, «¿cuántas llevas ya?».
 _HOW_MUCH = r"(?:cuant[oa]s?|cual(?:es)?|que)(?: (?:numero|cifra|digito|decenas?|centenas?))?"
+_THIS = rf"\b{_HOW_MUCH} (?:es (?:la|lo|el) que )?(?:te |nos |me |le )?"
 _CARRIED = re.compile(
-    rf"\b{_HOW_MUCH} (?:es (?:la|lo|el) que )?(?:te |nos |me )?{_MOVES}\b"
+    rf"{_THIS}(?:{_CARRIES}\b(?! (?:ya|ahora|hasta|contad|leid|hech|junt))"
+    rf"|{_MOVES} (?:a|en|para) las (?:decenas|centenas)\b)"
     r"|\b(?:how (?:much|many)|what|which)(?: (?:number|digit|tens?|hundreds?))?"
     r" (?:do|did|will|should) (?:you|we) (?:carry|regroup)\b"
 )
 _BORROWED = re.compile(
-    rf"\b{_HOW_MUCH} (?:es (?:la|lo|el) que )?(?:te |nos |me |le )?(?:{_TAKES})\b"
+    rf"{_THIS}{_LENDS}\b"
     r"|\b(?:how (?:much|many)|what|which)(?: (?:number|digit|tens?|hundreds?))?"
-    r" (?:do|did|will|should) (?:you|we) (?:borrow|take)\b"
+    r" (?:do|did|will|should) (?:you|we) borrow\b"
 )
 # «¿Qué escribes en las unidades?», «¿qué número va abajo?», "what goes in the ones place?".
 _WRITTEN = re.compile(
     rf"\b{_HOW_MUCH} (?:es (?:la|lo|el) que )?(?:te |nos |se |debes |tienes que |hay que )?"
-    r"(?:escrib\w+|pon(?:es|emos|er|drias)|anot\w+|coloc\w+|va)\b"
-    r"|\b(?:what|which)(?: (?:number|digit))? (?:goes|(?:do|did|will|should) (?:you|we)"
-    r" (?:write|put))\b"
+    r"(?:escrib\w+|pon(?:es|emos|er|drias)|anot\w+|coloc\w+)\b"
+    r"|\b(?:what|which)(?: (?:number|digit))? (?:do|did|will|should) (?:you|we) (?:write|put)\b"
 )
+_GOES = re.compile(
+    rf"\b{_HOW_MUCH} va\b(?: (?:en|abajo|debajo|ahi))"
+    r"|\b(?:what|which)(?: (?:number|digit))? goes\b"
+)
+_BELOW = re.compile(r"\b(?:abajo|debajo|below|underneath)\b")
 _AMOUNT = re.compile(
     r"\b(?:cuant[oa]s?|que|cual|resultado|da|dan|sale|salen|how (?:much|many)|what|which)\b"
 )
@@ -285,9 +297,13 @@ def _asked_in(text: str, expression: str, language: str) -> Step | None:
     adds, just_before = _WITH_IT.search(question), before[0] if before else ""
     gives = _CARRIED.search(question) or (sign != "+" and _BORROWED.search(question))
     if gives and not (named and adds):
+        if not places and story and any(number in operands for number in story if number > 9):
+            # «Luego consigues 13 más. ¿Cuántas llevas?»: how many they have.
+            return None
         return _of_a_place(True, sign, places, named, before, columns)
-    if _WRITTEN.search(question):
-        found = _of_a_place(False, sign, places, named, before, columns)
+    goes = _GOES.search(question) and (places or _BELOW.search(question))
+    if goes or _WRITTEN.search(question):
+        found = _of_a_place(False, sign, places, None if goes else named, before, columns)
         # «¿Qué número va en el cuadro?» may ask for all of it.
         return found if found.right or places else None
     if adds or (not named and _WITH_IT.search(just_before)):
