@@ -66,6 +66,7 @@ from . import (
     choices,
     claims,
     closing,
+    columns,
     comparison,
     depiction,
     drawn_groups,
@@ -502,6 +503,8 @@ class _Turn:
     to_tell: str | None = None
     # What they write of the equal groups asked, with no result to verify (``claims.written``).
     written: claims.Written | None = None
+    # The step of the exercise open that it answers, worked out by columns (``columns``).
+    step: columns.Step | None = None
     # Or that it is not right yet: once a turn too, and never after a right one.
     not_yet_told: bool = False
     # The result in it that the platform found wrong, as those that code works out.
@@ -4101,14 +4104,23 @@ class Tutor(Agent):
                     turn.left_behind = exercise.id
                 step = claims.Checked()
                 if exercise is not None and not answers_a_line:
-                    step = _said_exactly(
-                        self._answers_a_step(words, exercise), words, self._language
-                    )
+                    if turn.left_behind is None:
+                        turn.step = self._step_asked(exercise)
+                    if (given := self._given_for_the_step(turn, words, exercise)) is not None:
+                        if (found := self._judged_as_a_step(turn, given)) is None:
+                            return await self._told_of_a_step(turn, heard, given, exercise)
+                        step = found
+                    elif turn.step is None:
+                        step = _said_exactly(
+                            self._answers_a_step(words, exercise), words, self._language
+                        )
                 off_it = (
                     exercise is not None
                     and not answers_a_line
+                    and not self._is_the_whole(turn, words, exercise)
                     and (
                         turn.left_behind is not None
+                        or turn.step is not None
                         or bool(step.facts)
                         or self._asked_something_else(exercise, words)
                     )
@@ -4191,6 +4203,8 @@ class Tutor(Agent):
                     if verified.right and verified.direct and not probing:
                         turn.to_tell = verified.facts[-1].said
                         await self._found_right(turn, "own_work")
+                    elif step.facts and not step.right:
+                        await self._found_not_yet(turn, "step")
                     elif verified.direct and verified.awaited and not probing:
                         # Counting up to the answer leaves its other numbers unread. A
                         # count that goes past it, or any doubt, is the model's to judge.
@@ -5118,6 +5132,86 @@ class Tutor(Agent):
             return lines
         return [(False, ""), *lines]
 
+    def _step_asked(self, exercise: OpenExercise) -> columns.Step | None:
+        """The step of ``exercise``, worked out by columns, that the tutor asked last
+        (``columns.asked``). None while the level is being found. Never raises: in doubt
+        there is none."""
+        if exercise.probe or self._engine is not None:
+            return None
+        lines: list[list[str]] = [[]]
+        for item in reversed(self.chat_ctx.items):
+            if item.type != "message" or item.role not in ("user", "assistant"):
+                continue
+            if item.role == "assistant":
+                lines[-1].insert(0, item.text_content or "")
+                continue
+            if self._posed_after == (exercise.id, item.id) or len(lines) == columns.LOOKS_BACK:
+                break
+            # The student's own turn may be in the conversation already.
+            if lines[-1]:
+                lines.append([])
+        try:
+            said = [" ".join(line) for line in lines if line]
+            return columns.asked(said, exercise.expression, self._language)
+        except Exception as error:
+            logger.warning("step asked not read", extra={"error": type(error).__name__})
+            return None
+
+    def _given_for_the_step(self, turn: _Turn, words: str, exercise: OpenExercise) -> str | None:
+        """The one number that ``words`` give for the step asked (``turn.step``). None when
+        none was, for any other turn, and when it is what the whole exercise comes to."""
+        if turn.step is None or turn.board_reply or self._is_the_whole(turn, words, exercise):
+            return None
+        last = self._said_since_the_student(shown=False)
+        reading = answers.to_check(words, exercise.expression, self._language, last, last)
+        if reading.kind != "answer" or reading.said is None:
+            return None
+        numbers = claims.numbers_said([reading.said], self._language)
+        loose = answers.not_exactly(words, self._language)
+        return str(next(iter(numbers))) if len(numbers) == 1 and not numbers & loose else None
+
+    def _is_the_whole(self, turn: _Turn, words: str, exercise: OpenExercise) -> bool:
+        """Whether ``words`` go past the step asked and give the result of ``exercise``."""
+        whole = answers.value(exercise.expression)
+        return (
+            turn.step is not None
+            and whole is not None
+            and whole not in turn.step.right
+            and claims.numbers_said([words], self._language) == {whole}
+        )
+
+    def _judged_as_a_step(self, turn: _Turn, given: str) -> claims.Checked | None:
+        """``given`` as the result of the step asked, when that is an operation code worked
+        out. None when it is not one, or nobody knows whether it is right."""
+        step = turn.step
+        right = step.judges(answers.value(given)) if step else None
+        if step is None or right is None or not step.operation:
+            return None
+        fact = claims.Fact(step.shown, given, right)
+        return claims.Checked((fact,), whole=True, direct=True, awaited=(fact,) if right else ())
+
+    async def _told_of_a_step(
+        self, turn: _Turn, heard: str, given: str, exercise: OpenExercise
+    ) -> list[llm.ChatItem]:
+        """Tells the model of ``given``, which answers a step that is no operation, as what
+        they write in the ones, or one that code cannot judge: then there is no verdict, and
+        the platform, which would judge it against the whole of ``exercise``, is not asked."""
+        step, said = turn.step, heard[: answers.MAX_SAID_CHARS]
+        right = step.judges(answers.value(given)) if step else None
+        # Whether code knew only: never the words, the step nor the verdict.
+        logger.info("step of the columns checked", extra={"known": right is not None})
+        if step is None or right is None:
+            turn.check = TurnCheck("left", exercise.id)
+            return await self._kept_check(said, claims.not_checked(given).strip())
+        told = claims.told([claims.Fact(step.shown, given, right)]) + turn.heard_wrong
+        turn.check = TurnCheck("answer", exercise.id, told, ("code",))
+        if right:
+            turn.to_tell = given
+            await self._found_right(turn, "step")
+        else:
+            await self._found_not_yet(turn, "step")
+        return await self._kept_check(said, told)
+
     def _answers_a_step(self, words: str, exercise: OpenExercise) -> claims.Checked:
         """The right result of a step of ``exercise`` that the tutor had just
         asked, as "6" to «¿cuánto es 3 × 2?» with 25 + 3 × 2 open: the platform
@@ -5381,7 +5475,7 @@ class Tutor(Agent):
                 told = await self._told(checker, said, turn)
             if of_it and not turn.after_a_stop:
                 told += self._slips_told(turn, turn.words, exercise, told)
-            if told == UNCHECKED and not of_it and not turn.after_a_stop:
+            if told == UNCHECKED and not (of_it or turn.step or turn.after_a_stop):
                 with contextlib.suppress(Exception):
                     verified = claims.check(
                         said, *self._work_at_hand(), self._language, since=self._asked_since()
@@ -5423,11 +5517,19 @@ class Tutor(Agent):
         """Whether what the model has checked goes to the platform, which judges
         it against ``exercise``. Not once the tutor asked another exercise, nor
         when it is the right result, verified in code, of the step that the
-        tutor had just asked. In doubt it does."""
+        tutor had just asked. Nor is anything but the whole result when what it
+        asked is a step that code knows by its columns (``turn.step``), or one
+        that it cannot work out (``_asks_an_unknown_step``): it would be told
+        wrong for not being the whole. In any other doubt it does."""
         if turn.left_behind == exercise.id:
             # That it happened only: never the exercise nor the answer.
             logger.info("answer to another exercise than the one open")
             return False
+        whole = answers.value(exercise.expression)
+        if whole is None or claims.numbers_said([said], self._language) != {whole}:
+            if turn.step is not None or self._asks_an_unknown_step(turn, exercise):
+                logger.info("answer to a step of the exercise open")
+                return False
         facts = turn.verified.facts
         if exercise.probe or not turn.verified.direct or not all(fact.right for fact in facts):
             return True
@@ -5435,6 +5537,26 @@ class Tutor(Agent):
         of_them = claims.numbers_said([fact.expression for fact in facts], self._language)
         passed = claims.numbers_said([said], self._language)
         return passed.isdisjoint(results) or not passed <= results | of_them
+
+    def _asks_an_unknown_step(self, turn: _Turn, exercise: OpenExercise) -> bool:
+        """Whether the tutor's last words have numbers that are not those of ``exercise``,
+        ask no computation that code can read, and do not go back to it: «8 + 8 = 16.
+        ¿Cuánto falta para 24?», for 24 ÷ 8."""
+        last = self._said_since_the_student(shown=False)
+        return (
+            not turn.after_a_stop
+            and not exercise.probe
+            and self._engine is None
+            and answers.value(exercise.expression) is not None
+            and answers.asked_computation(last, self._language) is None
+            and not columns.goes_back(last)
+            and answers.names_other_numbers(
+                answers.without_the_denied(last, exercise.expression, self._language),
+                exercise.expression,
+                self._language,
+            )
+            and not self._tells_it_in_groups(exercise)
+        )
 
     async def _checked_after_a_pose(
         self, checker: Checker, before: OpenExercise | None, told: str

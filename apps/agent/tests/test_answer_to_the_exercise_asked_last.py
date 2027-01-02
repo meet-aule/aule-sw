@@ -218,7 +218,6 @@ async def test_the_step_that_ends_the_exercise_is_its_answer(language, lines):
     ("language", "lines", "said"),
     [
         ("es", (ASKED["es"],), "4"),
-        ("es", (ASKED["es"], "no sé", "8 + 8 = 16. ¿Cuánto falta para 24?"), "4"),
         (
             "es",
             (ASKED["es"], "no sé", "Reparte 24 galletas entre 8 amigos. ¿Cuántas le tocan?"),
