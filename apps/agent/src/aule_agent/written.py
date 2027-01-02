@@ -125,6 +125,13 @@ SIGN = "¿{0} o menos {0}?"
 # question again, and then to leave it, which no later session is known to take up.
 IN_PARTS = "Vamos por partes: ¿qué te dice la pregunta, y qué te pide?"
 LEAVE_IT = "¿Dejamos esta por ahora y vamos con {}?"
+# Who said no to that is asked about the question in other ways, and offered it again later.
+SMALLER = (
+    "Cuéntamela con tus palabras: ¿qué hay que averiguar?",
+    "Empecemos por algo más chico: ¿qué sabes ya de la pregunta?",
+    "¿Cómo la dibujarías para explicársela a alguien?",
+)
+LEAVE_IT_NOW = "¿Y si pasamos a {} y dejamos esta por ahora?"
 LEFT = "Dejemos esta por ahora."
 
 

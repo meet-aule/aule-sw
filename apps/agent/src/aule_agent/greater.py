@@ -51,7 +51,7 @@ _GOES_WITH_IT = (
         "que yo me mi le les para pues ah eh oh ay mmm mm hmm um uh bueno ya ahora aule profe ver "
         "en de del lo al mucho bastante poco claro obvio realidad verdad final fraccion "
         "fracciones numero numeros opcion cantidad valor resultado i it that this in of to for "
-        "by far my well yes ok okay much way lot bit little clearly really still t fraction "
+        "by far my well yes ok okay much way lot bit little clearly really t fraction "
         "fractions number numbers option value".split()
     )
 )

@@ -84,7 +84,9 @@ async def test_a_story_over_a_question_still_open_is_not_posed(questions, said):
     tutor, checker = over(questions)
     await hears(tutor, said, "Veamos una más simple. " + STORY["es"])
 
-    await hears(tutor, "12", "¿Y con las cajas?")
+    # Right, and told so all the same (``Tutor._right_of_its_own``).
+    told = "¡Muy bien, son 12! ¿Y con las cajas?"
+    assert await hears(tutor, "12", told) == told
     assert checker.calls == [] and not tutor._review.reached
 
     # What answers the exam still does.

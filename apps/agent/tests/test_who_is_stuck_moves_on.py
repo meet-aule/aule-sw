@@ -21,10 +21,11 @@ from test_written import (  # noqa: F401
     no_wait,
 )
 
-from aule_agent.written import IN_PARTS
+from aule_agent.written import IN_PARTS, SMALLER
 
 GIVES = ("Son 24, ¿ves?", "Te ayudo: son 24 lápices.")
 FINE = "¿Qué trae cada caja?"
+ANOTHER = "¿Y cuántas cajas ves?"
 OFFER = "¿Dejamos esta por ahora y vamos con la pregunta 5?"
 LEAVES = "Dejemos esta por ahora."
 # With none after it.
@@ -100,7 +101,7 @@ async def test_any_other_answer_stays_on_the_question(said):
     assert await hears(tutor, said, FINE) == FINE
     assert page.drawn == [] and tutor._review.at == 0
     # A yes to what was asked since is none to the offer.
-    assert await hears(tutor, "Sí.", FINE) == FINE
+    assert await hears(tutor, "Sí.", ANOTHER) == ANOTHER
     assert page.drawn == [] and tutor._review.at == 0
 
 
@@ -117,10 +118,20 @@ async def test_the_right_answer_is_taken_instead_of_the_offer():
     assert page.drawn == [ALIKE.show] and len(marked) == 1
 
 
-# Who goes on with it is asked to go by parts once more, and no third time.
-async def test_the_line_is_said_twice_at_most_and_never_twice_running():
+# Who goes on with it is asked about it in other ways, and then offered to leave it again.
+async def test_who_wants_to_stay_with_it_never_hears_the_same_line_again():
     tutor, page, _ = await stuck(CRATES, CAKE)
     assert await hears(tutor, "No, quiero seguir con esta.", FINE) == FINE
+    heard = [await hears(tutor, "Hay 4 cajas.", *GIVES) for _ in range(4)]
+    assert heard == [*SMALLER, "¿Y si pasamos a la pregunta 5 y dejamos esta por ahora?"]
+    assert page.drawn == [] and tutor._review.at == 0
+    assert await hears(tutor, "Sí.") == NEXT_ONE
+    assert page.drawn == [CAKE.show]
+
+
+# Who said neither yes nor no to it is asked to go by parts once more, and no third time.
+async def test_the_line_is_said_twice_at_most_and_never_twice_running():
+    tutor, page, _ = await stuck(CRATES, CAKE)
     assert await hears(tutor, "Hay 4 cajas.", *GIVES) == IN_PARTS
     assert await hears(tutor, "Hay 4 cajas.", *GIVES) == f"{LEAVES} {NEXT_ONE}"
     assert page.drawn == [CAKE.show]
