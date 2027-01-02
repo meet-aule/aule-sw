@@ -142,8 +142,18 @@ _AND_NO_MORE = (
     rf"(?:{_FOR_THEM}|{_BY_NOW}| (?:aqui|here|por hoy|for today))*"
     r"(?= *(?:[,.;:!?…)»\"]|$)| (?:y|pero|asi|and|but|so)\b)"
 )
+# Or that it ends now: «la sesión se cierra aquí», "this session ends here".
+_ENDS = (
+    r"(?:(?:se )?(?:cierra|termina|acaba|finaliza)|(?:is )?(?:ending|closing|ends|closes|stops"
+    r"|finishes))"
+)
+_HERE = r"(?:aqui|ahora|ya|por ahora|por hoy|here|now|for now|for today)"
+_SESSION_ENDS = (
+    rf"(?:{_OURS} {_SESSION}{_ITS_DAY}? {_ENDS}"
+    rf"|{_HERE} {_ENDS} {_OURS} {_SESSION}{_ITS_DAY}?)(?: {_HERE})*"
+)
 _ALREADY_OVER = re.compile(
-    rf"\b(?:{_SESSION_OVER}|{_SUMMARY_OVER}|{_ITS_SUMMARY_OVER}){_AND_NO_MORE}"
+    rf"\b(?:{_SESSION_OVER}|{_SUMMARY_OVER}|{_ITS_SUMMARY_OVER}|{_SESSION_ENDS}){_AND_NO_MORE}"
 )
 _REVIEW_ALREADY_OVER = re.compile(rf"\b{_REVIEW_OVER}{_AND_NO_MORE}")
 # «La sesión no se cerró», «cuando la sesión ya terminó».
@@ -152,10 +162,28 @@ _NOT_SO = re.compile(
     r"|after|before|whether)|n t)(?: (?:que|ya|se|have|has|we|i|it))* $"
 )
 
+# The work left where it is, or put off to another day: «las fracciones las retomamos otro
+# día». Not «dejamos el 3 aquí y sumamos el 4», nor what somebody else did another day.
+_ANOTHER_DAY = (
+    r"(?:otro dia|otra (?:sesion|clase)|manana|another (?:day|session|lesson)|tomorrow"
+    r"|some other day)"
+)
+_TAKEN_UP = (
+    r"(?:retom(?:amos|aremos|emos)|volvemos a|volveremos a|seguimos|seguiremos|continuamos"
+    r"|continuaremos|(?:we (?:can |will |ll )?|let s )(?:come back to|return to|get back to"
+    r"|pick up|go on with|continue))"
+)
+_PUTS_OFF = re.compile(
+    rf"\b(?:{_TAKEN_UP}\b[^.!?,;:]*\b{_ANOTHER_DAY}|{_ANOTHER_DAY},? (?:las? |los? )?{_TAKEN_UP})\b"
+    r"|\b(?:dejamos|we (?:can |will |ll )?leave)\b(?: (?!y\b|and\b)[^\W\d]+){0,4}? (?:aqui|here)"
+    r"(?= *(?:[.;!…]|$)| (?:por|for) )"
+)
+
 # The day summed up, in the past: «hoy vamos a trabajar fracciones» opens a
 # session and «la pizza de hoy» only names it. A question is never one.
 _DID = (
-    r"(trabajaste|practicaste|aprendiste|descubriste|lograste|repasaste|avanzaste|hiciste|viste"
+    r"(trabajaste|practicaste|aprendiste|dominaste|descubriste|lograste|repasaste|avanzaste"
+    r"|hiciste|viste"
     r"|trabajamos|practicamos|aprendimos|descubrimos|repasamos|avanzamos|hicimos|vimos)"
 )
 _SUMS_UP = re.compile(
@@ -171,7 +199,8 @@ _SUMS_UP = re.compile(
             r"\b(trabajo|esfuerzo|trabajado|hecho) (de )?hoy\b",
             r"\bsigue practicando\b",
             # English.
-            r"\btoday (you|we) (worked|practi[cs]ed|learned|learnt|discovered|saw|did|covered)\b",
+            r"\btoday (you|we) "
+            r"(worked|practi[cs]ed|learned|learnt|mastered|discovered|saw|did|covered)\b",
             r"\bwhat (you|we) (worked on|practi[cs]ed|learned|learnt|did|saw|covered) today\b",
             r"\b(work|job|effort) today\b",
             r"\bkeep practi[cs]ing\b",
@@ -202,6 +231,8 @@ def closes(sentence: str) -> bool:
     to rest, or the day summed up."""
     read = plain(sentence)
     if _CLOSES.search(read) is not None or _says_it_is(_ALREADY_OVER, sentence):
+        return True
+    if _PUTS_OFF.search(" ".join(read.replace("’", " ").replace("'", " ").split())) is not None:
         return True
     return "?" not in sentence and _SUMS_UP.search(read) is not None
 

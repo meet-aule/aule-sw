@@ -299,6 +299,8 @@ async def test_the_end_of_the_exam_is_asked_about_as_before():
         ("¿Quieres seguir?", "sí", True),
         ("Traduce «blue».", "azul", True),
         ("Spell «house» for me.", "h o u s e", True),
+        ("¿Tienes alguna otra duda?", "gracias, sí", True),
+        ("¿Tienes alguna otra duda?", "gracias, no", False),
         ("¿Algo más?", "nada", False),
         ("Nos vemos mañana, ¿ok?", "ok", False),
         (RED, "...", False),

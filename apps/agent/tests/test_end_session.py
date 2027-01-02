@@ -34,6 +34,7 @@ from test_tutor import (
 
 from aule_agent.backing import State
 from aule_agent.moderation import Action, Decision
+from aule_agent.next_step import LINES
 from aule_agent.prompts import response_language
 from aule_agent.replies import BREAKS, MEANWHILE, REPLIES, RESTS
 from aule_agent.tutor import (
@@ -178,8 +179,11 @@ async def test_a_no_ends_nothing_and_they_are_not_asked_again(language, no, work
     talk.add_message(role="assistant", content=REPLY)
     await tutor.update_chat_ctx(talk)
     assert await hear(tutor, session, work)
-    assert [await end_session(tutor, session) for _ in range(2)] == [THEY_ANSWERED] * 2
-    assert closed == [] and session.said == []
+    assert await end_session(tutor, session) == THEY_ANSWERED and session.said == []
+    # It insists, and it is the second turn in a row: they are given a choice.
+    assert await end_session(tutor, session) == ToolResult(SESSION_GOES_ON, reply_required=False)
+    assert closed == [] and [line for line, *_ in session.said] == [LINES[language]["over"][0]]
+    session.said.clear()
 
     # Their own words bring it up again: they are asked, and nothing closes.
     assert await hear(tutor, session, stops)
@@ -196,7 +200,7 @@ async def test_a_no_ends_nothing_and_they_are_not_asked_again(language, no, work
     assert closed == [] and len(session.said) == 1
 
 
-@pytest.mark.parametrize(("language", "said"), [("es", "Mmm."), ("es", "24"), ("en", "What?")])
+@pytest.mark.parametrize(("language", "said"), [("es", "Mmm."), ("en", "What?")])
 async def test_an_unclear_answer_to_whether_to_stop_closes_nothing(language, said):
     tutor, closed = closing_tutor(language, ALLOW, ALLOW)
     session = Session()
@@ -205,6 +209,19 @@ async def test_an_unclear_answer_to_whether_to_stop_closes_nothing(language, sai
     assert await hear(tutor, session, said)
 
     assert await end_session(tutor, session) == ToolResult(STOP_ASKED, reply_required=False)
+    assert closed == []
+
+
+# Nor does one to the work, which is not asked about again.
+@pytest.mark.parametrize(("language", "said"), [("es", "24"), ("es", "No entiendo."), ("en", "24")])
+async def test_an_answer_to_the_work_after_it_goes_on(language, said):
+    tutor, closed = closing_tutor(language, ALLOW, ALLOW)
+    session = Session()
+    await asked_whether_to_stop(tutor, session, language)
+
+    assert await hear(tutor, session, said)
+
+    assert await end_session(tutor, session) == NOT_ENDED and session.said == []
     assert closed == []
 
 

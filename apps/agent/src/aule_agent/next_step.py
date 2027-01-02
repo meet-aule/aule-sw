@@ -56,6 +56,20 @@ LINES: dict[str, dict[At, tuple[str, ...]]] = {
     },
 }
 
+# The choice given to who is stuck when all that the model does is ask for the end, a turn
+# after another: what they choose is done (``chooses``). Two ways, never the same running.
+Choice = Literal["drawing", "other", ""]
+WAYS_OUT = {
+    "es": (
+        "¿Te lo muestro con un dibujo, o vamos con otra cosa?",
+        "¿Lo vemos en un dibujo, o prefieres hacer otra cosa?",
+    ),
+    "en": (
+        "Shall I show you with a drawing, or shall we do something else?",
+        "Would a drawing help, or would you rather do something else?",
+    ),
+}
+
 
 def _bare(said: str) -> str:
     return plain(said).replace("’", " ").replace("'", " ").strip()
@@ -386,7 +400,7 @@ def answer_to_another(heard: str, before: str) -> Literal["yes", "no", ""]:
     it is neither."""
     if farewell.offers_to_stop(before):
         return ""
-    if _asks_to_go_on(before) and _NOTHING_MORE.match(_bare(heard)):
+    if _asks_to_go_on(before) and _wants_nothing_more(heard):
         return "yes" if wants_more(heard) or _asks_instead(heard, named=True) else "no"
     offered = any(map(wants_more, SENTENCE.findall(before.strip())[-1:]))
     return "yes" if offered and agrees(heard) else ""
@@ -424,14 +438,22 @@ _ANY_DOUBT = re.compile(
 # Who says no to a break goes on.
 _A_BREAK = re.compile(r"\b(?:pausas?|descans\w+|breaks?|(?:a|to) rest)\b")
 # And what says no: «no, gracias», «mejor no». «No sé» is an answer.
-_NOTHING_MORE = re.compile(
+_BEFORE_A_NO = (
     r"(?:(?:mejor|ya|yo|pues|(?:creo )?que|la verdad|por ahora|ahor(?:a|ita)|todavia|aun|hoy"
     r"|a[yh]|[eou]h|uy|mm+|ok|bueno|aule|profe|well|um|i think),? )*"
+)
+_THANK_YOU = r"(?:(?:muchas )?gracias|thanks|thank you)"
+_NOTHING_MORE = re.compile(
+    rf"{_BEFORE_A_NO}"
     r"(?:no+p?e?|nah|nada|para nada|ningun[oa]?|ya (?:esta|termine|acabe)|(?:eso )?es todo"
     r"|nothing|none|not (?:really|now|today)|i don ?t(?: really)? (?:want|feel|think so)"
-    r"|i d rather not|that s (?:all|it)|i m (?:good|done|fine)|(?:muchas )?gracias|thanks"
-    r"|thank you)\b"
+    rf"|i d rather not|that s (?:all|it)|i m (?:good|done|fine)|{_THANK_YOU})\b"
     r"(?! (?:lo )?(?:se|entiendo|entendi)\b| (?:idea|me acuerdo|recuerdo)\b)"
+)
+# A yes after the thanks: «gracias, sí». Not «gracias, ya» nor «gracias, está bien», which
+# may well be a no.
+_THANKS_AND_YES = re.compile(
+    rf"{_BEFORE_A_NO}{_THANK_YOU}\W+(?:si+p?|claro|dale|por supuesto|yes|yeah|yep|sure|of course)\b"
 )
 # They will not do what they were told to: «no quiero», «no quiero leer», "I don't want to
 # read it". Not «no quiero ir a dormir», which may be what someone in the story says.
@@ -460,6 +482,15 @@ _BORED = re.compile(
     r"\b(?:me (?:aburr\w+|estoy aburriendo)|(?:estoy|toy|ando) (?:\w+ )?aburrid[oa]"
     r"|que aburrid[oa]|i (?:m|am) (?:\w+ )?bored|(?:this|it) ?i?s (?:\w+ )?boring)\b"
 )
+
+
+def _wants_nothing_more(heard: str) -> bool:
+    """Whether they say no to going on, or that there is nothing more. Thanks are a no,
+    but for a plain yes after them."""
+    said = _bare(heard)
+    if _THANKS_AND_YES.match(said) and agrees(heard):
+        return False
+    return _NOTHING_MORE.match(said) is not None
 
 
 def _asked_last(line: str) -> str:
@@ -541,7 +572,7 @@ def answers_it(heard: str, line: str) -> bool:
     if _REFUSES.match(said) and not (_LOST.search(said) or _OFFERS_HELP.search(_bare(last))):
         return False
     wanted = _ANY_DOUBT.search(_bare(last)) or _A_BREAK.search(_bare(last))
-    return not (wanted and _NOTHING_MORE.match(said))
+    return not (wanted and _wants_nothing_more(heard))
 
 
 _OR = re.compile(r"\b(?:o|or|no|not|ni)\b")
@@ -565,6 +596,46 @@ def counts_up_to(heard: str, language: str) -> Fraction | None:
 # --- the line ------------------------------------------------------------------------
 
 
+_A_DRAWING = r"(?:dibuj\w*|grafico|imagen|drawings?|draw|picture)\b"
+_OTHER_WORK = (
+    r"(?:otr[ao]s?\b(?! (?:vez|forma|manera|dibujo|ejemplo))|(?:lo|la|el) segund[ao]\b"
+    r"|something else\b|(?:the )?(?:second|other)\b|another\b(?! (?:time|way|drawing|example)))"
+)
+_NOT_THAT = r"\b(?:no|sin|ni|not|don t|without)\b(?: \w+){0,2}? "
+_SHOW_ME = re.compile(
+    r"\b(?:m(?:ue|o)str\w+|ensen\w+|(?:a )?ver(?:lo)?|primer[ao]?|show|see|first)\b"
+)
+
+
+def chooses(heard: str, before: str, language: str) -> Choice:
+    """What they choose when the tutor's line ``before`` gave them a choice (``WAYS_OUT``).
+    A yes, or that they do not know, takes the first. "" when it is neither, as another
+    answer to the work, or nothing was given to choose."""
+    if not any(before.rstrip().endswith(way) for way in WAYS_OUT[language]):
+        return ""
+    if farewell.speaks_of_stopping(heard) or farewell.mentions_leaving(heard):
+        return ""
+    said = _bare(heard)
+    if re.search(rf"{_NOT_THAT}{_OTHER_WORK}", said):
+        return "drawing"
+    if re.search(rf"{_NOT_THAT}{_A_DRAWING}", said):
+        return "other"
+    if re.search(rf"\b{_A_DRAWING}", said):
+        return "drawing"
+    if re.search(rf"\b{_OTHER_WORK}", said):
+        return "other"
+    if answers.mentions_quantity(heard, language):
+        return ""
+    lost = answers.to_check(heard, "", language).kind == "help"
+    return "drawing" if lost or agrees(heard) or _SHOW_ME.search(said) else ""
+
+
+def leaves_nothing(reply: str, heard: str, language: str) -> bool:
+    """Whether ``reply``, to the turn ``heard``, leaves them nothing to do, and they may be
+    asked for something now."""
+    return not (leaves_something(reply) or not_now(heard, language))
+
+
 def line(
     reply: str, heard: str, at: At, language: str, *, before: str = "", number: int = 0
 ) -> str:
@@ -574,7 +645,7 @@ def line(
     ``reply`` is "" when all it did was offer to stop. ``before`` is the tutor's line
     before this one: the same words never end two running. ``number`` is that of the
     exam's next question."""
-    if leaves_something(reply) or not_now(heard, language):
+    if not leaves_nothing(reply, heard, language):
         return ""
     if at == "unsure" and not _speaks_of_the_work(_bare(heard), language):
         return ""
