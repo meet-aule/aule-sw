@@ -1955,6 +1955,7 @@ async fn a_student_who_is_stuck_is_not_taken_for_one_who_is_fooling_around(pool:
         "Jajaja, no me sale.",
         "¿Me ayudas? Jajaja.",
         "Jajaja, pasemos a la siguiente.",
+        "¿Podemos dejar esta? Jajaja.",
         "I got seven again, jajaja.",
         "I don't know, jajaja.",
         "Can we skip it? Jajaja.",

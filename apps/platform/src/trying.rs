@@ -62,6 +62,8 @@ const WORKS: &[&str] = &[
     "siguiente pregunta",
     "pasemos a",
     "pasamos a",
+    "pasa a otra",
+    "pasar a otra",
     "saltemos",
     "saltamos",
     "saltarla",
@@ -76,6 +78,10 @@ const WORKS: &[&str] = &[
     "skip",
     "move on",
     "leave it",
+    "leave this one",
+    "leave this question",
+    "dont want this one",
+    "dont want this question",
 ];
 
 /// Whether `said` gives an answer, right or wrong, says that they do not know
@@ -93,6 +99,7 @@ pub fn works(said: &str) -> bool {
     sober.to_lowercase().contains("no sé")
         || says_dont_know(&sober)
         || WORKS.iter().any(|phrase| says(phrase))
+        || leaves_this_one(&words)
         || names_a_choice(&words)
         || names_a_number(&bare, &words)
 }
@@ -107,6 +114,22 @@ fn is_laugh(word: &str) -> bool {
     matches!(letters.as_str(), "lol" | "xd")
         || (letters.contains('j') && only("jaei"))
         || (letters.matches('h').count() > 1 && only("hae"))
+}
+
+/// «¿Podemos dejar esta?», «no quiero este ejercicio». Not «no quiero esta clase» nor «esta
+/// vez»; and «este», alone, is what they say while they think.
+fn leaves_this_one(words: &[&str]) -> bool {
+    (0..words.len()).any(|at| {
+        let what = match &words[at..] {
+            ["dejar" | "dejemos" | "dejamos", what @ ..] | ["no", "quiero", what @ ..] => what,
+            _ => return false,
+        };
+        match what {
+            ["esta", next, ..] => !matches!(*next, "clase" | "sesion" | "vez"),
+            ["esta"] | ["este", "ejercicio" | "problema", ..] => true,
+            _ => false,
+        }
+    })
 }
 
 /// The letter of a choice: «la B», "option a".
@@ -174,6 +197,15 @@ mod tests {
             "Pasemos a la siguiente, jaja.",
             "Mejor la dejamos, jaja.",
             "¿Vemos otra pregunta?",
+            "¿Podemos dejar esta?",
+            "Dejemos esta, jaja.",
+            "No quiero esta pregunta.",
+            "No quiero esta, pasa a otra.",
+            "No quiero esta, jaja.",
+            "Jaja, no quiero este ejercicio.",
+            "Pasemos a otra.",
+            "Can we leave this one?",
+            "I don't want this one, haha.",
             "I don't know, haha.",
             "I don’t get it, haha.",
             "I'm stuck, lol.",
@@ -199,6 +231,9 @@ mod tests {
             "banana banana jajaja",
             "soy un dinosaurio",
             "No quiero, no quiero y no quiero, hazla tú.",
+            "No quiero esta clase, jaja.",
+            "No quiero esta vez, jaja.",
+            "No quiero, este... nada, jaja.",
             "No, mira, te muestro a mi gato, ¡miau, miau, miau!",
             "Pineapple pizza! Hahaha.",
             "Nope. Not doing it. You can't make me.",
