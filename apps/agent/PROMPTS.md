@@ -494,12 +494,13 @@ it in its own words, after all the data for who asks for them or cannot see them
 that gives the answer away to who was neither wrong nor at a loss. After a no to the offer each reply to who is still stuck brings something
 new: a hint they have not heard, or what one note of that turn asks for (`tutor.BRINGS`), a
 drawing first and then a smaller step; and with `review.OFFER_AGAIN_AFTER` turns gone by, the
-offer once more. Who plainly asks to leave the question leaves it in that
-turn, offered or not. From then on, and after a yes to the offer, one sentence of the exam's
-note says which ones they left and to go back only if they ask (`review.Review.unwanted`),
+offer once more. Who plainly asks to leave the question, or for another one while it is still to
+be answered, leaves it in that turn, offered or not (`review.Review._asks_to_leave`). From then
+on, and after a yes to the offer, one sentence of the exam's note says which ones they left and to go back only if they ask (`review.Review.unwanted`),
 and a reply that goes back, or offers to, is asked again, also once the next ones were solved
 (`review.NOT_THAT_ONE`). With nothing of the exam left, the note asks for what they want to
-practice (`review.LEFT_TOO`), and a model that insists gives way to a line that takes it up.
+practice (`review.LEFT_TOO`), and a model that insists gives way to a line that takes it up, or,
+once they are at it, to one that goes on with what is at hand (`review.Review.practicing`).
 A yes to what the tutor's last line offered to do with them, as an example or a drawing
 (`next_step.takes_the_offer`), is none to the exam's next question: the exam stays where it was, and that turn's note says to give them that first
 (`review.THEY_SAID_YES`). Outside the exam,

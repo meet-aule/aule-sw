@@ -354,6 +354,9 @@ class Review:
     own: bool = False
     # The questions of the sheet that are not here.
     rest: Rest = Rest()
+    # Past the last question, whether they are at what they said they want to do: the tutor
+    # has asked them something of it.
+    practicing: bool = False
     # The tutor's last words were code's, and how the session was before them.
     coded: bool = False
     before: "Review | None" = field(default=None, compare=False, repr=False)
@@ -490,6 +493,9 @@ class Review:
         if now.answers_another:
             # No turn of theirs at the question.
             now = replace(now, stayed=min(now.stayed, self.stayed))
+        if self.done and now.done:
+            goes_on = now.practicing and not next_step.asks_what_now(since)
+            now = replace(now, practicing=goes_on or next_step.gives_work(since))
         if number := now._names_another(words, language):
             return replace(now, elsewhere=number, hears="")
         still_open = not (now.done or now.reached or now.news == "next" or to_a_line)
@@ -626,7 +632,11 @@ class Review:
             return replace(now, news="greeting")
         doubts = _WONDERS.search(said) is not None
         now = replace(now, wonders=doubts, doubts=doubts)
-        given = not now.reached and _gives_it(words, question, language)
+        # «24, otra porfa»: they have answered it, and go on.
+        given = not now.reached and any(
+            _gives_it(text, question, language)
+            for text in (words, _without_another(words, language))
+        )
         if given and (not to_a_line or _works_on(words, question, language)):
             return replace(now, reached=True, news="reached")
         if not (now.done or given) and now._asks_to_leave(words, since, language):
@@ -657,7 +667,9 @@ class Review:
         again = again or (tells and _another_value(words, question, language) != "")
         again = again or (tells and (named or _sums(words, language)))
         goes_on = asks_to_go_on(said, asking="?" in words, still_open=still_open)
-        if goes_on and not (offered or again):
+        # «Otra», of the hint that the tutor offers: no other question.
+        of_it = still_open and _is_of_an_offer(words, since, language)
+        if goes_on and not (offered or again or of_it):
             # Not past the one they were just asked whether to go to.
             return replace(now, news="next") if now.at > self.at else now._next()
         if now.reached and now._goes_on_in_code and not to_a_line and _refuses(said):
@@ -1087,13 +1099,23 @@ class Review:
         )
 
     def _asks_to_leave(self, words: str, since: str, language: str) -> bool:
-        """Whether they ask to leave the question at hand, or for another when the tutor gave
-        them that choice in words of its own."""
+        """Whether they ask to leave the question at hand, or for another one while it is
+        still to be answered: not in a turn that may answer it, nor when the tutor asks whether
+        to go on after saying that they have it."""
+        if _is_of_an_offer(words, since, language):
+            return False
         if _leaves_this_one(words, self.asked, language):
             return True
         if self.step != "question" or self.reached or _has_the_key(words, self.asked, language):
             return False
-        return next_step.chooses(words, since, language) == "other"
+        if next_step.chooses(words, since, language) == "other":
+            return True
+        rest = _without_another(words, language)
+        answers_it = answers.mentions_quantity(rest, language) or (
+            _stems(rest) & _stems(" ; ".join(self.asked.names))
+        )
+        has_it = _tells_right(since, language) and _OFFERS_TO_GO_ON.search(plain(since))
+        return rest != words and not (answers_it or has_it or _IS_AT_IT.search(_bare(words)))
 
     @property
     def _left_behind(self) -> tuple["Review", ...]:
@@ -3948,11 +3970,13 @@ _LEAVES_THIS_ONE = re.compile(
     r"|cambi(?:ar|emos|amos) (?:de|esta|la|este) (?:pregunta|ejercicio|problema)"
     r"|dejarla|saltar(?:la|mela|nosla)|dej[ae]mosla|saltemosla)"
     r"|(?:me |nos )?la (?:(?:puedo|podemos|podriamos|quiero) (?:dejar|saltar)|dej[ae]mos|saltamos)"
-    r"|(?:yo )?no quiero (?:mas )?(?:(?:hacer|resolver|responder|contestar|seguir con) )?"
-    r"(?:(?P<this>esta)|(?:esta|esa|la) pregunta|(?:este|ese|el) (?:ejercicio|problema))"
+    r"|(?:(?:yo )?no quiero (?:mas )?(?:(?:hacer|resolver|responder|contestar|seguir con) )?"
+    r"|(?:a mi )?no me gusta (?:nada )?)"
+    r"(?:(?P<this>esta|esa)|(?:esta|esa|la) pregunta|(?:este|ese|el) (?:ejercicio|problema))"
+    r"|(?:(?:esta|esa)(?: pregunta)?|(?:este|ese) (?:ejercicio|problema)) (?:ya )?no me gusta"
     r"|(?:(?:can|could|may|should|shall) (?:i|we) (?:please |just )?|let s |i (?:want|d like) to )"
     r"(?:skip|leave|drop|pass on) (?:this|that|it)(?: (?:one|question|problem|exercise))?"
-    r"|i (?:don t|dont|do not) (?:want|wanna)(?: to (?:do|answer))?"
+    r"|i (?:don t|dont|do not) (?:like|(?:want|wanna)(?: to (?:do|answer))?)"
     r" (?:this|that) (?:one|question|problem|exercise)(?: anymore)?"
     r")"
     r"(?: (?:ya|mejor|por favor|porfa|aule|profe|miss|por ahora|please|now|for now|j[aeij]+"
@@ -3979,6 +4003,67 @@ def _leaves_this_one(words: str, question: Question, language: str) -> bool:
             if not (found["this"] and answers.mentions_quantity(rest, language)):
                 return True
     return False
+
+
+# «Otra, porfa», «¿pasamos a otra?», «mejor otra pregunta», "another one, please": all that a
+# clause says. Not «otra pista», «otra vez» nor «la otra» alone, which may be a bar.
+_ANOTHER_ONE = re.compile(
+    r"(?:(?:y|ya|pero|pues|mejor|entonces|bueno|ok|si|no|oye|ay|uy|aule|profe|miss|por favor|porfa"
+    r"|ahora|please|sorry|maybe|then) )*"
+    r"(?:(?:(?:podemos|podriamos|puedes|podrias|puedo|quiero|quisiera|prefiero|vamos a"
+    r"|me gustaria|hay que) )?"
+    r"(?:(?:pas\w+|salt\w+|cambi\w+|ir|vamos|vayamos) (?:a|de|por)|(?:sig\w+|segu\w+|vamos) con"
+    r"|(?:da|dar|pon|poner|haz|hacer|muestra|mostrar|ensena|ensenar)(?:me|nos)"
+    r"|(?:me |nos )(?:das|pones|haces|muestras|ensenas)"
+    r"|hacer|hacemos|hagamos|ver|veamos|probar|probemos|intentar|intentemos) (?:la (?=otra))?"
+    r"|(?:quiero|quisiera|prefiero|me gustaria) )?"
+    r"(?:otra(?: pregunta)?|otro (?:ejercicio|problema)|la (?:siguiente|proxima)(?: pregunta)?"
+    r"|el (?:siguiente|proximo) (?:ejercicio|problema))(?: distint[oa]| diferente)?"
+    r"(?: (?:ya|mejor|por favor|porfa|aule|profe|miss))*"
+    r"|(?:(?:please|maybe|then|ok|now) )*(?:(?:(?:can|could|may) (?:i|we) (?:please )?"
+    r"(?:do|have|get|see|try|go to)|(?:can|could) you (?:please )?give me|give me|show me"
+    r"|let s (?:do|try|go to)|i (?:want|d like)(?: to (?:do|try))?) )?"
+    r"(?:another|(?:a|the) (?:different|next)|next) (?:one|question|problem|exercise)"
+    r"(?: (?:please|now|instead))*"
+)
+# What the tutor offers that «otra» or «esa» may be.
+_OF_AN_OFFER = re.compile(
+    r"\b(?:pistas?|formas?|maneras?|tablas?|imagen(?:es)?|grafica|figuras?|parecida|ayuda"
+    r"|hints?|clues?|examples?|drawings?|pictures?|ways?)\b"
+)
+# They say that it is of the question, or that they go past it.
+_OF_THE_QUESTION = re.compile(
+    r"\b(?:preguntas?|ejercicios?|problemas?|questions?|exercises?|problems?|mejor|skip|leave"
+    r"|(?:dej|salt|pas|cambi|sig|segu)\w+)\b"
+)
+
+
+def _without_another(words: str, language: str) -> str:
+    """The turn less the clauses that ask for another question; ``words`` itself when none
+    does, or when what comes after one is a question of theirs."""
+    clauses = _CLAUSE.split(words)
+    asks = [
+        _ANOTHER_ONE.fullmatch(said) is not None and not _NOT_ANOTHER.search(said)
+        for said in map(_bare, clauses)
+    ]
+    if not any(asks):
+        return words
+    after = " ".join(clauses[asks.index(True) + 1 :])
+    if words.rstrip().endswith("?") and len(after.split()) > 2:
+        return words
+    return ", ".join(one.strip() for one, ask in zip(clauses, asks, strict=True) if not ask)
+
+
+def _is_of_an_offer(words: str, since: str, language: str) -> bool:
+    """Whether «otra» or «no quiero esa» is of a hint, or the like, that the tutor has just
+    offered, and no word of theirs says that it is of the question."""
+    asked = [sentence for sentence in SENTENCE.findall(since) if "?" in sentence][-1:]
+    yes = "sí" if language == "es" else "yes"
+    return (
+        any(_OF_AN_OFFER.search(plain(sentence)) for sentence in asked)
+        and not _OF_THE_QUESTION.search(_bare(words))
+        and next_step.takes_the_offer(yes, since)
+    )
 
 
 # A no to leaving it, whatever comes after: «no, quiero seguir con esta». Not «no sé».
