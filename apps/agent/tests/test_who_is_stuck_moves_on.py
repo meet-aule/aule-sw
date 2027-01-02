@@ -48,7 +48,8 @@ async def stuck(*questions):
 async def test_who_insists_hears_another_hint_an_offer_and_then_the_next_question():
     tutor, page, marked = await stuck(CRATES, CAKE)
 
-    assert await hears(tutor, "10", *GIVES) == f"{LEAVES} {NEXT_ONE}"
+    # The fifth turn in a row: the model is not asked.
+    assert await hears(tutor, "10") == f"{LEAVES} {NEXT_ONE}"
     assert page.drawn == [CAKE.show] and marked == []
     # What they answer now is the next one.
     await hears(tutor, "2/4", "¡Muy bien, 2/4! ¿Hacemos una parecida?")
@@ -57,7 +58,7 @@ async def test_who_insists_hears_another_hint_an_offer_and_then_the_next_questio
 
 async def test_who_does_not_know_goes_on_too():
     tutor, page, _ = await stuck(CRATES, CAKE)
-    assert await hears(tutor, "No sé.", *GIVES) == f"{LEAVES} {NEXT_ONE}"
+    assert await hears(tutor, "No sé.") == f"{LEAVES} {NEXT_ONE}"
     assert page.drawn == [CAKE.show]
 
 
@@ -125,13 +126,10 @@ async def test_the_line_is_said_twice_at_most_and_never_twice_running():
     assert page.drawn == [CAKE.show]
 
 
-@pytest.mark.parametrize(
-    ("said", "replies", "words"),
-    [("Sí.", (), WHAT_NOW), ("10", GIVES, f"{LEAVES} {WHAT_NOW}")],
-)
-async def test_after_the_last_question_they_choose_what_to_do(said, replies, words):
+@pytest.mark.parametrize(("said", "words"), [("Sí.", WHAT_NOW), ("10", f"{LEAVES} {WHAT_NOW}")])
+async def test_after_the_last_question_they_choose_what_to_do(said, words):
     tutor, _, marked = await stuck(CRATES)
-    assert await hears(tutor, said, *replies) == words
+    assert await hears(tutor, said) == words
     assert tutor._review.done and marked == []
 
 

@@ -208,6 +208,14 @@ async def test_an_end_while_they_are_stuck_goes_straight_to_the_offer():
     assert page.drawn == [CAKE.show]
 
 
+# A goodbye that it only says is an end too.
+async def test_a_goodbye_while_they_are_stuck_gives_way_to_the_offer():
+    tutor, _, _ = over(GREATER, CAKE)
+    assert await hears(tutor, SAME, TRIES) == TRIES
+    assert await hears(tutor, SAME, GOODBYE["es"]) == OFFER
+    assert await hears(tutor, "Sí.") == NEXT_ONE
+
+
 async def test_after_a_first_wrong_answer_the_model_goes_on_as_before():
     tutor, _, _ = over(GREATER, CAKE)
     session = Session()

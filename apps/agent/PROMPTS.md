@@ -471,6 +471,16 @@ tells the tutor to answer a request to stop with understanding alone, and in
 the turn whose words may say they are leaving, and in that turn alone, one
 note before the language rule says so (`tutor.MAY_BE_LEAVING`).
 
+A model that only asks for the end keeps nobody where they are. Who was wrong or at a loss
+more than once at the exam's question, with no right step since, hears at once the offer to
+leave it, in place of an end called or said (`review.Review.way_out`); and after
+`review.STUCK_AFTER` such turns in a row, whatever the model does, they hear a hint they
+have not heard, to go by parts, that offer, and then the next question. Outside the exam,
+the second turn in a row with an end refused ends with a choice between a drawing and other
+work (`next_step.WAYS_OUT`), in place of the goodbye. What they choose is done: `show` is
+chosen for the first step, or one note of that turn asks for other work (`tutor.CHOSEN`),
+and a model that still ends gives way to what they want to practice.
+
 The engine's [platform adapter](../platform/src/engine/mod.rs) separates its
 state/statement as JSON data from its English rules. Its fixed spoken lines are
 not model instructions and remain localized. Tone preferences do not gain

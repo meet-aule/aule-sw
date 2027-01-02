@@ -56,6 +56,20 @@ LINES: dict[str, dict[At, tuple[str, ...]]] = {
     },
 }
 
+# The choice given to who is stuck when all that the model does is ask for the end, a turn
+# after another: what they choose is done (``chooses``). Two ways, never the same running.
+Choice = Literal["drawing", "other", ""]
+WAYS_OUT = {
+    "es": (
+        "¿Te lo muestro con un dibujo, o vamos con otra cosa?",
+        "¿Lo vemos en un dibujo, o prefieres hacer otra cosa?",
+    ),
+    "en": (
+        "Shall I show you with a drawing, or shall we do something else?",
+        "Would a drawing help, or would you rather do something else?",
+    ),
+}
+
 
 def _bare(said: str) -> str:
     return plain(said).replace("’", " ").replace("'", " ").strip()
@@ -582,6 +596,46 @@ def counts_up_to(heard: str, language: str) -> Fraction | None:
 # --- the line ------------------------------------------------------------------------
 
 
+_A_DRAWING = r"(?:dibuj\w*|grafico|imagen|drawings?|draw|picture)\b"
+_OTHER_WORK = (
+    r"(?:otr[ao]s?\b(?! (?:vez|forma|manera|dibujo|ejemplo))|(?:lo|la|el) segund[ao]\b"
+    r"|something else\b|(?:the )?(?:second|other)\b|another\b(?! (?:time|way|drawing|example)))"
+)
+_NOT_THAT = r"\b(?:no|sin|ni|not|don t|without)\b(?: \w+){0,2}? "
+_SHOW_ME = re.compile(
+    r"\b(?:m(?:ue|o)str\w+|ensen\w+|(?:a )?ver(?:lo)?|primer[ao]?|show|see|first)\b"
+)
+
+
+def chooses(heard: str, before: str, language: str) -> Choice:
+    """What they choose when the tutor's line ``before`` gave them a choice (``WAYS_OUT``).
+    A yes, or that they do not know, takes the first. "" when it is neither, as another
+    answer to the work, or nothing was given to choose."""
+    if not any(before.rstrip().endswith(way) for way in WAYS_OUT[language]):
+        return ""
+    if farewell.speaks_of_stopping(heard) or farewell.mentions_leaving(heard):
+        return ""
+    said = _bare(heard)
+    if re.search(rf"{_NOT_THAT}{_OTHER_WORK}", said):
+        return "drawing"
+    if re.search(rf"{_NOT_THAT}{_A_DRAWING}", said):
+        return "other"
+    if re.search(rf"\b{_A_DRAWING}", said):
+        return "drawing"
+    if re.search(rf"\b{_OTHER_WORK}", said):
+        return "other"
+    if answers.mentions_quantity(heard, language):
+        return ""
+    lost = answers.to_check(heard, "", language).kind == "help"
+    return "drawing" if lost or agrees(heard) or _SHOW_ME.search(said) else ""
+
+
+def leaves_nothing(reply: str, heard: str, language: str) -> bool:
+    """Whether ``reply``, to the turn ``heard``, leaves them nothing to do, and they may be
+    asked for something now."""
+    return not (leaves_something(reply) or not_now(heard, language))
+
+
 def line(
     reply: str, heard: str, at: At, language: str, *, before: str = "", number: int = 0
 ) -> str:
@@ -591,7 +645,7 @@ def line(
     ``reply`` is "" when all it did was offer to stop. ``before`` is the tutor's line
     before this one: the same words never end two running. ``number`` is that of the
     exam's next question."""
-    if leaves_something(reply) or not_now(heard, language):
+    if not leaves_nothing(reply, heard, language):
         return ""
     if at == "unsure" and not _speaks_of_the_work(_bare(heard), language):
         return ""
