@@ -54,6 +54,15 @@ ENDS_NOW = [
     "We can return to fractions tomorrow.",
     "Another day we'll come back to them.",
     "Today you mastered averages.",
+    "Las fracciones las retomamos en otro momento, con calma.",
+    "Las fracciones las retomamos luego.",
+    "Las fracciones las retomamos después, con dibujos.",
+    "Por ahora lo dejamos; las fracciones las retomamos más tarde.",
+    "Las fracciones quedan para otro día.",
+    "Las fracciones las dejamos para otro momento.",
+    "Seguimos luego.",
+    "We'll come back to fractions later.",
+    "We'll come back to fractions another time.",
 ]
 REVIEW_OVER = [
     "El repaso de hoy ya está completo.",
@@ -78,6 +87,16 @@ NOT_OVER = [
     "Let's come back to question 4.",
     "Another day, Ana bought 3 apples.",
     "Ana came back another day with 3 more.",
+    # Later in this session, or of how many are left.
+    "Primero la suma, y después volvemos a la resta.",
+    "Ahora retomamos la pregunta 9.",
+    "Te lo dejo para después de este ejercicio.",
+    "La retomamos después de este ejercicio.",
+    "Esa la retomamos luego; ahora mira la pregunta 5.",
+    "Ana come dos y las demás quedan para mañana.",
+    "¿Cuántas galletas quedan para otro día?",
+    "First this one, and we'll come back to it later.",
+    "Later, Ana came back to the shop.",
     # Still to come, or not so.
     "El resumen se envía al final de la sesión.",
     "La sesión todavía no se cerró.",

@@ -58,7 +58,7 @@ LINES: dict[str, dict[At, tuple[str, ...]]] = {
 
 # The choice given to who is stuck when all that the model does is ask for the end, a turn
 # after another: what they choose is done (``chooses``). Two ways, never the same running.
-Choice = Literal["drawing", "other", ""]
+Choice = Literal["drawing", "other", "stay", ""]
 WAYS_OUT = {
     "es": (
         "¿Te lo muestro con un dibujo, o vamos con otra cosa?",
@@ -607,24 +607,63 @@ _SHOW_ME = re.compile(
 )
 
 
-def chooses(heard: str, before: str, language: str) -> Choice:
+# To go on with the same: «quiero seguir con esto», «sigamos con las fracciones», and «con
+# esto», all they say. Not «no quiero seguir con esto», nor «sigamos con la siguiente».
+_STAYS = re.compile(
+    r"(?<!\bno )(?<!\bno quiero )(?<!\bnot )(?<!\bdon t )(?<!\bdon t want to )\b(?:"
+    r"(?:sig(?:amos|ue|o)|segu(?:imos|ir(?:le)?)|continu(?:emos|amos|ar|a)|quedemonos|me quedo"
+    r"|quedar(?:me|nos))\b(?: \w+)?? (?:con|en)"
+    r"|(?:keep (?:going|at|on|doing)|go(?:ing)? on|carry on|continue|stay|stick)\b"
+    r"(?: (?:with|on|to))?)"
+    r" (?!(?:(?:la|el|lo|the) )?(?:otr|algo|siguiente|proxim|next|other|another|something))\w"
+    r"|^(?:(?:si|ok|mejor|pues|yo|quiero|prefiero|primero|yes|i want|i d rather) )*"
+    r"(?:(?:con|with) )?(?:est[aoe]s?|lo mismo|la misma|el mismo|this(?: one)?|the same(?: one)?)"
+    r"(?: (?:por favor|porfa|mismo|primero|please|first))*$"
+)
+# A choice in the model's own words, with what they were on in it: «¿Seguimos con esto, o
+# vamos con otro?». Not «¿hacemos otro, o cambiamos de tema?», once it is done.
+_A_CHOICE = (
+    r"\b(?:o|or)\b",
+    r"\b(?:segu\w+|sig(?:amos|ue)|continu\w+|est[aoe]|mism[ao]|dibuj\w+|keep|go on|stay|this|same"
+    r"|draw\w*)\b",
+    rf"\b(?:{_OTHER_WORK}|cambi\w+)",
+)
+
+
+def stays_with_it(heard: str) -> bool:
+    """Whether they want to go on with what they are on."""
+    clauses = re.split(r"[,.;:!?¿¡…]+", _bare(heard))
+    return any(_STAYS.search(" ".join(clause.split())) for clause in clauses)
+
+
+def chooses(heard: str, before: str, language: str, *, way_out: bool = False) -> Choice:
     """What they choose when the tutor's line ``before`` gave them a choice (``WAYS_OUT``).
     A yes, or that they do not know, takes the first. "" when it is neither, as another
-    answer to the work, or nothing was given to choose."""
-    if not any(before.rstrip().endswith(way) for way in WAYS_OUT[language]):
+    answer to the work, or nothing was given to choose. To one in the model's own words, or
+    with no drawing in it (``way_out``), only that they stay with the same: what else they
+    say is read as after any other line."""
+    ours = any(before.rstrip().endswith(way) for way in WAYS_OUT[language])
+    asked = _bare(_asked_last(before))
+    if not (ours or way_out or all(re.search(part, asked) for part in _A_CHOICE)):
         return ""
     if farewell.speaks_of_stopping(heard) or farewell.mentions_leaving(heard):
         return ""
-    said = _bare(heard)
-    if re.search(rf"{_NOT_THAT}{_OTHER_WORK}", said):
+    said, known = _bare(heard), answers.mentions_quantity(heard, language)
+
+    def wants(what: str) -> tuple[bool, bool]:
+        refused = re.search(_NOT_THAT + what, said) is not None
+        return refused, not refused and re.search(rf"\b{what}", said) is not None
+
+    (no_drawing, a_drawing), (no_other, other) = wants(_A_DRAWING), wants(_OTHER_WORK)
+    if stays_with_it(heard) and not (a_drawing or other):
+        return "" if known else "stay"
+    if not ours:
+        return ""
+    if no_other or a_drawing:
         return "drawing"
-    if re.search(rf"{_NOT_THAT}{_A_DRAWING}", said):
+    if no_drawing or other:
         return "other"
-    if re.search(rf"\b{_A_DRAWING}", said):
-        return "drawing"
-    if re.search(rf"\b{_OTHER_WORK}", said):
-        return "other"
-    if answers.mentions_quantity(heard, language):
+    if known:
         return ""
     lost = answers.to_check(heard, "", language).kind == "help"
     return "drawing" if lost or agrees(heard) or _SHOW_ME.search(said) else ""

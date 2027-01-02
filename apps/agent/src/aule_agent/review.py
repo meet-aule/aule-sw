@@ -315,8 +315,10 @@ class Review:
     # The tutor's last words were code's, and how the session was before them.
     coded: bool = False
     before: "Review | None" = field(default=None, compare=False, repr=False)
-    # Where the tutor left a question still open to go ahead by itself: it may come back.
+    # Where the tutor left a question still open to go ahead by itself: it may come back. Not
+    # to one they asked to leave (``unwanted``), until they ask for it.
     left: "Review | None" = field(default=None, compare=False, repr=False)
+    unwanted: bool = False
 
     @property
     def done(self) -> bool:
@@ -340,7 +342,8 @@ class Review:
         one that was ``left`` open may be back."""
         if self.news == "next":
             return True
-        return not (self._past or (self.left is None and (self.done or self.own)))
+        back = self.left is not None and not self.unwanted
+        return not (self._past or (not back and (self.done or self.own)))
 
     @property
     def asked(self) -> Question:
@@ -534,6 +537,8 @@ class Review:
             now = now.taken_up(since, language, drawn, proposed=agreed)
         if now._past:
             return now
+        if now.unwanted and now.left and _asks_back(words, now.left.asked, language):
+            now = replace(now, unwanted=False)
         question = now.asked
         # What the tutor praised as it put this question was the answer before it.
         just_put = self.coded or self.news == "next" or now.at != self.at
@@ -562,9 +567,15 @@ class Review:
         given = not now.reached and _gives_it(words, question, language)
         if given and (not to_a_line or _works_on(words, question, language)):
             return replace(now, reached=True, news="reached")
+        if not (now.done or given) and _leaves_this_one(words, question, language):
+            # Not past the one they were just asked whether to go to.
+            on_it = self.coded or now.at == self.again().taken_up(since, language, drawn).at
+            to_it = replace(now, news="next", put=language == "es")
+            after = now._left(language) if on_it else to_it
+            return replace(after, unwanted=True, before=replace(self, before=None))
         if self.leaving and not to_a_line and self._takes_leave(words, language):
             return replace(now._left(), before=replace(self, before=None))
-        if self.leaving and _STAYS_ON_IT.match(said):
+        if self.leaving and (_STAYS_ON_IT.match(said) or next_step.stays_with_it(words)):
             now = replace(now, missed=0)
         named = not now.reached and _has_the_key(words, question, language)
         # «Ya te dije que 5 × 6 es 30, entonces…»: they tell it again to go on with it.
@@ -663,7 +674,7 @@ class Review:
             return replace(now, news="greeting")
         now = replace(now, wonders="?" in words or _WONDERS.search(said) is not None)
         after = replace(now._next(), put=True, before=replace(self, before=None))
-        if _wants_another(said):
+        if _wants_another(said) or _leaves_this_one(words, self.asked, language):
             return replace(after, owed=teach.truth if self.step == "teach" else "")
         if self.step == "truth":
             # Whatever they say to «¿vamos con la pregunta 5?», but a no or a doubt.
@@ -807,14 +818,15 @@ class Review:
             or bool(after and _asks_which(words, after[0].number, language))
         )
 
-    def _left(self) -> "Review":
+    def _left(self, language: str = "es") -> "Review":
         """Past the question at hand, left still open, with the next one for code to put, or
-        what they want to do instead for it to ask."""
+        what they want to do instead for it to ask. It is put in Spanish only, as the exam
+        is: in English the model puts it."""
         still_open = self.step == "question" and not self.reached
         after = replace(self._next(), left=self if still_open else None)
         if after._past:
-            return replace(after, none_left=WHAT_NOW["es"])
-        return replace(after, put=True)
+            return replace(after, none_left=WHAT_NOW[language])
+        return replace(after, put=language == "es")
 
     def _corrected(self, teach: texts.Teach) -> tuple["Review", str]:
         """What answers their answer to the mistake: at their second one, or
@@ -1070,11 +1082,15 @@ class Review:
     def skips_ahead(
         self, said: str, language: str, drawn: Mapping[str, object] | None = None
     ) -> bool:
-        """Whether the tutor puts a later question, in words or drawn, in the
-        turn that answers the one at hand or with it still open."""
+        """Whether the tutor puts a later question, in words or drawn, in the turn that
+        answers the one at hand or with it still open, or goes back to one they asked to
+        leave."""
         over = self.reached and self.news != "reached" and not self._goes_on_in_code
         if self.done or self.news == "next" or over:
             return False
+        if self.unwanted and self.left is not None:
+            if _goes_back_to(said, self.left.asked, self.asked, language, next_one=False):
+                return True
         return self.taken_up(said, language, drawn, proposed=True).at > self.at
 
     def put_again(self, drawn: Mapping[str, object], words: str, language: str) -> str:
@@ -1090,7 +1106,7 @@ class Review:
                 continue
             if (
                 (at == self.at and self.doubts)
-                or (self.left is not None and at == self.left.at)
+                or (self.left is not None and not self.unwanted and at == self.left.at)
                 or any(_is_put_by(drawn, other, language) for other in due)
                 or _asks_back(words, question, language)
             ):
@@ -1315,7 +1331,7 @@ class Review:
         if self.done:
             return self
         said, now = _tokens(since, language), self.asked
-        left = None if self.reached else self.left
+        left = None if self.reached or self.unwanted else self.left
         if left and _goes_back_to(since, left.asked, now, language, next_one=False):
             return replace(left.again(), closed=self.closed, missed=0)
         here = _share(said, now, language)
@@ -1392,7 +1408,14 @@ class Review:
             f"The one at hand is {here}: if they speak of another problem, it does not answer "
             "this one, so come back to it in the same reply. Once they say its right answer, say "
             "so first, do not ask it again, and give one more like it before any other question."
-        ) + self._hints_said
+        ) + (self._not_wanted + self._hints_said)
+
+    @property
+    def _not_wanted(self) -> str:
+        if self.left is None or not self.unwanted:
+            return ""
+        number = self.left.asked.number
+        return f" They asked to leave question {number}: go back to it only if they ask."
 
     @property
     def _hints_said(self) -> str:
@@ -3531,6 +3554,58 @@ _LEAVES_IT = re.compile(
 )
 
 
+# Or of the one at hand, whatever they were asked: «¿podemos dejar esta?», «no quiero esta
+# pregunta», "can we skip this one?". All that a clause says, but for how they ask it, why, and
+# where to go: not «¿podemos dejar esta barra así?», «no quiero esta clase» nor «deja esta».
+_THIS_ONE = (
+    r"(?:(?:esta|esa)(?: pregunta)?|(?:este|ese) (?:ejercicio|problema)|la pregunta"
+    r"|el (?:ejercicio|problema))"
+)
+_LEAVES_THIS_ONE = re.compile(
+    r"^(?:(?:y|ya|pero|pues|mejor|entonces|bueno|ok|si|oye|ay|uy|aule|profe|miss|por favor|porfa"
+    r"|creo que|la verdad|please|sorry|hey|maybe|then) )*"
+    r"(?:"
+    r"(?:(?:por que no|(?:yo )?(?:me |nos )?(?:quiero|quisiera|prefiero|puedo|podemos|podria"
+    r"|podriamos)|me dejas"
+    r"|vamos a|se puede) )?(?:"
+    r"(?:dejar|dej[ae]mos|saltar(?:me|nos)?|saltemos|saltemonos|(?:nos )?saltamos|pasemos)"
+    rf" {_THIS_ONE}"
+    r"|cambi(?:ar|emos|amos) (?:de|esta|la|este) (?:pregunta|ejercicio|problema)"
+    r"|dejarla|saltar(?:la|mela|nosla)|dej[ae]mosla|saltemosla)"
+    r"|(?:me |nos )?la (?:(?:puedo|podemos|podriamos|quiero) (?:dejar|saltar)|dej[ae]mos|saltamos)"
+    r"|(?:yo )?no quiero (?:mas )?(?:(?:hacer|resolver|responder|contestar|seguir con) )?"
+    r"(?:(?P<this>esta)|(?:esta|esa|la) pregunta|(?:este|ese|el) (?:ejercicio|problema))"
+    r"|(?:(?:can|could|may|should|shall) (?:i|we) (?:please |just )?|let s |i (?:want|d like) to )"
+    r"(?:skip|leave|drop|pass on) (?:this|that|it)(?: (?:one|question|problem|exercise))?"
+    r"|i (?:don t|dont|do not) (?:want|wanna)(?: to (?:do|answer))?"
+    r" (?:this|that) (?:one|question|problem|exercise)(?: anymore)?"
+    r")"
+    r"(?: (?:ya|mejor|por favor|porfa|aule|profe|miss|por ahora|please|now|for now"
+    r"|para (?:luego|despues|mas tarde|el final|otro (?:dia|momento))|(?:for )?later))*"
+    r"(?: (?:(?:y|and) )?(?:pas[ae]\w*|vamos|ir|seguir|sigamos|hacer|hagamos|dame|ponme|quiero|go"
+    r"|move|do|try|give)\b.*| (?:porque|es que|que|because|it s)\b.*)?"
+)
+# Still at it: «dejemos esta, ahora te digo».
+_IS_AT_IT = re.compile(
+    r"\b(?:(?:ya|ahora) te (?:lo |la )?digo|esper\w+|deja(?:me|nos)? pensar|un (?:momento|ratito)"
+    r"|wait|let me (?:think|see)|i ll tell you)\b"
+)
+
+
+def _leaves_this_one(words: str, question: Question, language: str) -> bool:
+    """Whether the turn plainly asks to leave the question at hand, which no turn with its
+    right answer does. «No quiero esta, son 12» is of their answer."""
+    if _IS_AT_IT.search(_bare(words)) or _has_the_key(words, question, language):
+        return False
+    clauses = _CLAUSE.split(words)
+    for at, clause in enumerate(clauses):
+        if found := _LEAVES_THIS_ONE.fullmatch(_bare(clause)):
+            rest = ", ".join((*clauses[:at], *clauses[at + 1 :]))
+            if not (found["this"] and answers.mentions_quantity(rest, language)):
+                return True
+    return False
+
+
 # A no to leaving it, whatever comes after: «no, quiero seguir con esta». Not «no sé».
 _STAYS_ON_IT = re.compile(
     r"no+\b(?! (?:(?:lo|la|me|le) )?(?:se|entiend\w*|entendi|comprend\w*|puedo|sale|acuerdo"
@@ -3673,6 +3748,9 @@ _ONE_BEFORE = re.compile(
     r"|\d+)\b"
     r"|\b(?:question|problem|exercise) (?:number )?\d+\b"
     r"|\bthe (?:first|second|third|fourth|last|previous)(?! time)\b"
+    # «Volvamos a la que dejamos», "can we go back to the one we skipped?".
+    r"|\b(?:la|el) que (?:nos |me )?(?:dej(?:amos|e)|salt(?:amos|e))\b"
+    r"|\bthe (?:1|one) (?:that )?(?:we|i) (?:left|skipped)\b"
 )
 _ONE_ABOUT = re.compile(
     r"\b(?:la|el|esa|ese|the 1|the question|the problem) (?:pregunta |ejercicio |problema )?"

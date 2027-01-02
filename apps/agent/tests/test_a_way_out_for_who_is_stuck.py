@@ -14,13 +14,22 @@ from test_board import Page
 from test_checks import spoken
 from test_depiction import choices_of
 from test_end_session import LEAVING, end_session
-from test_review import CAKE, replying, reviewing
+from test_review import BOXES, CAKE, replying, reviewing
 from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session
-from test_written import NEXT_ONE, hears, no_wait  # noqa: F401
+from test_written import (  # noqa: F401
+    CRATES,
+    FIRST,
+    NEXT_ONE,
+    SECOND,
+    TRUTH,
+    hears,
+    no_wait,
+)
 
-from aule_agent.next_step import LINES
+from aule_agent.farewell import speaks_of_stopping
+from aule_agent.next_step import LINES, chooses
 from aule_agent.replies import REPLIES
-from aule_agent.review import SOLVED, Question
+from aule_agent.review import SOLVED, Question, Review
 from aule_agent.tutor import (
     NOT_ENDED,
     SESSION_CLOSING,
@@ -135,7 +144,7 @@ async def test_a_hint_they_have_not_heard_comes_first():
 
 # It answers the exam's question all the same when the tutor asked how many.
 async def test_the_same_answer_to_a_step_counts():
-    step = "¿Cuántas tajadas hay en la torta de octavos?"
+    step = "¿Qué número va abajo en tres cuartos?"
     tutor, _, _ = over(GREATER, CAKE)
     for _ in range(4):
         assert await hears(tutor, SAME, step) == step
@@ -178,14 +187,23 @@ async def test_who_is_right_at_each_step_is_never_offered_to_leave():
 
 
 # After the offer: a no is taken, and another answer of theirs is no more of the same.
-@pytest.mark.parametrize("said", ["No, quiero seguir con esta.", "No.", "No, dame una pista."])
-async def test_who_says_no_to_the_offer_stays_as_long_as_before(said):
+# To ask for a hint is to say that they do not know.
+@pytest.mark.parametrize(
+    ("said", "turns"),
+    [
+        ("No, quiero seguir con esta.", 4),
+        ("Quiero seguir con esta.", 4),
+        ("No.", 4),
+        ("No, dame una pista.", 3),
+    ],
+)
+async def test_who_says_no_to_the_offer_stays_as_long_as_before(said, turns):
     tutor, page, _ = over(GREATER, CAKE)
     for _ in range(4):
         await hears(tutor, SAME, TRIES)
     assert [await hears(tutor, SAME) for _ in range(2)] == [IN_PARTS, OFFER]
     assert await hears(tutor, said, TRIES) == TRIES
-    for _ in range(4):
+    for _ in range(turns):
         assert await hears(tutor, SAME, TRIES) == TRIES
     assert page.drawn == [] and tutor._review.at == 0
 
@@ -216,12 +234,134 @@ async def test_a_goodbye_while_they_are_stuck_gives_way_to_the_offer():
     assert await hears(tutor, "Sí.") == NEXT_ONE
 
 
+# Regression: «¿En qué te ayudo?» took the place of a goodbye, and what answered it was
+# read as no answer to the question: they were kept there, and heard it without end.
+async def test_with_nothing_left_of_a_reply_the_question_goes_on():
+    tutor, _, _ = over(GREATER, CAKE)
+    gone = [GOODBYE["es"]] * 2
+    assert await hears(tutor, SAME, *gone) == LINES["es"]["open"][0]
+    assert await hears(tutor, "la torta", *gone) == LINES["es"]["open"][1]
+    assert await hears(tutor, "No sé.", GOODBYE["es"]) == OFFER
+
+
+async def test_with_only_the_mistake_said_what_is_right_takes_the_place_of_a_goodbye():
+    tutor, page, _ = over(CRATES, CAKE)
+    assert await hears(tutor, "24") == FIRST
+    assert await hears(tutor, "15") == SECOND
+    assert await hears(tutor, "Mmm.", *[GOODBYE["es"]] * 2) == TRUTH
+    assert await hears(tutor, "Sí.") == NEXT_ONE
+    assert page.drawn[-1] == CAKE.show
+
+
 async def test_after_a_first_wrong_answer_the_model_goes_on_as_before():
     tutor, _, _ = over(GREATER, CAKE)
     session = Session()
     await spoken(tutor, session, SAME)
     told = await end_session(tutor, session)
     assert isinstance(told, str) and session.said == []
+
+
+# --- they ask to leave the question -----------------------------------------------------
+
+ASKS_TO_LEAVE = [
+    "¿Podemos dejar esta?",
+    "Dejemos esta.",
+    "No quiero esta, pasa a otra.",
+    "Ya no quiero esta pregunta.",
+    "Can we skip this one?",
+    "No me sale, ¿me puedo saltar esta?",
+    "Es 3/8, ya no quiero este ejercicio.",
+    "No quiero seguir con esta pregunta.",
+    "Mejor la dejamos para el final.",
+]
+LEAVES_NOTHING = [
+    "No quiero parar.",
+    "No quiero esta respuesta, son 12.",
+    "No quiero esta, son 12.",
+    "No quiero esta clase.",
+    "No quiero dejar esta.",
+    "¿Podemos dejar esta barra así?",
+    "Deja esta, ahora te digo.",
+    "Dejemos esta, espera, ya sé.",
+    "No quiero, este... nada.",
+]
+
+
+# Regression: it was read only once they had been offered to leave it.
+@pytest.mark.parametrize("said", ASKS_TO_LEAVE)
+async def test_who_asks_to_leave_the_question_leaves_it_in_that_turn(said):
+    tutor, page, marked = over(GREATER, CAKE)
+    assert await hears(tutor, said) == NEXT_ONE
+    assert page.drawn == [CAKE.show] and marked == []
+
+    # After the offer it is the same.
+    tutor, page, _ = over(GREATER, CAKE)
+    for _ in range(4):
+        await hears(tutor, SAME, TRIES)
+    assert [await hears(tutor, SAME) for _ in range(2)] == [IN_PARTS, OFFER]
+    assert await hears(tutor, said) == NEXT_ONE
+    assert page.drawn == [CAKE.show]
+
+    # And with no other left they say what they want to do.
+    tutor, page, _ = over(GREATER)
+    assert await hears(tutor, said) == WHAT_NOW["es"]
+    assert page.drawn == []
+
+
+@pytest.mark.parametrize("said", LEAVES_NOTHING)
+async def test_what_only_sounds_like_it_leaves_nothing(said):
+    tutor, page, _ = over(GREATER, CAKE)
+    await spoken(tutor, Session(), said)
+    assert tutor._turn.exam_reply == "" and tutor._review.at == 0
+    assert page.drawn == []
+
+
+@pytest.mark.parametrize(
+    "said", ["Ya no quiero esta pregunta, es 3/4.", "3/4. ¿Podemos dejar esta?"]
+)
+def test_a_turn_with_the_right_answer_leaves_nothing(said):
+    now = Review((GREATER, CAKE)).heard(said, GREATER.text, "es")
+    assert now.at == 0 and not now.unwanted
+
+
+def test_not_to_go_on_with_one_question_is_not_to_stop():
+    assert not speaks_of_stopping("No quiero seguir con esta pregunta.")
+    assert speaks_of_stopping("No quiero seguir con fracciones.")
+
+
+# Asked whether to go to the next one, that one is not left behind too.
+def test_who_agrees_to_go_on_by_leaving_it_goes_to_the_next_one_alone():
+    now = Review((GREATER, CAKE, BOXES)).heard("No sé.", GREATER.text, "es")
+    now = now.heard("Sí, dejemos esta.", "¿Vamos con la pregunta 5?", "es")
+    assert now.at == 1 and now.put
+
+
+async def test_the_tutor_goes_back_to_it_only_if_they_ask():
+    back = f"Volvamos a la pregunta 4. {GREATER.text}"
+    tutor, page, _ = over(GREATER, CAKE)
+    assert await hears(tutor, "¿Podemos dejar esta?") == NEXT_ONE
+
+    # The reply that goes back is asked again, and what it is told says why.
+    assert await hears(tutor, "No sé.", back, TRIES) == TRIES
+    assert "They asked to leave question 4" in tutor._prompt().text
+    assert tutor._review.skips_ahead(back, "es")
+    # Nor is the right answer of that one taken as what they answer now.
+    assert tutor._review.heard("3/4", back, "es").at == 1
+
+    assert await hears(tutor, "¿Podemos volver a la que dejamos?", back) == back
+    assert "They asked to leave" not in tutor._prompt().text
+    now = tutor._review.heard("3/4", back, "es")
+    assert (now.at, now.news) == (0, "reached")
+
+
+# Over the tutor's mistake, what is right is said first.
+async def test_who_leaves_the_mistake_hears_what_is_right():
+    tutor, page, _ = over(CRATES, CAKE)
+    assert await hears(tutor, "24") == FIRST
+    assert await hears(tutor, "15") == SECOND
+    heard = await hears(tutor, "¿Podemos dejar esta?")
+    assert heard.endswith(NEXT_ONE) and len(heard) > len(NEXT_ONE)
+    assert page.drawn[-1] == CAKE.show
 
 
 @pytest.mark.parametrize(
@@ -397,6 +537,73 @@ async def test_other_work_that_the_model_gives_is_said_as_it_is(language):
         assert heard == (written if written == gives[language] else WHAT_NOW[language])
     await spoken(tutor, Session(), "3/8")
     assert "They chose" not in tutor._prompt().text
+
+
+STAYS = {
+    "es": ["Quiero seguir con esto.", "sigamos con las fracciones", "con esto", "No, con esto."],
+    "en": ["I want to keep going with this.", "let's stay with fractions", "this one"],
+}
+# The model's own way to put it, and that of a tutor with no board.
+OWN_CHOICE = {
+    "es": "¿Seguimos con esto, o vamos con otro?",
+    "en": "Shall we go on with this, or try another?",
+}
+STAY = "They chose to stay with the work they were on"
+
+
+@pytest.mark.parametrize(("language", "way"), IN_BOTH)
+async def test_who_stays_with_the_same_work_is_told_more_of_it(language, way):
+    for said in STAYS[language]:
+        tutor = await chosen(language, way, said)
+        assert (said, STAY in tutor._prompt().text) == (said, True)
+        assert await replying(tutor, Model(ASKED[language]), said) == ASKED[language]
+        # The model still wants to end in the next one: no choice is given again.
+        heard = await only_ends(tutor, "3/8", language)
+        assert (said, heard) == (said, LINES[language]["open"][0])
+        assert STAY not in tutor._prompt().text
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+async def test_who_stays_is_asked_to_go_on_when_the_model_only_ends(language):
+    said = STAYS[language][0]
+    tutor = await chosen(language, 0, said)
+    assert await replying(tutor, Model(*[GOODBYE[language]] * 2), said) in LINES[language]["open"]
+
+    tutor, session = await chosen(language, 0, said), Session()
+    assert isinstance(await end_session(tutor, session), str) and session.said == []
+    assert await end_session(tutor, session) == GOES_ON
+    assert [line for line, *_ in session.said] == [LINES[language]["open"][0]]
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+async def test_a_choice_in_the_models_words_is_answered_too(language):
+    for said in STAYS[language]:
+        tutor = with_a_board(language)
+        await after(tutor, OWN_CHOICE[language])
+        await spoken(tutor, Session(), said)
+        assert (said, STAY in tutor._prompt().text) == (said, True)
+
+
+async def test_with_no_board_they_stay_with_it_too():
+    tutor, _ = talking()
+    await after(tutor, ASKED["es"])
+    await only_ends(tutor, "3/8")
+    assert await only_ends(tutor, "3/8") == LINES["es"]["over"][0]
+    await spoken(tutor, Session(), "con esto")
+    assert STAY in tutor._prompt().text
+
+
+@pytest.mark.parametrize(
+    ("said", "before"),
+    [
+        ("No quiero seguir con esto.", CHOICE["es"]),
+        ("Quiero seguir con esto, son 12.", CHOICE["es"]),
+        ("Sigamos con otra cosa.", CHOICE["es"]),
+        ("Sigamos con las fracciones.", "¿Hacemos otro, o cambiamos de tema?"),
+    ],
+)
+def test_what_does_not_stay_with_it(said, before):
+    assert chooses(said, before, "es") != "stay"
 
 
 @pytest.mark.parametrize(
