@@ -50,7 +50,7 @@ def no_watch_for_a_missing_reply(monkeypatch):
     async def nothing(self, accepted_at):
         return None
 
-    monkeypatch.setattr(Tutor, "_report_a_missing_reply", nothing)
+    monkeypatch.setattr(Tutor, "_goes_on_if_nothing_is_heard", nothing)
 
 
 def wrong_checker(judged="Incorrect. Give one hint.", exercise=ORDER):

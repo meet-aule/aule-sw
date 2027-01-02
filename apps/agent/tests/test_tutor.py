@@ -787,10 +787,75 @@ async def test_an_answer_checked_in_the_step_that_poses_its_exercise_reaches_the
     assert sent == ["pose", "posed", "answer"]
 
 
+def in_a_room(state, *, student="listening", voice=True):
+    """A session whose voice is on, or off as while a teacher leads the class."""
+    session = Session()
+    session.agent_state, session.user_state = state, student
+    session.output = SimpleNamespace(audio=object(), audio_enabled=voice)
+    return session
+
+
+async def left_waiting(tutor, session, text="¿lo desenchufo?"):
+    """What is said to a student whose turn the tutor took and got no reply."""
+    assert await hear(tutor, session, text)
+    with patch.object(Tutor, "session", new_callable=PropertyMock, return_value=session):
+        await asyncio.gather(*tutor._watches)
+    return [line for line, *_ in session.said]
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+@pytest.mark.parametrize("state", ["listening", "thinking"])
+async def test_who_hears_nothing_after_their_turn_is_asked_to_say_it_again(language, state):
+    tutor = Tutor(language=language, gates=ScriptedGates(ALLOW))
+    session = in_a_room(state)
+
+    (line,) = await left_waiting(tutor, session)
+
+    assert line == f"{REPLIES['got_stuck'][language]} {REPLIES['say_it_again'][language]}"
+    # What was to be said is dropped first: it would come late, over the line.
+    assert session.order == ["interrupt"]
+
+
+async def test_the_question_still_open_is_said_again_in_place_of_a_reply_that_never_came():
+    tutor = Tutor(language="es", gates=ScriptedGates(ALLOW))
+    tutor._open_question = "¿Cuántas quedan?"
+
+    (line,) = await left_waiting(tutor, in_a_room("thinking"))
+
+    assert line == f"{REPLIES['got_stuck']['es']} ¿Cuántas quedan?"
+
+
+async def test_nothing_is_said_over_who_is_talking_nor_with_the_voice_off():
+    for session in (in_a_room("thinking", student="speaking"), in_a_room("thinking", voice=False)):
+        tutor = Tutor(language="es", gates=ScriptedGates(ALLOW))
+        assert await left_waiting(tutor, session) == []
+        assert session.order == []
+
+
+async def test_a_turn_that_another_one_followed_is_not_gone_back_to():
+    tutor = Tutor(language="es", gates=ScriptedGates(ALLOW, ALLOW))
+    session = in_a_room("thinking")
+
+    assert await hear(tutor, session)
+    assert len(await left_waiting(tutor, session, "y otra cosa")) == 1
+
+
+async def test_who_heard_something_since_their_turn_hears_no_more():
+    tutor = Tutor(language="es", gates=ScriptedGates(ALLOW))
+    session = in_a_room("listening")
+
+    assert await hear(tutor, session)
+    # A fixed line, with no model in it.
+    tutor._voiced_at = time.monotonic()
+    with patch.object(Tutor, "session", new_callable=PropertyMock, return_value=session):
+        await asyncio.gather(*tutor._watches)
+
+    assert session.said == []
+
+
 async def test_an_accepted_turn_without_a_reply_is_reported(caplog):
     tutor = Tutor(language="es", gates=ScriptedGates(ALLOW))
-    session = Session()
-    session.agent_state = "listening"
+    session = in_a_room("listening")
 
     with caplog.at_level("WARNING", logger="aule.agent.tutor"):
         assert await hear(tutor, session)
@@ -3090,7 +3155,7 @@ async def test_a_step_the_model_fails_gets_a_fixed_line_and_is_asked_once_more(l
 
 
 async def test_a_step_not_over_in_time_gets_the_line_and_is_asked_once_more(monkeypatch):
-    monkeypatch.setattr("aule_agent.tutor.STEP_SECONDS", 0.05)
+    monkeypatch.setattr("aule_agent.tutor.FIRST_STEP_SECONDS", 0.05)
     gates = ScriptedGates(ALLOW)
     tutor = Tutor(language="es", gates=gates)
     model = Unsteady(Unsteady.HANGS, "Muy bien.")
