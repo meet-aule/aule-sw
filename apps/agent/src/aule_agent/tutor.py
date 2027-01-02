@@ -2858,13 +2858,18 @@ class Tutor(Agent):
         if words:
             self._drop_early_reply()
             turn.exam_reply, turn.follows = words, now
-            if review.hears and review.show is not None and self._drawn != review.show:
-                # They may not have it in sight: its drawing goes up again with it.
-                self._board_at = NOT_UP
+            if review.hears:
+                self._puts_its_drawing_too(review)
             # The step only: never what was said.
             logger.info("written words follow in the exam", extra={"step": now.step})
         elif now is not review:
             self._moves_the_review(turn, now)
+
+    def _puts_its_drawing_too(self, review: Review) -> None:
+        """With the exam's question that code says again its drawing goes up again, over
+        any other that is there or on its way: they may not have it in sight."""
+        if review.show is not None and (self._owed or self._drawn != review.show):
+            self._board_at = NOT_UP
 
     async def _puts_up_the_next(self, turn: _Turn, *, ours: bool = False) -> None:
         """When the session has gone on to another question of the exam, or to
@@ -7850,8 +7855,11 @@ class Tutor(Agent):
                 turn.follows = follows
                 return hint
             if turn.asked_again:
-                stuck = review.struggles and not review.hears
-                turn.follows, words = review.stuck() if stuck else review.puts_it_again()
+                if review.struggles and not review.hears:
+                    turn.follows, words = review.stuck()
+                else:
+                    turn.follows, words = review.puts_it_again()
+                    self._puts_its_drawing_too(review)
                 return words
             turn.asked_again = True
             raise AskAgain(review.keep_it)

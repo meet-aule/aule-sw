@@ -48,6 +48,7 @@ from . import (
     expressions,
     greater,
     next_step,
+    powers,
     praise,
     said_again,
     visuals,
@@ -707,7 +708,8 @@ class Review:
         answers_it = answers.mentions_quantity(rest, language) or (
             not self.done and _stems(rest) & _stems(" ; ".join(self.asked.names))
         )
-        bare = _bare(rest)
+        # «2 a la 8» names no question.
+        bare = _bare(powers.written(rest))
         names_one = said_again.names_the_question(rest) or _ONE_BEFORE.search(bare)
         answers_it = answers_it or _A_LETTER.search(bare) is not None
         return rest if answers_it and not names_one else words
