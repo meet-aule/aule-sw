@@ -22,8 +22,8 @@ REPO=/opt/aule-sw
 # The edge's Worker for a tutor that is not on the platform's machine (infra/edge/src/agent.ts).
 PLATFORM=https://agent.meetaule.com
 # What the tutor there gets of the slot's settings, besides its own (settings, below). Any other
-# stays here: a provider's key leaves the server only by being named in this list, which
-# test_tutor_cloud.py holds to what the agent reads.
+# stays here: a provider's key leaves the server only by being named in this list or, AssemblyAI's,
+# in settings. test_tutor_cloud.py holds both to what the agent reads.
 SHARED=(
   ANTHROPIC_API_KEY TYPESAFE_API_KEY
   AULE_ASSEMBLYAI_VOICE_ES AULE_BREAK_MINUTES AULE_EARLY_REPLY AULE_JEV_FIRST_READING
@@ -72,14 +72,21 @@ from aule_agent.config import LIVEKIT_KEYS, ConfigError, Settings
 
 platform, *shared = sys.argv[1:]
 given = {name: os.environ[name] for name in shared if os.environ.get(name)}
+# The slot's order for the speech, read as the agent reads it. With "livekit" Aule's own AssemblyAI
+# account goes first and LiveKit Inference is its backup, so the account's key goes too. With any
+# other the speech goes through LiveKit Inference and the key stays here: a word takes its place,
+# since the agent asks that the setting be there.
+order, key = "direct", "stays-on-the-server"
+if os.environ.get("AULE_SPEECH_BACKUP", "").strip().lower() == "livekit":
+    order, key = "livekit", os.environ.get("ASSEMBLYAI_API_KEY", "").strip()
+    if not key:
+        sys.exit("aule-tutor-cloud: the slot's AULE_SPEECH_BACKUP needs ASSEMBLYAI_API_KEY, and the slot does not have it")
 given |= {
     "AULE_PLATFORM_URL": platform,
     "AULE_PLATFORM_KEY": os.environ["AULE_PLATFORM_KEY"],
     "AULE_DISPATCH_KEY": os.environ["AULE_DISPATCH_KEY"],
-    # Its voice goes through LiveKit Inference. The AssemblyAI account's key stays here: the agent
-    # only asks that the setting be there.
-    "AULE_SPEECH_BACKUP": "direct",
-    "ASSEMBLYAI_API_KEY": "stays-on-the-server",
+    "AULE_SPEECH_BACKUP": order,
+    "ASSEMBLYAI_API_KEY": key,
     # Krisp also takes out the voices behind the student, where each session has the processor
     # for it.
     "AULE_KRISP_NOISE_CANCELLATION": "voices",

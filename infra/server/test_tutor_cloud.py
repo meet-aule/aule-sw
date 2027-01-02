@@ -16,7 +16,7 @@ AGENT = ROOT / "apps" / "agent"
 SCRIPT = ROOT / "infra" / "server" / "aule-tutor-cloud.sh"
 SLOT, SLOT_B = "aule-sw-agent-1", "aule-sw-agent-b-1"
 ROOMS = {"LIVEKIT_URL": "wss://rooms.livekit.cloud", "LIVEKIT_API_KEY": "synthetic-id", "LIVEKIT_API_SECRET": "synthetic-room-secret"}
-# What each slot runs with, invented. The last three stay on the server.
+# What each slot runs with, invented. The last two stay on the server.
 TUTOR = {
     **ROOMS,
     "ANTHROPIC_API_KEY": "synthetic-model-key",
@@ -211,14 +211,14 @@ class TutorCloudTests(unittest.TestCase):
             "AULE_PLATFORM_URL": "https://agent.meetaule.com",
             "AULE_PLATFORM_KEY": WAY,
             "AULE_DISPATCH_KEY": SEAL,
-            "AULE_SPEECH_BACKUP": "direct",
+            # The slot asks Aule's own AssemblyAI account first, so its key goes too.
+            "AULE_SPEECH_BACKUP": "livekit",
+            "ASSEMBLYAI_API_KEY": TUTOR["ASSEMBLYAI_API_KEY"],
             "AULE_KRISP_NOISE_CANCELLATION": "voices",
             "AULE_IDLE_PROCESSES": "4",
         }
         self.assertEqual({name: settings[name] for name in own}, own)
-        # Its place is taken by a word: the key itself stays.
-        self.assertNotEqual(settings["ASSEMBLYAI_API_KEY"], TUTOR["ASSEMBLYAI_API_KEY"])
-        self.assertEqual(set(settings), shared | set(own) | {"ASSEMBLYAI_API_KEY"})
+        self.assertEqual(set(settings), shared | set(own))
         files = self.cloud["files"]
         # The commit's own files, the lock file at the top too, and the maps; the tests stay.
         self.assertEqual(files["uv.lock"], files["apps/agent/uv.lock"])
@@ -235,6 +235,20 @@ class TutorCloudTests(unittest.TestCase):
         self.assertEqual(read, "RUN AULE_CONTENT_DIR=/app/content python -c 'from aule_agent import visuals; assert visuals.maps()'")
         for given in (f"AULE_COMMIT={self.commit}", "AULE_AGENT_NAME=aule-tutor-cloud", "AULE_CONTENT_DIR=/app/content"):
             self.assertIn(given, last)
+
+    def test_with_any_other_speech_order_the_key_stays_on_the_server(self) -> None:
+        slot = self.state["containers"][SLOT]["env"]
+        for order in (None, "", "direct", "other"):
+            with self.subTest(order=order):
+                changed = {name: value for name, value in slot.items() if name != "AULE_SPEECH_BACKUP"}
+                self.state["containers"][SLOT]["env"] = changed | ({} if order is None else {"AULE_SPEECH_BACKUP": order})
+                # The key was there, from a slot that asked for the other order.
+                self.cloud = {"commit": "0" * 12, "settings": {"ASSEMBLYAI_API_KEY": TUTOR["ASSEMBLYAI_API_KEY"]}}
+                done = self.run_script("deploy")
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(self.cloud["settings"]["AULE_SPEECH_BACKUP"], "direct")
+                self.assertEqual(self.cloud["settings"]["ASSEMBLYAI_API_KEY"], "stays-on-the-server")
+                self.assertNotIn(TUTOR["ASSEMBLYAI_API_KEY"], self.cloud["settings"].values())
 
     def test_a_setting_the_slot_no_longer_has_is_taken_out_there(self) -> None:
         self.cloud["settings"] = {"AULE_EARLY_REPLY": "1"}
@@ -260,6 +274,7 @@ class TutorCloudTests(unittest.TestCase):
             ({"AULE_STT": "deepgram"}, "the agent refuses its settings: DEEPGRAM_API_KEY is not set"),
             ({"AULE_MODERATION": "openai", "OPENAI_API_KEY": "synthetic"}, "OPENAI_API_KEY is not shared"),
             ({"AULE_LLM_MODEL": "it's"}, "a quote or a line break in AULE_LLM_MODEL"),
+            ({"ASSEMBLYAI_API_KEY": ""}, "AULE_SPEECH_BACKUP needs ASSEMBLYAI_API_KEY"),
             ({"AULE_COMMIT": "unknown"}, "does not say its commit"),
             ({"AULE_AGENT_NAME": "aule-tutor-cloud"}, "the name of the server's tutor"),
         )
