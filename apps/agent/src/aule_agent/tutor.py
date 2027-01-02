@@ -2643,8 +2643,9 @@ class Tutor(Agent):
 
     def _reads_staying(self, turn: _Turn, text: str, said_no: bool) -> None:
         """Whether they are to be offered to stop from this turn on: not once they
-        said no to it (``said_no``) or asked for more, until they speak of leaving or
-        want no other. After the one more they ask for, it is in place to ask them."""
+        said no to it (``said_no``), asked for more or went past the exam's last question
+        (``_reads_review``), until they speak of leaving or want no other. After the one
+        more they ask for, it is in place to ask them."""
         another = next_step.answer_to_another(text, self._last_line())
         more = next_step.wants_more(text) or (
             another == "yes" and not (turn.may_stop or says_tired(text))
@@ -2698,6 +2699,11 @@ class Tutor(Agent):
             )
         except Exception as error:
             logger.warning("turn of a review not read", extra={"error": type(error).__name__})
+            return
+        past_it = turn.review.done and turn.review.news == "next"
+        if past_it and not (turn.leaving or turn.may_stop or turn.one_more):
+            # Past the last question by their own words, they go on with something else.
+            self._stays = True
 
     async def _reached_in_the_exam(self, turn: _Turn, words: str) -> list[llm.ChatItem] | None:
         """The check of a turn whose words give the right answer of the exam's
