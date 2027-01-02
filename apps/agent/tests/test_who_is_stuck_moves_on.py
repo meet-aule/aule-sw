@@ -84,6 +84,10 @@ async def test_a_yes_to_the_offer_puts_the_next_question(said):
     [
         "No.",
         "No, quiero seguir con esta.",
+        # What they want in place of leaving it is no yes, as it is to «¿Vamos con otro?».
+        "No, dame una pista.",
+        "No, es una suma.",
+        "No, la suma.",
         "No la dejemos.",
         "¿Por qué?",
         "Sí, pero son 20.",

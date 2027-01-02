@@ -374,6 +374,11 @@ def wants_more(heard: str) -> bool:
     )
 
 
+def agrees(heard: str) -> bool:
+    """Whether what they answer to an offer to go on is a yes, and no more: «sí, vamos»."""
+    return farewell.answer_to_stopping(re.sub(r"(?i)\bvamos\b", " ", heard)) == "yes"
+
+
 def answer_to_another(heard: str, before: str) -> Literal["yes", "no", ""]:
     """What they answer to the tutor's line ``before``, when it asks whether to go on, or
     whether there is anything more, in these lines or in the model's own words: «¿Vamos con
@@ -384,8 +389,7 @@ def answer_to_another(heard: str, before: str) -> Literal["yes", "no", ""]:
     if _asks_to_go_on(before) and _NOTHING_MORE.match(_bare(heard)):
         return "yes" if wants_more(heard) or _asks_instead(heard, named=True) else "no"
     offered = any(map(wants_more, SENTENCE.findall(before.strip())[-1:]))
-    agrees = farewell.answer_to_stopping(re.sub(r"(?i)\bvamos\b", " ", heard)) == "yes"
-    return "yes" if offered and agrees else ""
+    return "yes" if offered and agrees(heard) else ""
 
 
 # What the tutor offers to do for them: a no to it is none to going on.

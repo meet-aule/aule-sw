@@ -733,10 +733,11 @@ class Review:
         return texts.LEAVE_IT.format(then)
 
     def _takes_leave(self, words: str, language: str) -> bool:
-        """Whether they agree to leave the question at hand, as they were just asked."""
+        """Whether they agree to leave the question at hand, as they were just asked. A no
+        with what they want in its place is none: «no, quiero seguir con esta»."""
         said, after = _bare(words), self.questions[self.at + 1 :]
         return (
-            next_step.answer_to_another(words, self._offer) == "yes"
+            next_step.agrees(words)
             or _LEAVES_IT.search(said) is not None
             or asks_to_go_on(said, asking="?" in words, still_open=True)
             or bool(after and _asks_which(words, after[0].number, language))
