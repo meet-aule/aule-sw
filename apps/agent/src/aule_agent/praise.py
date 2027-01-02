@@ -29,11 +29,12 @@ JUDGES = (
 )
 # «Very good question» is not about the answer.
 OF_A_TRY = r"(?:try|attempt|idea|question|thinking|start|point|guess)\b"
-_CHEERS = (
+# What cheers them on, and says nothing of a number unless it is said beside it.
+CHEERS = (
     r"(?:qu[eé] bien|genial|fant[aá]stico|estupendo|incre[ií]ble|buen[ií]simo|bravo|so good|great|"
     r"awesome|amazing|fantastic|wonderful|brilliant|way to go)"
 )
-_PLAIN = rf"(?:{JUDGES}|{_CHEERS})"
+_PLAIN = rf"(?:{JUDGES}|{CHEERS})"
 # Of these only an exclamation praises: «Bien, sigamos» goes on.
 _CHEERED = r"(?:bien|eso|good|nice)(?=(?:,? +[^\W\d_]+)? *!)"
 _YES = r"(?:(?:s[ií]|yes|yep|ok|okay)[\s,.!¡]+)"

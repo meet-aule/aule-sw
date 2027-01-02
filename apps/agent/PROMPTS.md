@@ -308,6 +308,11 @@ never the same twice running, and whether to stop five turns after it was last o
 Not after a goodbye or comfort, nor to who asks for time, only says thanks or tells
 something of their own.
 
+A sentence that tells what our check says, or explains the work in the language
+that is not the session's, is not said (`unsaid.without_our_notes`). When nothing
+else of use is left, the reply is asked again once with `tutor.SAY_IT_TO_THEM`,
+and then the fixed line is said. No sentence of the policy was added.
+
 An answer the student gives on the board (`board_answers`), sent with
 «Listo» or read with the board at a turn, is checked in code the same way
 and joins the conversation as the same `check_answer` pair: what they did
@@ -327,10 +332,15 @@ does. No sentence of the policy was added, and no note: while a sheet waits
 for the student, the tutor's model is told nothing of it.
 
 A computation a reply asks plainly (`answers.asked_computation`: "¿Cuánto es
-siete por seis?", not a story, not one it proposes or works out itself), with
-nothing open, no pose of the model's in that step and no problem of the
-student's own at hand, is registered in code once the reply is over, and
-joins the conversation as the model's own `pose_exercise` call and its
+siete por seis?", not one it proposes or works out itself), or the plainest
+story of equal groups (`equal_groups.told_alone`: "Hay 4 mesas con 3 vasos en
+cada una. ¿Cuántos vasos hay en total?" is 4 × 3, and no other story is), or how
+many are drawn in equal groups (`drawn_groups.asked`: the same question under 6
+rows of 3 dots is 6 × 3), or what two prices come to (`prices.asked`: what two
+things cost together, or the change of a payment), or the mean of the numbers
+told (`means.asked`), with nothing open, no pose of the model's in that step
+and no problem of the student's own at hand, is registered in code once the
+reply is over, and joins the conversation as the model's own `pose_exercise` call and its
 output. The student's answer is then checked in code like any other. No
 sentence of the policy was added for it either.
 
@@ -439,16 +449,22 @@ what backs an end is read in code from the student's turn, never told by the
 model. Their words say goodbye or ask to stop: the fixed farewell, and the
 session closes. They do not: nothing closes, and a fixed line asks
 whether they want to stop for today; a yes, read in code too, backs the next
-call and no later one. One with why they want to is plain, and so is one to the
+call and no later one. Words that it has just asked them to repeat, read or say
+(`next_step.says_back`) are not their goodbye, for code either. One with why they want to is plain, and so is one to the
 model's own question when it asked only that. One that is not is asked about
 once more, never twice running, and no break is offered until they answer. Either way the call's result joins the conversation
 and asks for no reply, so the fixed line is all that is heard, with no line
 said while the tool works, and nothing the platform sends is said after it. They are not asked while questions of their exam
-are left, in answer to their work or to whether it was right, in the turn that asks for one more first («otro y
-paramos»), nor once they said no, unless their own words bring it up or, with
+are left, in answer to what the tutor asked, with a number or in words (`next_step.answers_it`; «no quiero leer» is no answer),
+to their work or to whether it was right, in the turn that asks for one more first («otro y
+paramos»), nor once they said no, unless their own words bring it up, as a no to going on does
+(`next_step.answer_to_another`), or, with
 no question left, the clock said the end is near: the model reads what is
-due, and answers them. To a student who brings up leaving, a reply that says that
-they cannot, or none, gives way to that question. A goodbye the model writes instead, or an offer to end in words
+due, and answers them. After an answer it reads `tutor.THEY_ANSWERED`, and with nothing
+left of its reply a fixed line goes on, which never says that they were right unless code
+knows it. To a student who brings up leaving, a reply that says that
+they cannot, or none, gives way to that question. A goodbye the model writes instead, or that the
+session or its summary is closed, over or sent already, or an offer to end in words
 of its own, is an unbacked claim, asked again with a note that names the tool.
 One sentence of the policy says when to call it, the break rule no longer
 tells the tutor to answer a request to stop with understanding alone, and in

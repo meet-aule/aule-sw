@@ -40,11 +40,12 @@ from fractions import Fraction
 from itertools import chain, pairwise
 from typing import Literal
 
-from . import answers, bars, claims, expressions, greater, praise, visuals
+from . import answers, bars, claims, expressions, greater, next_step, praise, visuals
 from . import written as texts
 from .asking import asks
 from .closing import SENTENCE, plain
 from .greater import IS_LESS, IS_MORE, TAKES_IT_BACK
+from .working import BEGINS, SMALL, Word, comes_to, in_words, numbers_of, went_wrong
 from .written import Written, written_from
 
 # The most questions the platform puts in a session, with room to grow.
@@ -285,6 +286,11 @@ class Review:
     # The hints said, and whether they have said the right answer, in any words.
     given: tuple[str, ...] = ()
     uttered: bool = False
+    # How many times they were only asked to go by parts, whether they were ever asked to
+    # leave the question, and whether that was the last thing they were asked.
+    parts: int = 0
+    offered: bool = False
+    leaving: bool = False
     # Whether the tutor has told them that it is right.
     praised: bool = False
     # Their turns after the mistake, and whether one said that it is wrong.
@@ -392,6 +398,7 @@ class Review:
             none_left="",
             torn="",
             owed="",
+            leaving=False,
             coded=False,
             before=None,
         )
@@ -428,6 +435,12 @@ class Review:
             return replace(now, none_left=now._all_seen(language))
         return now
 
+    def pressed(self, since: str, language: str, *, posed: bool = False) -> "Review":
+        """As a turn with no words finds it, an answer sent from the board: only
+        whether it is to something the tutor asked of its own (``heard``)."""
+        own = self.reached and self._asks_its_own(since, language, posed=posed)
+        return replace(self.again(), own=own)
+
     def _asks_its_own(self, since: str, language: str, *, posed: bool) -> bool:
         """Whether an exercise of the tutor's own still waits for its answer:
         code went on to what is written over a wrong one, and even told it right.
@@ -450,6 +463,13 @@ class Review:
         but = claims.refuses(since) or not {"pero", "but"}.isdisjoint(_bare(since).split())
         told = claims.takes(since, "", language) and not but
         return self.own and not told and not any(offers[-1:])
+
+    def puts_its_own(self, said: str, language: str) -> bool:
+        """Whether what the tutor has just asked, in the reply ``said``, is an exercise of
+        its own, and its answer not the exam's (``being_answered``). The session is where
+        that reply left it. Over a question still open it is a step of it."""
+        own = self.reached and self._asks_its_own(said, language, posed=False)
+        return not replace(self, own=own).being_answered
 
     @property
     def _no_other(self) -> bool:
@@ -532,6 +552,8 @@ class Review:
         given = not now.reached and _gives_it(words, question, language)
         if given and (not to_a_line or _works_on(words, question, language)):
             return replace(now, reached=True, news="reached")
+        if self.leaving and not to_a_line and self._takes_leave(words, language):
+            return replace(now._left(), before=replace(self, before=None))
         named = not now.reached and _has_the_key(words, question, language)
         # «Ya te dije que 5 × 6 es 30, entonces…»: they tell it again to go on with it.
         still_open = now.step == "question" and not now.reached
@@ -694,6 +716,48 @@ class Review:
         if not hint or hint in self.given:
             return self, ""
         return self._after_code(replace(self, given=(*self.given, hint))), hint
+
+    def stuck(self) -> tuple["Review", str]:
+        """What is said in place of a reply that gave the answer away twice, and where the
+        session is then: a hint they have not heard, to go by parts, an offer to leave the
+        question, and then the next one. Who goes on with it, and is not at the same wrong
+        answer nor at a loss, is asked to go by parts once more."""
+        follows, hint = replace(self, option="", unsigned="").hinted()
+        if hint:
+            return follows, hint
+        if not self.parts or (self.offered and self.parts == 1 and not self.read):
+            return replace(self, parts=self.parts + 1), texts.IN_PARTS
+        if not self.offered:
+            return replace(self._after_code(self), offered=True, leaving=True), self._offer
+        after, words = self._left().follows(hurry=False)
+        return replace(after, before=self), f"{texts.LEFT} {words}"
+
+    @property
+    def _offer(self) -> str:
+        """The question whether to leave the one at hand."""
+        after = self.questions[self.at + 1 :]
+        then = f"la pregunta {after[0].number}" if after else "otra cosa"
+        return texts.LEAVE_IT.format(then)
+
+    def _takes_leave(self, words: str, language: str) -> bool:
+        """Whether they agree to leave the question at hand, as they were just asked. A no
+        with what they want in its place is none: «no, quiero seguir con esta»."""
+        said, after = _bare(words), self.questions[self.at + 1 :]
+        return (
+            next_step.agrees(words)
+            or _LEAVES_IT.search(said) is not None
+            or asks_to_go_on(said, asking="?" in words, still_open=True)
+            or bool(after and _asks_which(words, after[0].number, language))
+        )
+
+    def _left(self) -> "Review":
+        """Past the question at hand, left still open, with the next one for code to put, or
+        what they want to do instead for it to ask."""
+        still_open = self.step == "question" and not self.reached
+        after = replace(self._next(), left=self if still_open else None)
+        if after._past:
+            return replace(after, none_left=WHAT_NOW["es"])
+        return replace(after, put=True)
 
     def _corrected(self, teach: texts.Teach) -> tuple["Review", str]:
         """What answers their answer to the mistake: at their second one, or
@@ -1953,13 +2017,20 @@ def _corrected(words: str, question: Question, language: str) -> str:
 def _gives_it(words: str, question: Question, language: str) -> bool:
     """Whether a turn gives the right answer, as said or as what it reasons that
     is the greater one."""
-    if _torn_between_sums(words, question, language):
+    if _torn_between_sums(words, question, language) or _went_wrong(words, question, language):
         return False
     given = any(says(one, question, language) for one in (words, _signs_said(words)))
     reasoned = _reasoned(words, question, language)
     if reasoned is None or _with_another(words, question, language):
         return given
     return reasoned.option in question.keys or (given and reasoned.leaves(question))
+
+
+def _went_wrong(words: str, question: Question, language: str) -> bool:
+    """Whether they take their answer back for how they came to it, and give none after:
+    «creo que 14, pero sumé el 8 dos veces»."""
+    how = went_wrong(plain(_typed(words)))
+    return bool(how) and not _has_the_key(how, question, language)
 
 
 # «Es 14, pero 15 también»: no more one than the other.
@@ -2117,7 +2188,7 @@ _ITS_REASON = re.compile(r"(?<=\w)\W+(?:porque|because)\b.*", re.IGNORECASE | re
 def _says(words: str, right: str, question: Question, language: str) -> bool:
     """Whether they give this answer, alone or inside a sentence."""
     words = _after_a_but(_typed(words), question, language)
-    alone = _without_what_follows(words, question, language)
+    alone = _without_what_follows(words, right, question, language)
     if _ASKS_WHAT_IT_IS.search(alone):
         return False
     ways = [words, alone, _CHOOSES.sub("", alone)]
@@ -2188,7 +2259,9 @@ def _after_a_but(words: str, question: Question, language: str) -> str:
 _BUT = re.compile(r"\b(?:pero|but)\b|(?<=[.,;:?!…] )(?:entonces |ah )?no,", re.IGNORECASE)
 # Few type the mark: «24 dale la siguiente».
 _NEW_SENTENCE = re.compile(
-    r"(?<=[.!?…,;])\s+(?=\S)|\s*(?=¿)|\s+(?=(?:dale|siguiente|listo|vamos|next)\b)", re.IGNORECASE
+    r"(?<=[.!?…,;])\s+(?=\S)|\s*(?=¿)|\s+(?=(?:dale|siguiente|listo|vamos|next)\b)"
+    rf"|(?<=\w)\s+(?={BEGINS})",
+    re.IGNORECASE,
 )
 _SENTENCES = re.compile(r"(?<=[.!?…])\s+(?=\S)|\s*(?=¿)")
 _BEGINS = r"(?:(?:y|pero|ah|oye|ok|ya|ahora|entonces|aule|profe|and|but|so|now|hey) )*"
@@ -2219,10 +2292,39 @@ _GOES_WITH_IT = frozenset(
 )
 
 
-def _without_what_follows(words: str, question: Question, language: str) -> str:
-    """A turn without what comes after its answer when that takes nothing of it
-    back: another question asked for, or one of their own. «Obtuso. Dale la
-    siguiente», «¡24! ¿Y lo escribo?», and not «¿24? No sé» nor «24. No, 18»."""
+def _is_its_working(text: str, right: str, question: Question, language: str) -> bool:
+    """Whether a text only says how they came to an answer that is a number: «sumé el 8 de
+    la A con el 6 de la B», of 14."""
+    key = _numbers(_tokens(right, language))
+    answer = _worth(key[0]) if len(key) == 1 else None
+    if answer is None or question.as_expression(right) or TAKES_IT_BACK.search(_bare(text)):
+        return False
+    said = _tokens(_lettered(in_words(_typed(text)), question.names, language), language)
+    words, asked = _words(said), _tokens(question.text, language)
+    drawn = bars.of(question.show)
+    labels = {_LETTER_A, *_words(_tokens(" ; ".join(bar.label for bar in drawn), language))}
+    may_say = _may_say(right, question) | SMALL | labels
+    if "?" in said or not words.isdisjoint(_STILL_IN_DOUBT | _ASKS | {"pero", "but"}):
+        return False
+    if not _known(words, may_say, _words(asked)):
+        return False
+
+    def read(tokens: list[str]) -> list[Word]:
+        return [(token, _worth(token) if token[0].isdecimal() else None) for token in tokens]
+
+    return comes_to(
+        read(said),
+        answer,
+        (numbers_of(read(asked)), [bar.value for bar in drawn]),
+        names_them=not words.isdisjoint(_of_its_own(asked) | labels),
+    )
+
+
+def _without_what_follows(words: str, right: str, question: Question, language: str) -> str:
+    """A turn without what comes after its answer, which is ``right``, when that takes
+    nothing of it back: another question asked for, one of their own, or how they came to
+    it. «Obtuso. Dale la siguiente», «¡24! ¿Y lo escribo?», «24, multipliqué 4 por 6», and
+    not «¿24? No sé» nor «24. No, 18»."""
     asked = _tokens(question.text, language)
     its_own = _digits(question.text, language) - _digits(" ; ".join(question.names), language)
     names = [_name_of(name, question.names, language) for name in question.names]
@@ -2243,7 +2345,10 @@ def _without_what_follows(words: str, question: Question, language: str) -> str:
 
     for at in (found.end() for found in _NEW_SENTENCE.finditer(words)):
         answer, rest = words[:at], _SENTENCES.split(words[at:])
-        if _bare(answer) and all(harmless(one, "?" in answer) for one in rest if _bare(one)):
+        if not _bare(answer):
+            continue
+        left = [one for one in rest if _bare(one) and not harmless(one, "?" in answer)]
+        if not left or _is_its_working(" ".join(left), right, question, language):
             return answer.strip() if any(map(_bare, rest)) else words
     return words
 
@@ -2418,6 +2523,8 @@ def _as_passed(words: str, question: Question, language: str) -> Passed:
     """How they say the right answer that the model has checked."""
     reasoned = _reasoned(words, question, language)
     if reasoned and (reasoned.option not in ("", *question.keys) or not reasoned.leaves(question)):
+        return "either"
+    if _went_wrong(words, question, language):
         return "either"
     known = _digits(" ; ".join((*question.keys, *question.options)), language)
 
@@ -3354,6 +3461,13 @@ _THAT_ONE = re.compile(r"\b(?:cual|esa|la (?:que sigue|siguiente|proxima|otra))\
 _OF_IT = re.compile(
     r"(?:(?:ok|si|ya|y|pero|a ver|cual|que|de|es|era|dice|decia|trata|trataba|pregunta|aule|profe"
     r"|esa|la (?:que sigue|siguiente|proxima|otra))(?: |$))*"
+)
+
+
+# «Mejor la dejamos», «sí, déjala», of the question they were asked whether to leave. Not
+# «la dejamos en 10», of their answer.
+_LEAVES_IT = re.compile(
+    r"(?<!\bno )\b(?:la dej[ae]mos|dejala|dejarla|dej[ae]mosla)\b(?! (?:asi|como|en)\b)"
 )
 
 
