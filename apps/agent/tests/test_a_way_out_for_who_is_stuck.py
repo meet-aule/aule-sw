@@ -290,8 +290,35 @@ ASKS_TO_LEAVE = [
     "Es 3/8, ya no quiero este ejercicio.",
     "No quiero seguir con esta pregunta.",
     "Mejor la dejamos para el final.",
+    # Regression: another one was gone to without leaving this one, or nothing was read, and
+    # the tutor asked it again.
+    "¿Pasamos a otra?",
+    "Pasemos a otra.",
+    "¿Pasamos a la otra?",
+    "Otra, porfa.",
+    "Dame otra pregunta.",
+    "Ya no quiero esa porfa, otra.",
+    "Ya no quiero esa.",
+    "No me gusta esta.",
+    "Esta no me gusta.",
+    "Mejor otra.",
+    "No sé, es muy difícil. ¿Podemos hacer otra?",
+    "Pasemos a la siguiente.",
+    "I don't like this one.",
+    "Another one, please.",
 ]
 LEAVES_NOTHING = [
+    "Otra pista.",
+    "Dame otra pista, porfa.",
+    "Otra vez.",
+    "¿De otra forma?",
+    "Otra caja.",
+    "No me gusta la matemática.",
+    "No me gusta esta clase.",
+    "No me gusta.",
+    "No quiero otra.",
+    "Tengo otra pregunta.",
+    "12, otra porfa.",
     "No quiero parar.",
     "No quiero esta respuesta, son 12.",
     "No quiero esta, son 12.",
@@ -310,6 +337,8 @@ async def test_who_asks_to_leave_the_question_leaves_it_in_that_turn(said):
     tutor, page, marked = over(GREATER, CAKE)
     assert await hears(tutor, said) == f"{LEAVES} {NEXT_ONE}"
     assert page.drawn == [CAKE.show] and marked == []
+    # The tutor does not go back to it by itself.
+    assert tutor._review.left.asked == GREATER and tutor._review.unwanted
 
     # And after the offer, which has just said the first words.
     tutor, page, _ = over(GREATER, CAKE)
@@ -334,11 +363,35 @@ async def test_what_only_sounds_like_it_leaves_nothing(said):
 
 
 @pytest.mark.parametrize(
-    "said", ["Ya no quiero esta pregunta, es 3/4.", "3/4. ¿Podemos dejar esta?"]
+    "said", ["Ya no quiero esta pregunta, es 3/4.", "3/4. ¿Podemos dejar esta?", "3/4, otra porfa."]
 )
 def test_a_turn_with_the_right_answer_leaves_nothing(said):
     now = Review((GREATER, CAKE)).heard(said, GREATER.text, "es")
     assert now.at == 0 and not now.unwanted
+
+
+def test_who_answers_right_and_asks_for_another_has_answered():
+    now = Review((BOXES, CAKE)).heard("24, otra porfa", BOXES.text, "es")
+    assert now.reached and now.news == "reached"
+    # And once it is answered, the next one comes with nothing left behind.
+    after = now.heard("Otra, porfa.", "¡Eso es, 24!", "es")
+    assert after.at == 1 and not after.unwanted and after.left is None
+
+
+# «Esa» and «otra» are then of what the tutor has just offered.
+@pytest.mark.parametrize("said", ["No quiero esa.", "Otra, porfa.", "No me gusta esa."])
+def test_what_they_say_of_a_hint_they_are_offered_leaves_nothing(said):
+    now = Review((GREATER, CAKE)).heard("No sé.", GREATER.text, "es")
+    assert now.heard(said, "¿Quieres que te dé una pista?", "es").at == 0
+    now = now.heard("Mejor otra pregunta.", "¿Quieres que te dé una pista?", "es")
+    assert now.at == 1 and now.unwanted
+
+
+# The model said by itself that they have it, and asks whether to go on: it is not left.
+def test_another_one_after_the_tutor_says_they_have_it_is_not_left_behind():
+    now = Review((GREATER, CAKE)).heard("la de arriba", GREATER.text, "es")
+    now = now.heard("Sí, otra pregunta.", "¡Muy bien, eso es! ¿Seguimos?", "es")
+    assert now.at == 1 and not now.unwanted
 
 
 def test_not_to_go_on_with_one_question_is_not_to_stop():
@@ -514,7 +567,7 @@ async def test_a_model_that_insists_gives_way_to_what_they_want(questions, turns
     assert await hears(tutor, "Sí.", GIVES_IT) == GIVES_IT
     # Nor is it silence, or a goodbye.
     for gone in ("", "Terminamos por hoy. ¡Hasta luego!"):
-        assert await hears(tutor, BAGS, OFFERS_IT, gone) in (first, second)
+        assert await hears(tutor, "No sé.", OFFERS_IT, gone) in LINES["es"]["unsure"]
 
 
 @pytest.mark.parametrize(("questions", "turns"), NOTHING_LEFT)
@@ -536,6 +589,26 @@ async def test_one_retry_is_for_a_repeated_sentence_and_for_going_back(questions
     tutor = await with_nothing_left(questions, turns)
     assert (await hears(tutor, BAGS, AGAIN)).startswith(AGAIN)
     assert await hears(tutor, "De bolsas.", *replies) == LINES["es"]["theirs"][0]
+
+
+# Regression: «¿Empezamos?» was said in the middle of the practice they had asked for.
+@pytest.mark.parametrize(("questions", "turns"), NOTHING_LEFT)
+async def test_once_they_are_practicing_it_goes_on_with_what_is_at_hand(questions, turns):
+    tutor = await with_nothing_left(questions, turns)
+    assert await hears(tutor, BAGS, GIVES_IT) == GIVES_IT
+    first, second = LINES["es"]["unsure"]
+    for said, line in (("No sé.", first), ("¿Las reparto?", second), ("a ver", first)):
+        assert await hears(tutor, said, OFFERS_IT, OFFERS_IT) == line
+    # Something else that they want is to be begun.
+    assert await hears(tutor, "Ya.", "¡Muy bien! ¿Qué quieres practicar ahora?")
+    assert await hears(tutor, "Sumas.", OFFERS_IT, OFFERS_IT) == LINES["es"]["theirs"][0]
+
+
+async def test_with_an_exercise_open_it_goes_on_with_that_one():
+    tutor = await with_nothing_left(*NOTHING_LEFT[0])
+    assert await hears(tutor, BAGS, GIVES_IT) == GIVES_IT
+    tutor._checker = ScriptedChecker(exercise=OpenExercise(4, "20 / 5"))
+    assert await hears(tutor, "a ver", OFFERS_IT, OFFERS_IT) == LINES["es"]["open"][0]
 
 
 async def test_nor_with_the_exam_still_going_on():

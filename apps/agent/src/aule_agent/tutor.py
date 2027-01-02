@@ -7657,10 +7657,23 @@ class Tutor(Agent):
 
     def _takes_up_what_they_want(self, turn: _Turn) -> str:
         """The fixed line for who left a question, with nothing of the exam still to come:
-        never that question, nor what was said just before."""
-        ways, last = next_step.LINES[self._language]["theirs"], self._last_line()
+        never that question, nor what was said just before. Once they are at what they want,
+        the one that goes on with it."""
+        at, last = self._at_what_they_want(turn), self._last_line()
+        ways = next_step.LINES[self._language][at]
         turn.then = next(way for way in ways if not last.endswith(way))
         return f"{self._due_of_the_exam(turn)} {turn.then}".strip()
+
+    def _at_what_they_want(self, turn: _Turn) -> next_step.At:
+        """Where they are in what they said they want to do: not in it yet ("theirs") until
+        the tutor has asked them something of it."""
+        if turn.review is None or not turn.review.practicing:
+            return "theirs"
+        if turn.answered_right:
+            return "over"
+        exercise = self._checker.exercise if self._checker is not None else None
+        still = exercise is not None and not self._asked_something_else(exercise)
+        return "open" if still else "unsure"
 
     def _brings(self, turn: _Turn) -> str:
         """What the reply to who is stuck at the exam's question, and wants to stay with it,

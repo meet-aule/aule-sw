@@ -44,7 +44,7 @@ from aule_agent.review import (
 )
 from aule_agent.script import Reviewed
 from aule_agent.tutor import NOT_ENDED, SESSION_CLOSING, SHOWN, STOP_ASKED, OpenExercise, Tutor
-from aule_agent.written import Written
+from aule_agent.written import AGAIN, Written
 
 
 @pytest.fixture(autouse=True)
@@ -766,8 +766,10 @@ def test_saying_the_question_was_asked_already_still_goes_on(language, said):
 
 async def test_the_question_they_ask_to_see_again_is_the_one_they_answer():
     tutor, _, marked = reviewing(BOXES, CAKE)
-    await spoken(tutor, Session(), "¿Me muestras otra vez esa pregunta?")
-    assert AT_HAND.format(3) in await reads(tutor)
+    asks = "¿Me muestras otra vez esa pregunta?"
+    await spoken(tutor, Session(), asks)
+    # Code says it: the model is not asked.
+    assert await replying(tutor, Model(), asks) == AGAIN[0].format(BOXES.text)
     await spoken(tutor, Session(), "Son 24.")
     assert REACHED.format(3) in await reads(tutor) and len(marked) == 1
 
@@ -1317,7 +1319,7 @@ async def test_asked_for_another_the_next_question_goes_up_and_none_is_asked_abo
 async def test_a_question_without_a_drawing_is_the_models_to_put_up():
     tutor, drawn, _ = reviewing(BOXES, SHAPE)
 
-    await spoken(tutor, Session(), "La siguiente, por favor.")
+    await spoken(tutor, Session(), "Ya me la preguntaste.")
 
     assert drawn == []
     assert NEXT.format(9, "put it on the board") in await reads(tutor)
@@ -1493,7 +1495,7 @@ async def test_a_question_that_cannot_be_shown_takes_the_one_before_off_the_boar
         assert page.cleared == 0
         await replying(tutor, Model(f"¡Eso es! Pregunta 9: {SHAPE.text}"), "35")
     else:
-        await spoken(tutor, Session(), "La siguiente, por favor.")
+        await spoken(tutor, Session(), "Ya me la preguntaste.")
         assert NEXT.format(9, "put it on the board") in await reads(tutor)
     assert page.cleared == 1 and page.drawn == [] and sent == []
 
@@ -1712,8 +1714,8 @@ async def test_an_end_with_the_answer_in_their_words_goes_on_with_the_question()
         (["Estoy cansado de esto."], "exam question 3 is still open"),
         (["dos docenas"], "exam question 3 is still open"),
         (["24", "35"], "once that is solved, say so and go to question 5"),
-        (["Otra pregunta."], "Go to exam question 5 now"),
-        (["Otra pregunta.", "un medio"], "exam question 5 is still open"),
+        (["Ya me la preguntaste."], "Go to exam question 5 now"),
+        (["Ya me la preguntaste.", "un medio"], "exam question 5 is still open"),
     ],
 )
 async def test_with_questions_left_an_end_nothing_backs_goes_on_with_the_one_due(turns, due):
@@ -1787,7 +1789,7 @@ async def test_an_answer_inside_a_sentence_is_one_answer_and_the_next_question_w
 # they may have asked to leave it, or be done with it.
 async def test_a_question_still_open_holds_the_tutor_once_a_turn():
     tutor, drawn, _ = reviewing(BOXES, CAKE)
-    await spoken(tutor, Session(), "esta no me gusta")
+    await spoken(tutor, Session(), "qué aburrido")
 
     assert "exam question 3 is still open" in await tool(tutor, "show")(CAKE.show)
     assert drawn == []
@@ -2003,8 +2005,8 @@ async def test_a_turn_the_gates_stop_changes_nothing():
 @pytest.mark.parametrize(
     ("turns", "line", "ended"),
     [
-        # They asked for more: they are not asked, and the exam is behind all the same.
-        (["Otra pregunta."], OVER, NOT_ENDED),
+        # They are past it: they are not asked, and the exam is behind all the same.
+        (["Ya me la preguntaste."], OVER, NOT_ENDED),
         (
             ["24", "ya"],
             "The right answer of exam question 3 has been said",
