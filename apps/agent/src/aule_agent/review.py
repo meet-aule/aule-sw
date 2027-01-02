@@ -196,6 +196,10 @@ ALL_OVER = (
     "ask these again. Unless they want something else, say in one short line what they can do now "
     "and call end_session."
 )
+# They said yes to an example, a drawing or the like, before what comes next.
+THEY_SAID_YES = (
+    " They said yes to what you have just offered them: give them that first, and then go on."
+)
 MADE_UP = (
     "Not drawn: it says it is a question of the exam, and it is none that you have. Never make one "
     "up. {}"
@@ -302,6 +306,9 @@ class Review:
     wrongs: frozenset[str] = frozenset()
     # Whether the turn at hand answers a problem that the tutor made up, with other numbers.
     answers_another: bool = False
+    # Whether the turn at hand says yes to what the tutor had just offered to do with them
+    # before it goes on, as an example (``next_step.takes_the_offer``): that comes first.
+    takes_offer: bool = False
     # Whether the tutor has told them that it is right.
     praised: bool = False
     # Their turns after the mistake, and whether one said that it is wrong.
@@ -408,6 +415,7 @@ class Review:
             unsigned="",
             misses=False,
             answers_another=False,
+            takes_offer=False,
             fresh=False,
             doubts=False,
             elsewhere=0,
@@ -439,6 +447,8 @@ class Review:
         if now.own and (not now.reached or now.news == "reached"):
             # A step of the question, still open until this turn.
             now = replace(now, own=False)
+        if not now.news and next_step.takes_the_offer(words, since):
+            now = replace(now, takes_offer=True)
         if number := now._names_another(words, language):
             return replace(now, elsewhere=number)
         still_open = not (now.done or now.reached or now.news == "next" or to_a_line)
@@ -532,9 +542,14 @@ class Review:
                 words, since, language, drawn=drawn, to_a_line=to_a_line, problem=problem
             )
         said = _bare(words)
+        # To an example that the tutor offered, it is no yes to the next question.
+        offered = next_step.takes_the_offer(words, since)
         agreed = not said.startswith("no ") and said != "no" and not _NOT_ANOTHER.search(said)
+        agreed = agreed and not offered
         if not self.done and self.step in ("teach", "truth"):
-            return self._heard_of_the_mistake(words, said, language, agreed, to_a_line)
+            return self._heard_of_the_mistake(
+                words, said, language, agreed, to_a_line, offered=offered
+            )
         now = self.again()
         if not self.coded:
             now = now.taken_up(since, language, drawn, proposed=agreed)
@@ -592,9 +607,8 @@ class Review:
             and _TOLD_ALREADY.search(said)
             and not _wants_another(said, still_open=still_open)
         )
-        if asks_to_go_on(said, asking="?" in words, still_open=still_open) and not (
-            tells and (named or _sums(words, language))
-        ):
+        goes_on = asks_to_go_on(said, asking="?" in words, still_open=still_open)
+        if (goes_on and not offered) and not (tells and (named or _sums(words, language))):
             # Not past the one they were just asked whether to go to.
             return replace(now, news="next") if now.at > self.at else now._next()
         if now.reached and now._goes_on_in_code and not to_a_line and _refuses(said):
@@ -692,7 +706,14 @@ class Review:
         return self
 
     def _heard_of_the_mistake(
-        self, words: str, said: str, language: str, agreed: bool, to_a_line: bool
+        self,
+        words: str,
+        said: str,
+        language: str,
+        agreed: bool,
+        to_a_line: bool,
+        *,
+        offered: bool = False,
     ) -> "Review":
         """After a turn of the student with the mistake, or what is right, said."""
         now, teach = self.again(), self._teach
@@ -700,15 +721,17 @@ class Review:
             return replace(now, news="greeting")
         now = replace(now, wonders="?" in words or _WONDERS.search(said) is not None)
         after = replace(now._next(), put=True, before=replace(self, before=None))
-        if _wants_another(said) or _leaves_this_one(words, self.asked, language):
+        another = _wants_another(said) and not offered
+        if another or _leaves_this_one(words, self.asked, language):
             return replace(after, owed=teach.truth if self.step == "teach" else "")
         if self.step == "truth":
-            # Whatever they say to «¿vamos con la pregunta 5?», but a no or a doubt.
-            goes = agreed and not now.wonders and (after.done or not self.own)
+            # Whatever they say to «¿vamos con la pregunta 5?», but a no, a doubt or what
+            # answers something else that the tutor asked or offered.
+            goes = agreed and not now.wonders and not self.own
             goes = goes or (not after.done and _asks_which(words, after.asked.number, language))
             goes = goes and (after.done or not self._names_another(words, language))
             return after if goes and not to_a_line else now
-        if to_a_line:
+        if to_a_line or offered:
             return now
         rights = (teach.right, *teach.accepts)
         # The one it has wrong may be the letter: it is a capital where it is written.
@@ -760,6 +783,8 @@ class Review:
         if self.put and not self.done:
             # Worded by the model it came late, in other words, or not that day.
             return replace(self._after_code(self), before=self.before), self._puts_it
+        if self.takes_offer:
+            return self, ""
         if self.misses and self.missed >= STUCK_AFTER and not hurry:
             hinted, hint = self.hinted()
             return (hinted, hint) if hint else self.stuck()
@@ -1402,7 +1427,8 @@ class Review:
     def line(self) -> str:
         """What the model is told of it now, and only that. "" when nothing."""
         if not self.elsewhere:
-            return self._line + ("" if self._past or self.news else self._not_wanted)
+            first = THEY_SAID_YES if self.takes_offer and self._line else ""
+            return self._line + first + ("" if self._past or self.news else self._not_wanted)
         had_it = self.elsewhere in self.rest.solved
         why = "they had right in the exam" if had_it else "is not one of this session's"
         then = "offer something else" if self.done else "come back to the one at hand"

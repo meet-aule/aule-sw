@@ -393,6 +393,26 @@ def agrees(heard: str) -> bool:
     return farewell.answer_to_stopping(re.sub(r"(?i)\bvamos\b", " ", heard)) == "yes"
 
 
+def takes_the_offer(heard: str, line: str) -> bool:
+    """Whether they say yes to what the tutor's ``line`` has just offered to do with them
+    before it goes on, or name it: «sí», to «¿Quieres que veamos un ejemplo?». Not to an
+    offer to go on, alone or beside that: to «¿un ejemplo, o pasamos a la siguiente?» only
+    «un ejemplo» is."""
+    asked = _BEFORE_THAT.sub("", _bare(_asked_last(line)).rstrip("?! "))
+    said, offer = _bare(heard), "?" in _asked_last(line) and _OFFERS.search(asked)
+    if not offer or _OF_THEM.search(asked) or _wants_nothing_more(heard) or _REFUSES.match(said):
+        return False
+    ways = [
+        _TO_SEE.search(way) is not None and _TO_THE_NEXT.search(way) is None
+        for way in re.split(r"\b(?:o|or)\b", asked)
+        if way.strip(" ,;:")
+    ]
+    if any(ways) and _TO_SEE.search(said):
+        return re.search(_NOT_THAT + _TO_SEE.pattern, said) is None
+    yes = agrees(heard) or _A_YES.search(said) or _SHOW_ME.search(said)
+    return all(ways) and bool(yes) and _TO_THE_NEXT.search(said) is None
+
+
 def answer_to_another(heard: str, before: str) -> Literal["yes", "no", ""]:
     """What they answer to the tutor's line ``before``, when it asks whether to go on, or
     whether there is anything more, in these lines or in the model's own words: «¿Vamos con
@@ -477,6 +497,40 @@ _OFFERS_HELP = re.compile(
     r"\b(?:quieres|quisieras|te gustaria|necesitas|want|would you like|need)\b(?: \w+){0,2}?"
     rf" (?:{_HELP_ES}|{_HELP_EN}|que (?:te|yo|l[oa]s?)\b|me to\b)"
 )
+# What the tutor offers to do with them before it goes on: «¿Quieres que veamos un ejemplo?»,
+# «¿te lo explico otra vez?», «¿hacemos uno de multiplicar?».
+_OFFERS = re.compile(
+    r"\b(?:quieres|quisieras|te gustaria|te parece|que tal|prefieres|necesitas|vemos|veamos"
+    r"|vamos (?:a|con)|hacemos|hagamos|probamos|practicamos|practiquemos|repasamos|repasemos"
+    r"|empezamos|seguimos con|puedo|podemos"
+    r"|te (?:l[oa]s? )?(?:explico|muestro|enseno|dibujo|cuento|doy|pongo|hago|repito)"
+    r"|te ayudo(?= con\b|$)"
+    r"|(?:you )?(?:want|need)|would you like|(?:shall|should|can|could|may) (?:we|i)|let s"
+    r"|(?:how|what) about)\b"
+)
+_TO_SEE = re.compile(
+    r"\b(?:ejemplos?|dibuj\w+|grafic\w+|tablas?|imagen|pistas?|ayud\w+|expli\w+|m(?:ue|o)str\w+"
+    r"|ensen\w+|repas\w+|practi\w+|repit\w+|paso a paso|otra (?:vez|forma|manera)|de nuevo"
+    r"|(?:unos?|ejercicios?|problemas?) (?:\w+ )?(?:de|con|sobre) \w+"
+    r"|examples?|draw\w*|tables?|pictures?|hints?|clues?|help|expla\w+|show|review|again"
+    r"|step by step|another (?:way|time))\b"
+)
+# That is to go on, and not to stay: «¿quieres ver la siguiente?».
+_TO_THE_NEXT = re.compile(
+    rf"\b(?:preguntas?|siguiente|proxim[oa]|que sigue|la \d+|otr[oa]s?\b(?! {_HELP_ES}| dibujo)"
+    rf"|questions?|next|number \d+|another\b(?! {_HELP_EN}| drawing))\b"
+)
+_BEFORE_THAT = re.compile(r"\b(?:antes de|before)\b.*")
+# Nor what asks it of them: «¿cuántos ves en el dibujo?», «¿puedes explicarme cómo?».
+_OF_THEM = re.compile(
+    r"\b(?:cuant[oa]s?|cual(?:es)?|how (?:many|much)|which|\w+[aei]rme|me \w+as"
+    r"|(?:show|tell|explain)(?: (?:it|that))?(?: to)? me)\b"
+)
+_A_YES = re.compile(
+    r"^(?:si+p?|claro|obvio|dale|yes|yeah|yep|sure)\b|\b(?:me gustaria|i d (?:like|love))\b"
+)
+
+
 # They are bored, and not someone in a story: «aburrido» may be the answer.
 _BORED = re.compile(
     r"\b(?:me (?:aburr\w+|estoy aburriendo)|(?:estoy|toy|ando) (?:\w+ )?aburrid[oa]"

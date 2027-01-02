@@ -561,6 +561,28 @@ _NOT_SAID_OF_EACH = {
     )
     for language, has, each in (("es", "con", "cada una"), ("en", "with", "each"))
 }
+# «Si tienes 2 cajas con 6 lápices, ¿cuántos hay?»: where a story begins it only tells it.
+_IF_THERE_ARE = re.compile(rf"{_STARTS}(?:(?:y|and) )?(?:si|if) (?=(?:[a-z]+ ){{1,3}}\d)")
+
+
+def _as_of_each(text: str, language: str) -> str:
+    """``text`` as if it said of each group what it tells of them together."""
+    alone, each = _NOT_SAID_OF_EACH[language]
+    told = " ".join(answers.in_digits(_aloud(text), language)[0].split()).replace("¿", "")
+    return alone.sub(rf"\1 {each}", _IF_THERE_ARE.sub("", told))
+
+
+def told_in_short(
+    said: Sequence[tuple[bool, str]], language: str
+) -> tuple[str, tuple[int, int]] | None:
+    """As ``last_asked``, for a story that does not say that the groups have as many each:
+    «2 cajas con 6 lápices, ¿cuántos hay?». The 6 may be in the 2 boxes together, so only
+    the right total is to be told of it (``claims.total_after_all``)."""
+    if language not in _GROUP:
+        return None
+    short = [(own, words if own else _as_of_each(words, language)) for own, words in said]
+    told, product = last_asked(short, language)
+    return None if product is None else (told, product)
 
 
 def sent_back(
@@ -572,7 +594,6 @@ def sent_back(
     any other question, and when the groups may be others since they were told."""
     if language not in _GROUP:
         return None
-    alone, each = _NOT_SAID_OF_EACH[language]
     story, product, back, lines = "", None, False, []
     for own, words in (*said, (True, "")):
         if not own:
@@ -585,8 +606,7 @@ def sent_back(
                 continue
             story, product = text, asked_still(text, product, language)
             if product is None:
-                told = answers.in_digits(_aloud(text), language)[0]
-                product = asked(alone.sub(rf"\1 {each}", told), language)
+                product = asked(_as_of_each(text, language), language)
     return (story, product) if back and product is not None else None
 
 
