@@ -308,6 +308,13 @@ never the same twice running, and whether to stop five turns after it was last o
 Not after a goodbye or comfort, nor to who asks for time, only says thanks or tells
 something of their own.
 
+What the model itself said in its last reply is taken out of the next one
+([said_again.py](src/aule_agent/said_again.py)), but what it asks, how an answer went, and
+what they ask to hear again. With nothing else in it the reply is asked again once
+(`tutor.SAY_IT_ANEW`), and so is one that gives who is stuck at the exam's question nothing
+they have not heard; if the second does not either, a line of ours asks it in another way
+(`written.SMALLER`).
+
 A sentence that tells what our check says, or explains the work in the language
 that is not the session's, is not said (`unsaid.without_our_notes`). When nothing
 else of use is left, the reply is asked again once with `tutor.SAY_IT_TO_THEM`,
@@ -477,7 +484,11 @@ leave it, in place of an end called or said (`review.Review.way_out`); and after
 `review.STUCK_AFTER` such turns in a row, whatever the model does, they hear a hint they
 have not heard, to go by parts, that offer, and then the next question. What answers a
 problem that the tutor made up, with other numbers, is no such turn
-(`review.Review.answers_another`). Who plainly asks to leave the question leaves it in that
+(`review.Review.answers_another`), and only a right step that the tutor tells as one starts
+the count again. After a no to the offer each reply to who is still stuck brings something
+new: a hint they have not heard, or what one note of that turn asks for (`tutor.BRINGS`), a
+drawing first and then a smaller step; and with `review.OFFER_AGAIN_AFTER` turns gone by, the
+offer once more. Who plainly asks to leave the question leaves it in that
 turn, offered or not. From then on, and after a yes to the offer, one sentence of the exam's
 note says which ones they left and to go back only if they ask (`review.Review.unwanted`),
 and a reply that goes back is asked again. Outside the exam,

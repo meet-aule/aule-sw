@@ -604,7 +604,10 @@ class Review:
             and not _wants_another(said, still_open=still_open)
         )
         # «Ya te dije 3/8»: the same wrong answer, and not that they want to go on.
-        again = tells and any(_has_the_key(words, one, language) for one in _others(question))
+        again = tells and _TOLD_A_NUMBER.search(said) is not None
+        again = again or (
+            tells and any(_has_the_key(words, one, language) for one in _others(question))
+        )
         again = again or (tells and _another_value(words, question, language) != "")
         if asks_to_go_on(said, asking="?" in words, still_open=still_open) and not (
             again or (tells and (named or _sums(words, language)))
@@ -3645,6 +3648,10 @@ _ASKED_ALREADY = re.compile(
 _TOLD_ALREADY = re.compile(
     r"\bya (?:te )?(?:lo |la |eso )?(?:dije|respondi|conteste)\b"
     r"|\bi(?: have| ve)? already (?:said|told|answered)\b"
+)
+_TOLD_A_NUMBER = re.compile(
+    rf"(?:{_TOLD_ALREADY.pattern})(?: (?:te|you|que|that|it|es|son|is)){{0,3}}"
+    r" \d+(?! (?:veces|times)\b)"
 )
 _MISSED = (
     r"(?:falle|me equivoque|tuve mal|hice mal|respondi mal|salieron mal|estaban mal"

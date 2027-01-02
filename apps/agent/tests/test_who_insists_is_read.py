@@ -144,7 +144,12 @@ def test_a_doubt_or_a_no_is_no_answer(language, said):
 def test_who_has_said_it_already_stays_at_the_question():
     now = read(SAME).heard("ya te dije 3/8", ASKS["es"], "es")
     assert (now.at, now.missed) == (0, 2)
-    assert read(SAME).heard("ya te dije", ASKS["es"], "es").at == 1
+    for said in ("ya te dije", "ya te dije la respuesta", "ya te lo dije 2 veces"):
+        assert read(SAME).heard(said, ASKS["es"], "es").at == 1
+    # Nor without the options to know how it went, or when it is why they think so.
+    unknown = Review((replace(GREATER, options=()), CAKE))
+    for said in ("ya te dije 3/8", "ya te dije que 8 es más que 4", "I already told you 3/8"):
+        assert unknown.heard(said, ASKS["es"], "es").at == 0
 
 
 @pytest.mark.parametrize(
