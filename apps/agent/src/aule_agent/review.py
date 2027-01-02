@@ -464,6 +464,13 @@ class Review:
         told = claims.takes(since, "", language) and not but
         return self.own and not told and not any(offers[-1:])
 
+    def puts_its_own(self, said: str, language: str) -> bool:
+        """Whether what the tutor has just asked, in the reply ``said``, is an exercise of
+        its own, and its answer not the exam's (``being_answered``). The session is where
+        that reply left it. Over a question still open it is a step of it."""
+        own = self.reached and self._asks_its_own(said, language, posed=False)
+        return not replace(self, own=own).being_answered
+
     @property
     def _no_other(self) -> bool:
         """Whether every question they missed was gone over, here or before."""

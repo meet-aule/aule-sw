@@ -10,9 +10,10 @@ Pure: no IO, and nothing here logs.
 """
 
 import re
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Sequence, Set
 
-from . import answers
+from . import answers, praise
 from .closing import plain
 
 _GROUP = {
@@ -24,6 +25,8 @@ _GROUP = {
     r"jars?|envelopes?|piles?|stacks?|towers?|bunches|bunch|teams?|tables?|shelves|shelf|"
     r"vases?|cartons?)",
 }
+# As many letters tell one name from another: «mesa» and «mesas», "shelf" and "shelves".
+_STEM = 4
 # What the groups have, two words at most: «lápices», «lápices rojos».
 _THING = r"(?P<thing>[a-z]{3,}(?: (?!cada|each)[a-z]{3,})?)"
 _HAS = {
@@ -44,19 +47,19 @@ def _told(language: str) -> tuple[re.Pattern[str], ...]:
     group, has, where = _GROUP[language], _HAS[language], _WHERE[language]
     many, size = rf"(?P<many>\d+) (?P<group>{group})", r"(?P<size>\d+)"
     if language == "en":
-        each = rf"(?:each(?: one| {group})?|every {group})"
+        each = rf"(?:each(?: one)?|(?:each|every) (?P<one>{group}))"
         ways = (
             rf"{_LEAD}{many} of {size}(?: {_THING})?{where}",
-            rf"{_LEAD}{many} (?:with|have|has|of) {size} {_THING} (?:in )?each{where}",
+            rf"{_LEAD}{many} (?:with|have|has|of) {size} {_THING} (?:in |on )?{each}{where}",
             rf"{_LEAD}{many}{where}{_BREAK}(?:and )?{each} {has} {size}(?: {_THING})?",
             rf"{_LEAD}{many}{where}{_BREAK}(?:and )?there are {size} {_THING} in {each}",
             rf"{each} {has} {size} {_THING}{_BREAK}(?:and )?{_LEAD}{many}{where}",
         )
     else:
-        each = rf"cada (?:una|uno|{group})"
+        each = rf"cada (?:una|uno|(?P<one>{group}))"
         ways = (
             rf"{_LEAD}{many} de {size}(?: {_THING})?(?: cada (?:una|uno))?{where}",
-            rf"{_LEAD}{many} con {size} {_THING} (?:en )?cada (?:una|uno){where}",
+            rf"{_LEAD}{many} con {size} {_THING} (?:en )?{each}{where}",
             rf"{_LEAD}{many}{where}{_BREAK}(?:y )?(?:en )?{each} {has} {size}(?: {_THING})?",
             rf"(?:en )?{each} {has} {size} {_THING}{_BREAK}(?:y )?{_LEAD}{many}{where}",
         )
@@ -128,7 +131,7 @@ def asked(text: str, language: str) -> tuple[int, int] | None:
     if computation is not None:
         product = re.fullmatch(r"(\d+) × (\d+)", computation)
         return (int(product[1]), int(product[2])) if product else None
-    said = " ".join(answers.in_digits(plain(text), language)[0].split())
+    said = " ".join(answers.in_digits(_aloud(text), language)[0].split())
     said = _from_its_start(said[: said.rfind("?") + 1].replace("¿", ""), language)
     question = list(_ASKS[language].finditer(said))
     if not question or question[-1].end() + 1 != len(said):
@@ -143,9 +146,196 @@ def asked(text: str, language: str) -> tuple[int, int] | None:
         # What announces it may come before: «Va otra: 5 filas de 12».
         for part in (told, *(told[at.end() :] for at in re.finditer(r"[.:] ", told))):
             found = way.fullmatch(part)
-            if found is not None and _asks_for_all(question[-1]["rest"], part, found, language):
+            if (
+                found is not None
+                and _of_one_kind(found)
+                and _asks_for_all(question[-1]["rest"], part, found, language)
+            ):
                 return int(found["many"]), int(found["size"])
     return None
+
+
+# With one of these a story may ask for something else than how many there are: what they
+# cost, what is left of what there was, about how many, how many with those of before, or
+# how many kinds, which may be the same in every group.
+_NOT_PLAIN = re.compile(
+    r"\b(?:sol|soles|pesos?|dolar(?:es)?|euros?|centimos?|centavos?|monedas?|billetes?|plata|"
+    r"dinero|cuestan?|costo|costaron|precios?|pagan?|pago|valen?|habia|hubo|tenian?|eran?|"
+    r"dollars?|cents?|coins?|bills?|money|costs?|prices?|pays?|paid|worth|was|were|had|"
+    r"estim\w+|aproxim\w+|approx\w*|adivin\w+|guess|about|roughly|no hay \d+|"
+    r"tambien|luego|despues|also|then|too|"
+    r"colou?r(?:es|s)?|tipos?|clases?|sabor(?:es)?|kinds?|types?|flavou?rs?)\b"
+)
+# What the tutor may still say after the question, when it asks for nothing more.
+_ASKS_MORE = re.compile(
+    r"\b(?:cuant\w+|que|cual\w*|como|dime|di|cuentame|primero|antes|how|what|which|tell|say|first|"
+    r"before)\b"
+)
+
+
+# That the last one came out wrong: the tutor may still be at it.
+_TELLS_WRONG = re.compile(
+    r"\b(?:no|not|ni|casi|almost|close|cerca|todavia|aun|yet|equivoc\w+|confund\w+|mal|incorrect\w*|"
+    r"wrong|mistake|error|revis\w+|check|pas(?:aste|amos|ado)|falt\w+|sobr\w+|cuidado|ojo|pero|but|"
+    r"again|de nuevo|otra vez|too (?:many|few|much))\b|n['’]t\b"
+)
+# What the one before came to, after praise for it: «son 30 vasos», "that's 30 glasses".
+# "There are 5 rooms" may begin a story instead.
+_CAME_TO = re.compile(
+    r"(?:=|\b(?:son|es|hacen|dan|da|(?<!there )(?<!here )(?:are|is)|makes?|gives?)"
+    r"|\b(?:that|it)['’]?s) \d+(?![\d.,/]*\d)"
+)
+# Where the groups of a story may be: «Son 5 salones. Hay 4 mesas con 3 platos…».
+_PLACES = re.compile(
+    r"\b(?:sala|salon|aula|piso|casa|patio|tienda|room|classroom|floor|house|shop|store)(?:e?s)?\b"
+)
+# Praise and the result alone: «¡exacto, 30!».
+_RESULT_ALONE = re.compile(r"\W*(?:[a-z]+[ ,]+){0,3}\d+(?: [a-z]+)?\W*")
+_SENTENCE = re.compile(r"[^.!?\n]*(?:[.!?](?!\s|$)[^.!?\n]*)*(?:[.!?]+|\n|$)")
+
+
+def told_alone(reply: str, language: str) -> str | None:
+    """The product, "4 × 3", of the story of equal groups that a ``reply`` of the tutor's
+    ends by asking, from the sentence where it starts: its two numbers once and no other,
+    groups of one kind, nothing of money nor of the past, and the question of how many
+    there are at the end. None with any doubt: what is posed for it judges the student's
+    answer. What was said before is another matter only when it is the end of the one
+    before (``_is_over``)."""
+    found = _story(reply, language)
+    return None if found is None else found[0]
+
+
+def _story(reply: str, language: str) -> tuple[str, str] | None:
+    """The product of ``told_alone`` and the sentences that tell it."""
+    split = question_of(reply, language)
+    if split is None:
+        return None
+    sentences, question, after = split
+    for start in range(len(sentences), -1, -1):
+        story = f"{''.join(sentences[start:])}{question}".strip()
+        product = asked(story, language)
+        if product is None:
+            continue
+        said = f"{story} {after}"
+        if (
+            min(product) < 2
+            or sorted(re.findall(r"\d+(?:[.,/]\d+)*", said)) != sorted(map(str, product))
+            or answers.mentions_quantity(re.sub(r"\d+", " ", said), language)
+            or not is_plain(said)
+            or not is_over("".join(sentences[:start]), story, reply, language)
+        ):
+            return None
+        return f"{product[0]} × {product[1]}", story
+    return None
+
+
+def question_of(reply: str, language: str) -> tuple[list[str], str, str] | None:
+    """What a ``reply`` of the tutor's says, in ``plain`` letters and with its numbers in
+    digits: the sentences before its question, the question, and what comes after. None when
+    it asks nothing, twice, or a computation, and when it asks something more after it."""
+    if language not in _GROUP or answers.asked_computation(reply, language) is not None:
+        return None
+    said = answers.in_digits(_aloud(reply), language)[0]
+    told = [sentence for sentence in _SENTENCE.findall(said) if sentence.strip()]
+    asks = [at for at, sentence in enumerate(told) if "?" in sentence]
+    if len(asks) != 1:
+        return None
+    after = "".join(told[asks[0] + 1 :])
+    return None if _ASKS_MORE.search(after) else (told[: asks[0]], told[asks[0]], after)
+
+
+def is_plain(said: str) -> bool:
+    """Whether nothing in ``said`` may change how many there are, or ask another thing of
+    them: money, the past, an estimate, how many kinds."""
+    return not changes(said) and _NOT_PLAIN.search(said) is None
+
+
+def tells_wrong(said: str) -> bool:
+    """Whether the tutor tells them that something was not right."""
+    return _TELLS_WRONG.search(said) is not None
+
+
+def is_over(before: str, story: str, reply: str, language: str) -> bool:
+    """Whether what the tutor said ``before`` a ``story``, each in its own sentence of the
+    ``reply``, is the end of another exercise, and no part of this one: it has no number, or
+    only what that one came to in a reply that says yes to it, or the story is announced as
+    a new one («ahora otra»). Never what tells them that it was wrong."""
+    if tells_wrong(before):
+        return False
+    numbered = [
+        sentence
+        for sentence in _SENTENCE.findall(before)
+        if answers.mentions_quantity(sentence, language)
+    ]
+    if numbered and _from_its_start(f"{before} {story}", language) in story:
+        return True
+    praised = praise.opening(reply) or praise.agreeing(reply)
+    if (numbered and not praised) or changes(before):
+        return False
+    for sentence in numbered:
+        came_to = _CAME_TO.search(sentence)
+        if came_to is None and (
+            _RESULT_ALONE.fullmatch(sentence) is None
+            or not (praise.opening(sentence) or praise.agreeing(sentence))
+        ):
+            return False
+        # What it came to may hold the groups told now: «Son 5 cajas. Hay 4 bolsas con 3…».
+        things = sentence if came_to is None else sentence[came_to.end() :]
+        if _named(things, language)[0] or _PLACES.search(things):
+            return False
+    return True
+
+
+def is_theirs(reply: str, said: Sequence[str], language: str) -> bool:
+    """Whether the student, who ``said`` these lines in order, told the story of ``reply``
+    (``told_alone``) before: its groups by their name and its two numbers."""
+    found = _story(reply, language)
+    if found is None:
+        return False
+    groups, numbers = _named(found[1], language)
+    return told_together(numbers, said, language, groups)
+
+
+def told_together(
+    numbers: Counter[str], said: Sequence[str], language: str, groups: Set[str] | None = None
+) -> bool:
+    """Whether the lines ``said`` have these numbers and the name of one of these ``groups``,
+    or of any, in one of them or in two together. Not in any of them: a long class has every
+    small number in it."""
+    for at in range(len(said)):
+        theirs, told = _named(" . ".join(said[at : at + 2]), language)
+        if (theirs if groups is None else groups & theirs) and not numbers - told:
+            return True
+    return False
+
+
+def asked_of(question: str, language: str) -> tuple[str, list[str]] | None:
+    """What a ``question`` of how many there are says before it, and the words of it from
+    what it counts on. None when it is another, or is of a group or of a step of the work."""
+    said = question.replace("¿", "").strip()
+    found = list(_ASKS[language].finditer(said))
+    if not found or found[-1].end() + 1 != len(said):
+        return None
+    words = re.findall(r"[a-z]+", found[-1]["rest"])
+    if not words or any(word in _NOT_ALL or is_group(word, language) for word in words):
+        return None
+    return said[: found[-1].start()], words
+
+
+def is_group(word: str, language: str) -> bool:
+    return re.fullmatch(_GROUP[language], word) is not None
+
+
+def says_no_more(word: str) -> bool:
+    """Whether a word of the question only asks how many there are in all."""
+    return word in _SAYS_NO_MORE
+
+
+def _named(text: str, language: str) -> tuple[set[str], Counter[str]]:
+    """The names of groups that ``text`` says, by how they start, and its numbers."""
+    said = answers.in_digits(plain(text), language)[0]
+    words = (word for word in re.findall(r"[a-z]+", said) if re.fullmatch(_GROUP[language], word))
+    return {word[:_STEM] for word in words}, Counter(re.findall(r"\d+", said))
 
 
 def asked_still(text: str, before: tuple[int, int] | None, language: str) -> tuple[int, int] | None:
@@ -242,9 +432,54 @@ _TAKES_BACK = re.compile(
 _ASKS_IF_SO = re.compile(r"¿? *\b(?:no|verdad|cierto|right|si) *\?")
 
 
+# What leaves a number for where a count is, and not its end: «llevo 15», "15 so far".
+_STILL_COUNTING = re.compile(
+    r"\b(?:sigo|seguimos|voy|vamos|van|llev\w+|falta\w*|(?:todavia|aun) no|por ahora|hasta|so far|"
+    r"up to|yet|still \w+ing|keep|left)\b"
+)
+_IN_DOUBT = re.compile(
+    r"\b(?:no (?:lo )?se|no estoy segur[oa]|quizas?|tal vez|maybe|perhaps|not sure|"
+    r"don ?['’]?t know)\b"
+)
+
+
+def still_counting(said: str) -> bool:
+    """Whether the number that the student says may be a part of what they count."""
+    return _STILL_COUNTING.search(plain(said)) is not None
+
+
+def in_doubt(said: str) -> bool:
+    """Whether the student says that they do not know, or are not sure."""
+    return _IN_DOUBT.search(plain(said)) is not None
+
+
+def without_doubts(said: str) -> str:
+    """What the student says, in ``plain`` letters and as long as it was, with no more of
+    their doubt than a pause."""
+    return _IN_DOUBT.sub(lambda doubt: ";".ljust(len(doubt[0])), said)
+
+
+def counts_the_groups(said: str, number: str, language: str) -> bool:
+    """Whether ``number``, in what the student says, is how many groups there are or how many
+    are in one: «6 filas», «cada fila tiene 6», "6 in each row"."""
+    it, one = rf"\b{re.escape(number)}\b(?![.,/]\d)", r"\b(?:cada|each|every|per)\b"
+    said = answers.in_digits(plain(said), language)[0]
+    return (
+        re.search(rf"{it} {_GROUP[language]}\b|{it}[^.,;:!?\d]*{one}|{one}[^.,;:!?\d]*{it}", said)
+        is not None
+    )
+
+
 def takes_back(said: str) -> bool:
     """Whether the student says that what they told is not so, after telling it."""
     return _TAKES_BACK.search(_ASKS_IF_SO.sub(" ", _aloud(said))) is not None
+
+
+def plainly_given(words: str, number: str, language: str) -> bool:
+    """Whether ``number``, one that a turn says, is given as the answer in it: not a part of
+    a count («llevo 17»), in doubt («no sé, 30»), or taken back after it («30, me equivoqué»)."""
+    after = answers.in_digits(words, language)[0].rpartition(number)[2]
+    return not (still_counting(words) or in_doubt(words) or takes_back(after))
 
 
 def of_others(said: str) -> bool:
@@ -275,11 +510,24 @@ def _aloud(said: str) -> str:
     return " ".join(plain(re.sub(r"\bsí\b", " ", said, flags=re.IGNORECASE)).split())
 
 
+def _of_one_kind(found: re.Match[str]) -> bool:
+    """Whether the groups it counts are those it tells of: not «4 mesas. Cada caja tiene 3»."""
+    one = found.groupdict().get("one")
+    return one is None or one[:_STEM] == found["group"][:_STEM] or found["group"].startswith(one)
+
+
 def _asks_for_all(rest: str, told: str, found: re.Match[str], language: str) -> bool:
     """Whether the question is of how many there are in all the groups: not of how many
     groups, nor of those in one."""
     words = re.findall(r"[a-z]+", rest)
-    if any(word in _NOT_ALL or re.fullmatch(_GROUP[language], word) for word in words):
+    # «4 mesas con 3 platos en cada una»: here the plates are what is counted.
+    things = {answers.stem(word) for word in (found["thing"] or "").split()}
+    things.discard(answers.stem(found["group"]))
+    if any(
+        word in _NOT_ALL
+        or (re.fullmatch(_GROUP[language], word) and answers.stem(word) not in things)
+        for word in words
+    ):
         return False
     known = {answers.stem(word) for word in re.findall(r"[a-z]+", told)}
     counted, *others = words

@@ -28,6 +28,8 @@ from itertools import pairwise
 from math import gcd
 from typing import Literal
 
+from . import denials
+
 Kind = Literal["help", "answer", "unclear_amount", "left"]
 
 # The longest text the platform takes as an answer.
@@ -328,6 +330,24 @@ _MIXED_UNITS = re.compile(
 )
 
 
+# «6 con 30» and «me dan 7 soles con 40», as prices are said, and nothing else. «6 con 3» may
+# be 6,30 or 6,03.
+_IN_TWO_PARTS = re.compile(
+    r"((?:son|es|serian?|cuestan?|salen?|me (?:sale|dan?))? ?)([0-9]{1,3})(?: sol(?:es)?)?"
+    r" con ([0-9]{2})(?: centimos)?"
+)
+_HAS_CENTS = re.compile(r"[0-9][.,][0-9]{2}(?![0-9])")
+
+
+def _with_its_cents(said: str, expression: str) -> str:
+    """``said`` with an amount that is all of it written as one number, «6 con 30» as 6,30,
+    when the exercise has prices."""
+    if not _HAS_CENTS.search(expression):
+        return said
+    found = _IN_TWO_PARTS.fullmatch(_plain(in_digits(said, "es")[0]).strip(" .!"))
+    return f"{found[1]}{found[2]},{found[3]}" if found else said
+
+
 def _amount_kind(text: str) -> Kind | None:
     def whole(part: str) -> bool:
         return part.isdecimal() or spoken_integer(part, "es") is not None
@@ -360,12 +380,18 @@ def to_check(
     checker while ``expression`` is the exercise open. ``asked`` is what the
     tutor said of that exercise, None when it is not at hand: a number with a
     unit that is not in it stays with the model. ``last`` is what the tutor
-    said just before: a result it said itself is only repeated."""
+    said just before: a result it said itself is only repeated. A number that they
+    deny is none, and of «no es 20, es 25» only the 25 is sent."""
+    said = in_digits(words, language)[0]
+    if (left := denials.left_without(said)) != said:
+        if not _NUMBER.search(left):
+            return Reading(None, "left", False)
+        words = re.sub(r"[\s,;:.]*;[\s,;:.]*", ", ", left).strip(" ,")
     reading = _offered(words, expression, language, asked)
     if reading.kind == "left":
         told = f"{asked or ''} {last}"
-        if (said := _worked_out(words, expression, language, asked, told)) is not None:
-            reading = replace(reading, said=said, kind="answer")
+        if (result := _worked_out(words, expression, language, asked, told)) is not None:
+            reading = replace(reading, said=result, kind="answer")
     if reading.kind == "answer":
         number, plain = value(expression), _plain(in_digits(words, language)[0])
         percent = not _OF_PERCENTS.search(_plain(f"{asked or ''} {expression}")) and any(
@@ -411,6 +437,7 @@ def _offered(words: str, expression: str, language: str, asked: str | None) -> R
     if language == "es" and exercise is not None and len(rest) <= MAX_SAID_CHARS:
         if kind := _amount_kind(rest):
             return Reading(rest if kind == "answer" else None, kind, restated)
+        rest = _with_its_cents(rest, expression)
     if not _NUMBER.search(rest):
         if _asks_for_help(rest):
             return Reading(HELP_SENT[language], "help", restated)

@@ -36,7 +36,7 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from itertools import combinations, dropwhile, pairwise
 
-from . import answers, asking, colours
+from . import answers, asking, colours, equal_groups
 from .closing import SENTENCE, plain
 
 
@@ -427,7 +427,9 @@ class _Chart:
                 same = bool(both) and joined <= {","} and last.kinds.isdisjoint(one.kinds)
                 # «La barra naranja, que es la del Salón A».
                 same = same or (bool(both) and last.bars == one.bars and joined <= _WHICH_IS)
-                if same or (joined <= _AND and (joined or not last.kinds or not one.kinds)):
+                # «Juntó 9 el martes y el Equipo Luna juntó 5»: a day and a group are no list.
+                alike = not last.kinds or not one.kinds or (joined and last.kinds & one.kinds)
+                if same or (joined <= _AND and alike):
                     found[-1] = _Name(
                         last.start,
                         one.end,
@@ -1717,6 +1719,46 @@ def comes_to(
     return said, found[0][1] if len(found) == 1 and found[0][0] == about else ""
 
 
+# What gives a number as the one they got: «me salió 30», «sumé todo y me da 30».
+_THEY_GOT = re.compile(
+    r"\b(?:(?:sum|cont|junt)[eé](?: tod[oa]s?)?,? y )?"
+    r"(?:(?:a m[ií] )?(?:(?:me|nos) )?(?:da|dio|salen?|sali[oó])|saqu[eé]|obtuve|i get|i got"
+    r"|(?:la respuesta|el total|el resultado|la diferencia) (?:es|ser[ií]a)"
+    r"|the (?:answer|total|difference) is)\b",
+    re.IGNORECASE,
+)
+# What the two bars of a difference come to, said for what it is, «el total es 11», «hay 11»,
+# and not as how many more, «hay 11 más»; and as a step before it, «11 y ahora resto».
+_IS_THE_TOTAL = re.compile(
+    r"\btotal\b|\b(?:hay|habia|tienen|have|there (?:are|were|is)|\w+[ai]e?ron)\b"
+    r"(?!.*\b(?:mas|more)\b)"
+)
+_A_STEP = re.compile(
+    r"\b(?:primero|first)\b|\d.*\b(?:ahora|luego|despues|now|next|then|rest[aeo]\w*|quit[aeo]\w*"
+    r"|subtract\w*|take away)\b"
+)
+
+
+def gives_another(
+    words: str, asked: str, of_it: Sought, drawn: Mapping[str, object] | None, language: str
+) -> str:
+    """The one number that a turn gives plainly as its answer to ``of_it`` and is not what
+    the bars come to. "" when it is not plain which that is, or that they answer it, and for
+    a number that may be a step: one of those bars, or any other when a total is asked. What
+    the two of a difference come to is given by who adds them in place of comparing, unless
+    they say that it is the total or go on from it."""
+    if of_it.worth is None or len(of_it.worked) != 1:
+        return ""
+    _, given = comes_to(_THEY_GOT.sub(" ", words), asked, of_it, drawn, language)
+    if not given or not equal_groups.plainly_given(words, given, language):
+        return ""
+    other = {of_it.worth, *(bar.value for bar in (of_it.bars if of_it.compares else of(drawn)))}
+    said = plain(answers.in_digits(words, language)[0])
+    if not of_it.compares or _IS_THE_TOTAL.search(said) or _A_STEP.search(said):
+        other |= of_it.numbers
+    return "" if answers.value(given) in other else given
+
+
 # What may stand before «juntó 7 más», or after «la» in «la diferencia es 7», and is nobody.
 _NOBODY_ELSE = _set(
     "le les se lo que who which did diferencia difference respuesta answer resta resultado result "
@@ -1962,17 +2004,17 @@ def _read(
             continue
         if before is not None and _is_some(chart, words, before):
             before = None
+        same_day = before and last and _of_that_day(chart, words, before, at, last[1], prior)
         if before is not None and (how := _leads_to(chart, words, before, at)):
             if not _unsaid(raw, words, before.start, at, at, relative=how == "with"):
-                found.append(before)
+                found.append(same_day or before)
         elif before is not None and _listed(words, before, at, last):
             if _counts_it(chart, words, at, True) and not _unsaid(raw, words, at, at, at):
                 found.append(before)
-        elif before is not None and last:
-            its_own = _after_a_comma(chart, words, before, at, last[1], prior)
-            if its_own and _counts_it(chart, words, at, True):
-                if not _unsaid(raw, words, at, at, at):
-                    found.append(its_own)
+        elif before is not None and same_day and words[before.end : at] == [","]:
+            # A comma stands for the verb: «juntó 9 latas y el Equipo Luna, 5».
+            if _counts_it(chart, words, at, True) and not _unsaid(raw, words, at, at, at):
+                found.append(same_day)
         if after is not None and (how := _belongs_to(chart, words, at, after)):
             if not _unsaid(raw, words, at, at, after.start, relative=how == "the"):
                 found.append(after)
@@ -2092,19 +2134,19 @@ def _of_one_series(chart: _Chart, words: list[str], names: list[_Name]) -> froze
     return frozenset(at for at, bar in enumerate(chart.bars) if bar.series in series)
 
 
-def _after_a_comma(
+def _of_that_day(
     chart: _Chart, words: list[str], name: _Name, at: int, end: int, prior: frozenset[int]
 ) -> _Name | None:
-    """The bar of a number after a comma, which stands for the verb: «el martes el Equipo
-    Sol juntó 9 latas y el Equipo Luna, 5». It is of the day of the number before it, told
-    of the bars ``prior`` and up to ``end``: None when it is not plain which day that was."""
+    """A group whose number comes right after another one, as the bar of the same day: «el
+    martes el Equipo Sol juntó 9 latas y el Equipo Luna juntó 5». The number before was told
+    of the bars ``prior``, and up to ``end``. None when it is not plain which day that was."""
     between, after = words[end : name.start], words[at + 1 :]
     for part in (between, after):
         if part and (_one(part[0]) in chart.title or part[0] in _VOTES):
             del part[0]
     # «9 el lunes, 5 el martes»: of the day after it.
     ends = not after or after[0] in _BREAKS | {"y", "and"}
-    if words[name.end : at] != [","] or not ends or not (_AND | _ON).issuperset(between):
+    if not ends or not (_AND | _ON | _set("; : pero but mientras while que")).issuperset(between):
         return None
     if "label" in name.kinds:
         return name
@@ -2532,6 +2574,7 @@ def _goes_on(
     numbers being read now, which may have been said alone before, and ``just``
     what was asked right before: «se ve que juntó siete» says it again."""
     has = _written(just.bars[0].value) if len(just.bars) == 1 else ""
+    days = {bar.label for bar in just.bars}
     for piece in _pieces(text):
         written = _TOKEN.findall(answers.in_digits(piece, chart.language)[0])
         words = _words(" ".join(written))
@@ -2552,7 +2595,11 @@ def _goes_on(
             return True
         # A value the bar does not have is no reading of it: «juntó 2 más tarde».
         read = list(_read(chart, written))
-        explained = {one.said for one in read if one.right} | given
+        days = _said_of(chart, piece, "label") or days
+        # «5 el martes, y el miércoles 5»: once right, and once not.
+        explained = {one.said for one in read if one.right} - {
+            one.said for one in read if not one.right or _is_of_another_day(one, days)
+        } | given
         if len(read) > 1 and all(one.said.isdigit() for one in read):
             # Nor is what the numbers given come to: «9 y 5, 14 en total».
             explained.add(str(sum(int(one.said) for one in read)))
@@ -2581,6 +2628,14 @@ def _goes_on(
             if not compared and not ordered and _counted(chart, after) not in _PARTS:
                 return True
     return False
+
+
+def _is_of_another_day(one: Reading, days: Set[str]) -> bool:
+    """Whether a number told of a group with no day is of another one than the only day
+    spoken of, in ``days``: of Tuesday, «el Equipo Luna juntó 7», which it has on Thursday."""
+    its_own = {_written(bar.value) for bar in one.bars if bar.label in days}
+    others = {_written(bar.value) for bar in one.bars if bar.label not in days}
+    return len(days) == len(its_own) == 1 and one.said in others - its_own
 
 
 _SAYS_AGAIN = (
