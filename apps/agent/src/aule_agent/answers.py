@@ -381,12 +381,15 @@ def to_check(
     tutor said of that exercise, None when it is not at hand: a number with a
     unit that is not in it stays with the model. ``last`` is what the tutor
     said just before: a result it said itself is only repeated. A number that they
-    deny is none, and of «no es 20, es 25» only the 25 is sent."""
+    deny is none: of «no es 20, es 25» only the 25 is sent, and of «es 25, no 20» too
+    when it is right."""
     said = in_digits(words, language)[0]
     if (left := denials.left_without(said)) != said:
         if not _NUMBER.search(left):
             return Reading(None, "left", False)
         words = re.sub(r"[\s,;:.]*;[\s,;:.]*", ", ", left).strip(" ,")
+    elif (kept := _kept_right(said, expression, language)) != said:
+        words = kept
     reading = _offered(words, expression, language, asked)
     if reading.kind == "left":
         told = f"{asked or ''} {last}"
@@ -402,6 +405,27 @@ def to_check(
             # The judge would take «32 y algo» for 32.
             return replace(reading, said=None, kind="left")
     return reading
+
+
+# «Es 5, no 12»: the number they take back, after the one they keep.
+_NOT_THE_OTHER = re.compile(
+    r"(?<=[0-9a-zñ]) ?[,;.]? (?:y )?no (?:los |las )?(?P<denied>[0-9]+(?:[.,/][0-9]+)*)"
+    r"(?! ?(?:[-+*/:×÷=]|(?:x|por|m[aá]s|menos|entre)\b))(?: [a-zñ]+)?(?= ?(?:[.,;!]|$))",
+    re.IGNORECASE,
+)
+
+
+def _kept_right(said: str, expression: str, language: str) -> str:
+    """``said`` without the number that it takes back beside the right one. Any other turn
+    as it is: «12, no, 5» is heard the same as «12, no 5», and ends in their answer."""
+    if language != "es":
+        return said
+    said_plainly, exact = " ".join(said.split()), value(expression)
+    found = list(_NOT_THE_OTHER.finditer(said_plainly))
+    if len(found) != 1 or _value(found[0]["denied"]) == exact:
+        return said
+    kept = said_plainly[: found[0].start()] + said_plainly[found[0].end() :]
+    return kept if exact in _values(kept, language) else said
 
 
 def _not_quite(plain: str) -> set[Fraction]:

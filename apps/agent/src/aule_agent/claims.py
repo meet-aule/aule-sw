@@ -2234,6 +2234,14 @@ _ALL_OF_IT = re.compile(
 )
 
 
+def before_it_asks(sentence: str) -> str:
+    """What a sentence tells before the question it ends in; all of it when it asks none."""
+    if "?" not in sentence:
+        return sentence
+    asks = re.search("¿", sentence) or _BEGINS_TO_ASK.search(sentence)
+    return sentence[: asks.start()] if asks else ""
+
+
 def takes(reply: str, said: str, language: str) -> bool:
     """Whether ``reply`` tells the learner that what they ``said`` is right: in
     words («¡Eso es!», «ya te dije que está bien»), or by opening with it as
@@ -2241,10 +2249,7 @@ def takes(reply: str, said: str, language: str) -> bool:
     nor a sentence that denies it or says that they almost have it."""
     given = _numbers(answers.in_digits(said, language)[0])
     for at, sentence in enumerate(SENTENCE.findall(reply)):
-        told = sentence
-        if "?" in sentence:
-            asks = re.search("¿", sentence) or _BEGINS_TO_ASK.search(sentence)
-            told = sentence[: asks.start()] if asks else ""
+        told = before_it_asks(sentence)
         if _DENIES.search(told) or _ALMOST.search(told):
             continue
         if _TAKES_IT.search(_ONLY_GOES_ON.sub(" ", told)):

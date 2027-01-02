@@ -3804,7 +3804,7 @@ class Tutor(Agent):
                     and (
                         turn.left_behind is not None
                         or bool(step.facts)
-                        or self._asked_something_else(exercise)
+                        or self._asked_something_else(exercise, words)
                     )
                 )
                 if exercise is not None:
@@ -4570,14 +4570,15 @@ class Tutor(Agent):
         for the platform, once: ``claims.reported``. Empty for any other."""
         return self._reported.pop(message_id, [])
 
-    def _asked_something_else(self, exercise: OpenExercise) -> bool:
+    def _asked_something_else(self, exercise: OpenExercise, words: str = "") -> bool:
         """Whether what the tutor asked last is not ``exercise``, though it
         stays open: a worked example with other numbers comes first, as the
         platform asked, or a pose of something else was not taken, both until
         the exercise is posed again; or what the tutor said and showed since
         the student's last message names numbers other than the exercise's
         own and its steps' (``answers.names_other_numbers``), or asks for a part of a
-        story (``_asks_a_part``). The student's
+        story (``_asks_a_part``); or its result was told right before it (``_is_over``),
+        unless ``words`` say it again. The student's
         reply answers that, and is left to the model, whose own check still
         reaches the platform when it may be a step (``_is_left_behind``).
         Not when the last thing asked is this very exercise (``_asks_again``)."""
@@ -4587,6 +4588,7 @@ class Tutor(Agent):
             exercise.aside
             or exercise.id == self._posed_elsewhere
             or self._asks_a_part(exercise)
+            or self._is_over(exercise, words)
             or (
                 answers.names_other_numbers(
                     answers.without_the_denied(
@@ -4598,6 +4600,19 @@ class Tutor(Agent):
                 and not self._tells_it_in_groups(exercise)
             )
         )
+
+    def _is_over(self, exercise: OpenExercise, words: str) -> bool:
+        """Whether the tutor told the result of ``exercise`` as right and asked something
+        else since (``board_refresh.solved``), though code found no answer to it and it is
+        still open. Not for ``words`` that say it again. Never raises: in doubt it is not."""
+        try:
+            _, *since = self._said_since_it_was_posed(exercise)
+            return board_refresh.solved(
+                exercise.expression, since, self._language
+            ) and not claims.says_again(words, exercise.expression, self._language)
+        except Exception as error:
+            logger.warning("exercise solved not read", extra={"error": type(error).__name__})
+            return False
 
     def _asks_again(self, exercise: OpenExercise) -> bool:
         """Whether the tutor's last question is exactly ``exercise`` and nothing

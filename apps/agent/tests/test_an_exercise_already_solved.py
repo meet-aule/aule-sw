@@ -15,7 +15,7 @@ from test_checks import calls_in, spoken
 from test_review import BOXES
 from test_right_answer import Screen
 from test_tutor import ALLOW, ScriptedGates, Session, tool
-from test_what_answers_the_exam import ITS_OWN, asked_an_exercise, told
+from test_what_answers_the_exam import ITS_OWN, asked_over_the_chart, told
 
 from aule_agent import answers, board_refresh
 from aule_agent.tutor import RIGHT_IN_THE_EXAM, UNCHECKED, OpenExercise, Tutor
@@ -31,11 +31,14 @@ UNREAD = {
     "en": "oh I see, it was the 5 and not the 12 I said",
 }
 TOLD = {"es": "¡Correcto, 5 libros más!", "en": "That's right, 5 more books!"}
+# The result told with its number, and only praised; and a question with none of its own.
 NEXT = {
-    ("es", "no number"): "Ahora, ¿cuántos libros leyó Ana en marzo?",
-    ("es", "an ordinal"): "Ahora, ¿cuántos libros leyó el 6.º en marzo?",
-    ("en", "no number"): "Now, how many books did Ana read in March?",
-    ("en", "an ordinal"): "Now, how many books did the 6th grade read in March?",
+    ("es", "its number"): f"{TOLD['es']} Ahora, ¿cuántos libros leyó Ana en marzo?",
+    ("es", "an ordinal"): f"{TOLD['es']} Ahora, ¿cuántos libros leyó el 6.º en marzo?",
+    ("es", "only praise"): "¡Eso es! Ahora, ¿cuántos libros leyó Ana en marzo?",
+    ("en", "its number"): f"{TOLD['en']} Now, how many books did Ana read in March?",
+    ("en", "an ordinal"): f"{TOLD['en']} Now, how many books did the 6th grade read in March?",
+    ("en", "only praise"): "Exactly! Now, how many books did Ana read in March?",
 }
 
 
@@ -49,7 +52,7 @@ NEXT = {
         ("es", "ah cierto, 9 menos 4 es 5, no 12"),
         ("es", "5, no 12"),
         ("es", "es 5, no 12"),
-        ("es", "Son 5 libros, no 12 libros."),
+        ("es", "Es 5, no 12 libros."),
         ("es", "cinco, no doce"),
         ("es", "es 5 y no 12"),
         ("en", "oh right, 9 minus 4 is 5, not 12"),
@@ -70,6 +73,7 @@ def test_their_answer_is_the_number_they_keep(language, turn):
         "es 12, no 5",
         "6, no 12",
         "5, no 12, no 13",
+        "es 5, no 5",
         "¿es 5, no 12?",
         "5, no 12 menos 4",
         "5 o 12",
@@ -86,8 +90,8 @@ def test_in_doubt_of_which_they_keep_the_model_judges_it(turn):
     ("language", "expression", "lines"),
     [
         *(
-            (language, "9 - 4", (UNREAD[language], f"{TOLD[language]} {asks}"))
-            for (language, _), asks in NEXT.items()
+            (language, "9 - 4", (UNREAD[language], goes_on))
+            for (language, _), goes_on in NEXT.items()
         ),
         # Without its number, with the operation said again, and in one sentence.
         ("es", "9 - 4", ("ya, son 5 libros", "¡Eso es! Mira marzo. ¿Cuántos leyó Ana?")),
@@ -95,6 +99,8 @@ def test_in_doubt_of_which_they_keep_the_model_judges_it(turn):
         ("es", "9 - 4", ("5", "Correcto, son 5, no 12; y Ana, ¿cuántos leyó en marzo?")),
         ("en", "9 - 4", ("5", "Right, 5 more, now how many did Ana read in March?")),
         ("es", "6 - 3", ("da 3", "¡Correcto, 6 menos 3 es 3! ¿Cuántos leyó Ana?")),
+        # The tutor says it, whatever they said.
+        ("es", "9 - 4", ("no sé", "Mira: 9 menos 4 es 5. Ahora, ¿cuántos leyó Ana?")),
         # In a later line, and a question after that one.
         ("es", "9 - 4", ("5", "¡Exacto, 5!", "ya", "¿Cuántos libros leyó Ana?")),
         ("es", "9 - 4", ("5", "¡Exacto, 5! ¿Y Ana?", "3", "Mira bien. ¿Hasta dónde llega?")),
@@ -114,6 +120,7 @@ def test_it_is_over_once_its_result_is_told_and_another_thing_asked(language, ex
         ("9 - 4", ("12", "Casi. ¿Cuántos libros más son?")),
         ("9 - 4", ("5", "¡Bien! Otra vez: ¿cuánto es 9 menos 4?")),
         ("9 - 4", ("5", "¡Muy bien! Si tienes 9 y quitas 4, ¿cuánto te queda?", "5", "¿Seguro?")),
+        ("9 - 4", ("5", "¡Muy bien! ¿Y cuánto da?")),
         ("9 - 4", ("5", "¡Correcto, 5 libros más!")),
         ("9 - 4", ("5", "¡Exacto! ¿Y Ana?", "3", "Volvamos a la de antes. ¿Cuánto era?")),
         # The result of a step, and praise of something that is not the result.
@@ -132,17 +139,17 @@ def test_it_is_open_still_while_the_tutor_is_on_it(expression, lines):
     assert not board_refresh.left_behind(expression, said, "es", posed=ASKS["es"])
 
 
-# Regression: #1054. The check after the gates sent it with no number in the question, and the
-# model's own with an ordinal.
-@pytest.mark.parametrize(("language", "asks"), NEXT, ids=" ".join)
-async def test_the_next_answer_is_not_judged_against_it(language, asks):
-    lines = (ASKS[language], UNREAD[language], f"{TOLD[language]} {NEXT[language, asks]}")
+# Regression: #1054. After only praise the check after the gates sent it to the platform, and
+# the model's own did in any case.
+@pytest.mark.parametrize(("language", "goes_on"), NEXT)
+async def test_the_next_answer_is_not_judged_against_it(language, goes_on):
+    lines = (ASKS[language], UNREAD[language], NEXT[language, goes_on])
     answer = await checked("7", *lines, language=language, exercise=MINUS)
     assert answer == (UNCHECKED, [], [])
 
 
 async def test_a_result_they_give_for_it_again_is_still_the_platforms():
-    lines = (ASKS["es"], UNREAD["es"], f"{TOLD['es']} {NEXT['es', 'no number']}")
+    lines = (ASKS["es"], UNREAD["es"], NEXT["es", "only praise"])
     said = "espera, 9 menos 4 es 6"
     answer, _, asked = await checked(said, *lines, exercise=MINUS, passed="6")
     assert answer == WRONG and [kind for kind, _ in asked] == ["answer"]
@@ -191,8 +198,8 @@ async def turn_of(tutor, theirs, reply, passed=None):
 @pytest.mark.parametrize(
     "theirs", ["ah cierto, 9 menos 4 es 5, no 12", UNREAD["es"]], ids=["read", "not read"]
 )
-@pytest.mark.parametrize("asks", ["no number", "an ordinal"])
-async def test_a_right_answer_after_one_already_solved_is_not_told_wrong(theirs, asks):
+@pytest.mark.parametrize("goes_on", ["an ordinal", "only praise"])
+async def test_a_right_answer_after_one_already_solved_is_not_told_wrong(theirs, goes_on):
     checker, screen = Platform(posed="Ask it and wait."), Screen()
     tutor = Tutor(
         language="es",
@@ -207,9 +214,8 @@ async def test_a_right_answer_after_one_already_solved_is_not_told_wrong(theirs,
     said, _ = await turn_of(tutor, "creo que 12", ASKS["es"])
     assert said == ASKS["es"] and checker.exercise.expression == "9 - 4"
 
-    goes_on = f"{TOLD['es']} {NEXT['es', asks]}"
-    said, _ = await turn_of(tutor, theirs, goes_on)
-    assert said == goes_on
+    said, _ = await turn_of(tutor, theirs, NEXT["es", goes_on])
+    assert said == NEXT["es", goes_on]
     if theirs != UNREAD["es"]:
         # Code found it right, and the exercise is closed.
         assert checker.exercise is None and len(screen.told) == 1
@@ -225,12 +231,21 @@ async def test_a_right_answer_after_one_already_solved_is_not_told_wrong(theirs,
 # --- in a session over an exam -----------------------------------------------------
 
 
+async def over_the_exam(where, *lines):
+    """A tutor in a session over an exam, there, with 9 − 4 open and then these
+    ``lines``, and the marks of a right answer on the screen."""
+    tutor, marked = await asked_over_the_chart(where, ASKS["es"])
+    tutor._showing = tutor._drawn = None
+    tutor._checker.exercise, tutor._checker.judged = MINUS, WRONG
+    await after(tutor, *lines)
+    return tutor, marked
+
+
 # Regression: #1054.
 @pytest.mark.parametrize("where", ITS_OWN.values(), ids=ITS_OWN)
-@pytest.mark.parametrize("asks", ["no number", "an ordinal"])
-async def test_so_it_is_in_a_session_over_an_exam(where, asks):
-    tutor, _ = await asked_an_exercise(where, ASKS["es"], MINUS, judged=WRONG)
-    await after(tutor, f">{UNREAD['es']}", f"{TOLD['es']} {NEXT['es', asks]}")
+@pytest.mark.parametrize("goes_on", ["an ordinal", "only praise"])
+async def test_so_it_is_in_a_session_over_an_exam(where, goes_on):
+    tutor, _ = await over_the_exam(where, f">{UNREAD['es']}", NEXT["es", goes_on])
 
     assert await told(tutor, "7") == ""
     assert await tool(tutor, "check_answer")({"said": "7"}) == UNCHECKED
@@ -238,18 +253,15 @@ async def test_so_it_is_in_a_session_over_an_exam(where, asks):
 
 
 async def test_the_exams_own_question_has_its_rule_with_one_already_solved():
-    where = ((BOXES,), ())
-    tutor, marked = await asked_an_exercise(where, ASKS["es"], MINUS, judged=WRONG)
-    await after(tutor, f">{UNREAD['es']}", f"{TOLD['es']} {BOXES.text}")
+    lines = (f">{UNREAD['es']}", f"{TOLD['es']} {BOXES.text}")
+    tutor, marked = await over_the_exam(((BOXES,), ()), *lines)
 
     assert RIGHT_IN_THE_EXAM in await told(tutor, "24")
     assert tutor._checker.calls == [] and len(marked) == 1
 
 
 async def test_a_step_of_the_exams_question_is_open_still():
-    where = ((BOXES,), ())
-    tutor, _ = await asked_an_exercise(where, ASKS["es"], MINUS, judged=WRONG)
-    await after(tutor, ">12", "Casi. ¿Cuántos son?")
+    tutor, _ = await over_the_exam(((BOXES,), ()), ">12", "Casi. ¿Cuántos son?")
 
     assert WRONG in await told(tutor, "6")
     assert tutor._checker.calls == [("answer", "6")]
