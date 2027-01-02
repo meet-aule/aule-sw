@@ -375,6 +375,45 @@ def test_every_question_they_left_stays_behind():
     assert now.left.asked == BOXES and not now.skips_ahead("Volvamos a la pregunta 3.", "es")
 
 
+# Regression: two right answers later the tutor went back to it, by its story and not by its
+# number, and that reply was said. Every number of it is the question's.
+BACK_TO_IT = [
+    "¡Muy bien! Ahora regresamos a la pregunta de las 4 cajas: ¿cómo la pensaste?",
+    "¡Eso es! Regresamos a la pregunta de las cuatro cajas.",
+    "Volvamos a la de las cajas. ¿Cuántos lápices hay en total?",
+    "Volvamos a la pregunta 3.",
+]
+NOT_TO_IT = [
+    "Ahora otra: 5 cajas con 2 lápices. ¿Cuántos hay?",
+    "¿Quieres que volvamos a la de las cajas?",
+    "¡Muy bien! Ahora la de las 7 cajas: ¿cómo la pensaste?",
+]
+
+
+@pytest.mark.parametrize("turns", range(4))
+def test_one_they_left_stays_behind_after_the_next_ones_are_solved(turns):
+    now, _ = Review((BOXES, CAKE)).heard("Dejemos esta.", BOXES.text, "es").follows(hurry=False)
+    since = NEXT_ONE
+    for said in (CAKE.right, "12", "10")[:turns]:
+        now = now.heard(said, since, "es")
+        since = "¡Eso es! Hay 4 mesas con 3 vasos en cada una. ¿Cuántos vasos hay en total?"
+
+    assert [line for line in BACK_TO_IT + NOT_TO_IT if now.skips_ahead(line, "es")] == BACK_TO_IT
+    # And once they ask for it, it may come back.
+    now = now.heard("¿Podemos volver a la de las cajas?", since, "es")
+    assert not any(now.skips_ahead(line, "es") for line in BACK_TO_IT)
+
+
+async def test_a_reply_that_goes_back_to_it_later_is_asked_again():
+    another = "¡Eso es! Hay 4 mesas con 3 vasos en cada una. ¿Cuántos vasos hay en total?"
+    tutor, _, _ = over(BOXES, CAKE)
+    assert await hears(tutor, "Dejemos esta.") == f"{LEAVES} {NEXT_ONE}"
+    assert await hears(tutor, CAKE.right, another) == another
+
+    goes_on = "¡Muy bien, son 12! ¿Qué quieres practicar ahora?"
+    assert await hears(tutor, "12", BACK_TO_IT[0], goes_on) == goes_on
+
+
 # The model words the choice itself, over a question still open.
 @pytest.mark.parametrize(("said", "at"), [("Con otra.", 1), ("Otra.", 1), ("Con esta.", 0)])
 def test_a_choice_in_the_models_words_leaves_the_question_too(said, at):

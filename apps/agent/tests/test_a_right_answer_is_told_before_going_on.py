@@ -14,8 +14,10 @@ from test_a_way_out_for_who_is_stuck import GOES_ON, LIKE_IT, WELL_DONE, only_en
 from test_board import Page
 from test_checks import over_the_chart, spoken
 from test_end_session import end_session
+from test_own_arithmetic import told_in
 from test_review import BOXES, CAKE, reviewing
 from test_right_answer import own_work
+from test_the_tutors_own_chart_in_an_exam import IN_ALL, SPORTS, VOTES
 from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session
 from test_written import hears, no_wait  # noqa: F401
 
@@ -43,10 +45,13 @@ async def ends_twice(tutor, said):
     return [line for line, *_ in session.said]
 
 
-def over_an_exam(*questions, reached=False):
-    """A tutor with a checker over these questions, and what it marked right."""
-    options = {"checker": ScriptedChecker(), "gates": ScriptedGates(*[ALLOW] * 40)}
-    tutor, _, marked = reviewing(*questions, board_exchange=Page().exchange, **options)
+def over_an_exam(*questions, reached=False, up=None):
+    """A tutor with a checker over these questions, what it marked right, and the drawing
+    ``up`` of its own, if any."""
+    page, options = Page(), {"checker": ScriptedChecker(), "gates": ScriptedGates(*[ALLOW] * 40)}
+    tutor, _, marked = reviewing(*questions, board_exchange=page.exchange, **options)
+    if up is not None:
+        page.up, tutor._showing, tutor._drawn = up, up["kind"], dict(up)
     tutor._review = replace(tutor._review, reached=reached)
     tutor.on_goodbye = lambda: None
     return tutor, marked
@@ -88,6 +93,34 @@ async def test_what_code_cannot_judge_gets_no_word_of_right_or_wrong(said, exerc
     assert marked == [] and tutor._turn.verified.facts == ()
 
 
+# The sum alone and with its result, and the result alone: one verdict of each, and only one.
+@pytest.mark.parametrize(
+    ("said", "verdict"),
+    [
+        ("6 + 6", "6 + 6 comes to what you asked, 2 × 6"),
+        ("6 + 6 = 12", "Right: 6 + 6 = 12."),
+        ("12", "Right: 2 × 6 = 12."),
+        ("6 + 6 + 6", "6 + 6 + 6 does not come to what you asked, 2 × 6"),
+        ("6 + 6 + 6 = 18", "its result, 18, is not what 2 × 6 is"),
+    ],
+)
+async def test_what_they_write_and_what_it_comes_to_have_one_verdict(said, verdict):
+    tutor, _ = talking(checker=ScriptedChecker())
+    await after(tutor, SHORT["es"])
+    turn_ctx, _ = await spoken(tutor, Session(), said)
+
+    assert verdict in told_in(turn_ctx)
+
+
+# A sum with no result is right too, and the screen has no answer to mark.
+async def test_a_right_sum_with_no_result_is_told_before_the_line():
+    tutor, marked = talking(checker=ScriptedChecker())
+    await after(tutor, SHORT["es"])
+
+    line = f"{SOLVED['es']} {LINES['es']['unsure'][0]}"
+    assert await ends_twice(tutor, "6 + 6") == [line] and marked == []
+
+
 # Two prices or a mean are posed as they are asked, but not while another exercise waits.
 @pytest.mark.parametrize(
     ("asks", "right", "wrong"),
@@ -113,7 +146,7 @@ async def test_a_bar_read_right_is_told_before_the_line(said, told):
 # --- over the exam ----------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("said", ["6", "2, 4, 6… son 6"])
+@pytest.mark.parametrize("said", ["6", "2, 4, 6… son 6", "2 más 2 más 2 son 6", "3 por 2 son 6"])
 async def test_over_a_question_still_open_it_is_told_and_the_question_waits(said):
     tutor, marked = over_an_exam(BOXES, CAKE)
     assert await hears(tutor, "10", LIKE_IT) == LIKE_IT
@@ -138,6 +171,26 @@ async def test_over_the_exam_what_code_cannot_judge_is_not_told_either(said):
 
     assert await only_ends(tutor, said) == LINES["es"]["open"][0]
     assert marked == [] and not tutor._review.reached
+
+
+# The tutor's own chart over a question still open, which has the same numbers (#1060).
+@pytest.mark.parametrize(
+    ("asks", "said", "told", "marks"),
+    [
+        (IN_ALL, "Son 11", True, 1),
+        ("¿Cuántos votos de niñas tuvo el vóley?", "6", True, 0),
+        (IN_ALL, "Son 12", False, 0),
+        ("¿Cuántos votos de niñas tuvo el vóley?", "5", False, 0),
+    ],
+)
+async def test_what_answers_a_chart_of_the_tutors_own_is_told_right_too(asks, said, told, marks):
+    tutor, marked = over_an_exam(VOTES, CAKE, up=SPORTS)
+    assert await hears(tutor, "¿Podemos ver otros gráficos?", asks) == asks
+
+    goes_on = LINES["es"]["open"][0]
+    assert await only_ends(tutor, said) == (f"{SOLVED['es']} {goes_on}" if told else goes_on)
+    review = tutor._review
+    assert (review.at, review.reached, review.missed, len(marked)) == (0, False, 0, marks)
 
 
 async def test_once_the_exam_is_done_it_is_told_too():
@@ -176,12 +229,11 @@ NOT_IN_SHORT = [
 
 @pytest.mark.parametrize(("language", "line", "product"), IN_SHORT)
 def test_the_groups_told_in_short_are_read(language, line, product):
-    told = equal_groups.told_in_short([(False, line)], language)
-    assert told is not None and told[1] == product
+    assert equal_groups.last_asked([(False, line)], language, each=True)[1] == product
     # And posed as an exercise they are not: the 6 may be in the 2 boxes together.
     assert equal_groups.asked(line, language) is None
 
 
 @pytest.mark.parametrize("line", NOT_IN_SHORT)
 def test_and_nothing_else_is(line):
-    assert equal_groups.told_in_short([(False, line)], "es") is None
+    assert equal_groups.last_asked([(False, line)], "es", each=True)[1] is None

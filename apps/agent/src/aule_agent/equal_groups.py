@@ -79,8 +79,15 @@ _EXERCISE = (
     r"problem|challenge|example|puzzle|rectangle|drawing|picture|figure)"
 )
 _STARTS = r"(?:^|(?<=[.!?:;¡\n])) *"
+# «Una más:» does too, and "Here's one more like it:", before a story and not its question:
+# «3 cajas de 5. Una más: ¿cuántos hay?» adds one.
+_ONE_MORE = (
+    r"(?:(?:va|ahi va|vamos con|ahora|here is|here's|now|let's do|let's try) )?"
+    rf"(?:un[oa] (?:{_EXERCISE} )?mas|one more(?: {_EXERCISE})?)"
+    r"(?: (?:muy )?parecid[oa]| como es[ao]| like (?:it|that|this))? *(?=: *(?!¿|cuant|how\b)\S)"
+)
 _ANNOUNCES = re.compile(
-    rf"{_STARTS}(?:otr[oa]|another|one more)(?: mas| one| {_EXERCISE})? *(?=[.:])"
+    rf"{_STARTS}(?:(?:otr[oa]|another|one more)(?: mas| one| {_EXERCISE})? *(?=[.:])|{_ONE_MORE})"
 )
 # What begins one, whatever was said before it: that, «Siguiente: …», and back to the work
 # after something else, «Volvamos a las sillas: …».
@@ -208,7 +215,7 @@ def _around(text: str, language: str) -> Sides | None:
     """The sides of the figure whose perimeter ``text`` asks last, when it tells them all
     the same and how long: «Un hexágono regular tiene lados de 3 cm. ¿Cuál es su perímetro?».
     None on any doubt: sides that differ, another number, the area, a side asked."""
-    said = _from_its_start(_asked_in(text, language), language)
+    said = _ANNOUNCES.sub(" ", _from_its_start(_asked_in(text, language), language))
     asks = _ASKS_AROUND.search(said)
     if asks is None:
         return None
@@ -285,7 +292,24 @@ SAYS_OF_SIDES = frozenset(
 def asked(text: str, language: str) -> tuple[int, int] | None:
     """The two numbers of the product that ``text``, what the tutor said since the
     student's last turn, asks last, None when that is not plain. The perimeter of a figure
-    of equal sides is one too (``Sides``)."""
+    of equal sides is one too (``Sides``). What the one before came to may be said first:
+    «Sí, son 24 lápices. Hay 3 cajas con 5 lápices cada una, …» (``is_over``)."""
+    found = _asked_in_all(text, language)
+    if found is not None or (split := question_of(text, language)) is None:
+        return found
+    sentences, question, _ = split
+    for start in range(1, len(sentences) + 1):
+        story = f"{''.join(sentences[start:])}{question}".strip()
+        found = _asked_in_all(story, language)
+        if found is not None:
+            # «También hay 4 mesas con 3 vasos…» adds them to what was told before.
+            over = is_plain(story) and is_over("".join(sentences[:start]), story, text, language)
+            return found if over else None
+    return None
+
+
+def _asked_in_all(text: str, language: str) -> tuple[int, int] | None:
+    """The product that ``text`` asks when all that it says is of it."""
     if language not in _GROUP:
         return None
     computation = answers.asked_computation(text, language)
@@ -347,6 +371,9 @@ _TELLS_WRONG = re.compile(
 _CAME_TO = re.compile(
     r"(?:=|\b(?:son|es|hacen|dan|da|(?<!there )(?<!here )(?:are|is)|makes?|gives?)"
     r"|\b(?:that|it)['’]?s) \d+(?![\d.,/]*\d)"
+    # «24 cm es el perímetro».
+    r"|(?<![\d.,/])\b\d+(?: [a-z]+)? (?:es|son|is|are) (?:el|la|su|the|its) "
+    r"(?:perimetro|perimeter|total|respuesta|resultado|answer)\b"
 )
 # Where the groups of a story may be: «Son 5 salones. Hay 4 mesas con 3 platos…».
 _PLACES = re.compile(
@@ -516,10 +543,11 @@ def asked_still(text: str, before: tuple[int, int] | None, language: str) -> tup
 
 
 def last_asked(
-    said: Sequence[tuple[bool, str]], language: str
+    said: Sequence[tuple[bool, str]], language: str, *, each: bool = False
 ) -> tuple[str, tuple[int, int] | None]:
     """What the tutor told since the student's last turn in ``said``, whether the student said
-    it and in order, and the product it asks (``asked_still``)."""
+    it and in order, and the product it asks (``asked_still``); with ``each``, also when it does
+    not say that the groups have as many each (``as_of_each``)."""
     text, product, lines = "", None, []
     for own, words in (*said, (True, "")):
         if not own:
@@ -527,6 +555,8 @@ def last_asked(
         elif lines:
             text, lines = "\n".join(lines), []
             product = asked_still(text, product, language)
+            if product is None and each:
+                product = as_of_each(text, language)
     return text, product
 
 
@@ -565,24 +595,97 @@ _NOT_SAID_OF_EACH = {
 _IF_THERE_ARE = re.compile(rf"{_STARTS}(?:(?:y|and) )?(?:si|if) (?=(?:[a-z]+ ){{1,3}}\d)")
 
 
-def _as_of_each(text: str, language: str) -> str:
-    """``text`` as if it said of each group what it tells of them together."""
-    alone, each = _NOT_SAID_OF_EACH[language]
-    told = " ".join(answers.in_digits(_aloud(text), language)[0].split()).replace("¿", "")
-    return alone.sub(rf"\1 {each}", _IF_THERE_ARE.sub("", told))
-
-
-def told_in_short(
-    said: Sequence[tuple[bool, str]], language: str
-) -> tuple[str, tuple[int, int]] | None:
-    """As ``last_asked``, for a story that does not say that the groups have as many each:
-    «2 cajas con 6 lápices, ¿cuántos hay?». The 6 may be in the 2 boxes together, so only
-    the right total is to be told of it (``claims.total_after_all``)."""
+def as_of_each(text: str, language: str) -> tuple[int, int] | None:
+    """The product that ``text`` asks when what it tells of the groups is of each of them:
+    «5 filas con 3 sillas, ¿cuántas hay?». The 3 may be in the 5 rows together: only for who
+    has another way to know that, or tells them only what is right."""
     if language not in _GROUP:
         return None
-    short = [(own, words if own else _as_of_each(words, language)) for own, words in said]
-    told, product = last_asked(short, language)
-    return None if product is None else (told, product)
+    alone, each = _NOT_SAID_OF_EACH[language]
+    told = _IF_THERE_ARE.sub("", answers.in_digits(_aloud(text), language)[0])
+    return asked(alone.sub(rf"\1 {each}", told), language)
+
+
+# «¿Cómo lo escribirías con una multiplicación?», "What multiplication is that?".
+_TO_WRITE = re.compile(
+    r"\b(?:escrib\w+|represent\w+|expres\w+|anot\w+|dirias?)(?: [a-z0-9+]+){0,9} "
+    r"(?:con|como|en|usando)(?: una| la)? multiplicacion(?: [a-z]+){0,4}$"
+    r"|\b(?:que|cual) multiplicacion (?:l[oa] )?(?:es|seria|escrib\w+|pued\w+|podri\w+|"
+    r"represent\w+|muestra|describe|corresponde|usarias|harias)(?: [a-z0-9]+){0,8}$"
+    r"|\bcual (?:es|seria) la multiplicacion(?: [a-z0-9]+){0,8}$"
+    r"|\b(?:write|express|show|say)(?: [a-z0-9+]+){0,9} (?:as|with|using) (?:a )?"
+    r"multiplication(?: [a-z]+){0,4}$"
+    r"|\b(?:what|which) multiplication (?:is|would|could|can|shows?|describes?|matches|goes)"
+    r"(?: [a-z0-9]+){0,8}$"
+)
+_SUM_AGAIN = re.compile(
+    r"(?<![\d.,/+])\b(\d+)((?: ?(?:\+|\bmas\b|\bplus\b) ?\1\b)+)(?! ?[+/]|[.,]\d)"
+)
+
+
+def to_write(
+    said: Sequence[tuple[bool, str]], drawn: tuple[int, int] | None, language: str
+) -> tuple[str, tuple[int, int]] | None:
+    """What the tutor told since the product that it asks last in ``said``, the conversation
+    in order, to be written as a multiplication, and that product: of the groups it told, of a
+    number that it added again and again, or of the groups ``drawn`` on the screen. None when
+    it asks anything else, or when it is not plain which product it is."""
+    texts: list[str] = [""]
+    for own, words in said:
+        if own:
+            texts.append("")
+        else:
+            texts[-1] = f"{texts[-1]}\n{words}".strip()
+    last = answers.in_digits(_aloud(texts[-1]), language)[0]
+    asks = _asked_in(texts[-1], language) if "?" in last else last.strip(" .!¡")
+    if language not in _GROUP or not _asks_to_write(asks) or changes(last):
+        return None
+    since: list[str] = []
+    product = None
+    for text in filter(None, reversed(texts)):
+        since.append(text)
+        product = _told_to_write(text, language)
+        # Only what was asked just before is at hand, and what was before each time that
+        # it asked for the same.
+        again = _asks_to_write(_asked_in(text, language))
+        if product is not None or (not again and len(since) > 2):
+            break
+    if product is None:
+        since, product = since[:1], drawn
+    elif drawn is not None and sorted(drawn) != sorted(product):
+        return None
+    if product is None or min(product) < 2:
+        return None
+    told = "\n".join(reversed(since))
+    numbers = re.findall(r"\d+(?:[.,/]\d+)*", answers.in_digits(_aloud(told), language)[0])
+    own = {str(product[0]), str(product[1]), str(product[0] * product[1])}
+    return (told, product) if own.issuperset(numbers) else None
+
+
+def _asks_to_write(question: str) -> bool:
+    found = _TO_WRITE.search(question)
+    clause = re.split(r"[.,:;!?]", question[: found.start()])[-1] if found else ""
+    return found is not None and re.search(r"\b(?:por que|why)\b", clause) is None
+
+
+def _told_to_write(text: str, language: str) -> tuple[int, int] | None:
+    """The product of the groups that ``text`` tells, or of the one number it adds."""
+    found = asked(text, language) or as_of_each(text, language)
+    if found is not None:
+        return found
+    said = answers.in_digits(_aloud(text), language)[0]
+    groups = {
+        (int(many), int(size))
+        for many, size in re.findall(
+            rf"(?<![\d.,/])\b(\d+) {_GROUP[language]} (?:de|con|of|with) (\d+)\b(?![.,/]\d)", said
+        )
+    }
+    sums = {
+        (len(re.findall(r"\d+", again)) + 1, int(number))
+        for number, again in _SUM_AGAIN.findall(said)
+    }
+    told = groups | sums
+    return told.pop() if len(told) == 1 and not changes(said) else None
 
 
 def sent_back(
@@ -592,8 +695,6 @@ def sent_back(
     the conversation in order, sends the student back to the two parts of it: «¿cuántas filas
     hay y cuántas fichas en cada una?». The total may be their answer to that too. None for
     any other question, and when the groups may be others since they were told."""
-    if language not in _GROUP:
-        return None
     story, product, back, lines = "", None, False, []
     for own, words in (*said, (True, "")):
         if not own:
@@ -606,7 +707,7 @@ def sent_back(
                 continue
             story, product = text, asked_still(text, product, language)
             if product is None:
-                product = asked(_as_of_each(text, language), language)
+                product = as_of_each(text, language)
     return (story, product) if back and product is not None else None
 
 

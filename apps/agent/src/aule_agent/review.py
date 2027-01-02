@@ -200,6 +200,11 @@ ALL_OVER = (
 THEY_SAID_YES = (
     " They said yes to what you have just offered them: give them that first, and then go on."
 )
+# A reply that goes back by itself to a question they left is asked again with this.
+NOT_THAT_ONE = (
+    "Not that one: they left it, and it comes back only if they ask. Go on with what you were "
+    "doing, and say nothing of it."
+)
 MADE_UP = (
     "Not drawn: it says it is a question of the exam, and it is none that you have. Never make one "
     "up. {}"
@@ -305,8 +310,9 @@ class Review:
     misses: bool = False
     wrongs: frozenset[str] = frozenset()
     # Whether the turn at hand answers a problem that the tutor made up, with other numbers
-    # or over a drawing of its own.
+    # or over a drawing of its own, and whether it is over one.
     answers_another: bool = False
+    over_its_own: bool = False
     # Whether the turn at hand says yes to what the tutor had just offered to do with them
     # before it goes on, as an example (``next_step.takes_the_offer``): that comes first.
     takes_offer: bool = False
@@ -416,6 +422,7 @@ class Review:
             unsigned="",
             misses=False,
             answers_another=False,
+            over_its_own=False,
             takes_offer=False,
             fresh=False,
             doubts=False,
@@ -630,7 +637,7 @@ class Review:
                 return now
             # Code's own words are of the question, whatever numbers they have.
             if not self.coded and now._is_over_its_own(drawn, since, language):
-                return replace(now, answers_another=True)
+                return replace(now, answers_another=True, over_its_own=True)
             told = _told_as_it_asked(since, language)
             another = not self.coded and now._is_another(told, language)
             # What is said to who is stuck is written in Spanish only, as the exam is.
@@ -1205,12 +1212,19 @@ class Review:
         """Whether the tutor puts a later question, in words or drawn, in the turn that
         answers the one at hand or with it still open, or goes back to one they left."""
         over = self.reached and self.news != "reached" and not self._goes_on_in_code
+        if self.goes_to_one_left(said, language):
+            return True
         if self.done or self.news == "next" or over:
             return False
-        for one in self._left_behind:
-            if _goes_back_to(said, one.asked, self.asked, language, next_one=False):
-                return True
         return self.taken_up(said, language, drawn, proposed=True).at > self.at
+
+    def goes_to_one_left(self, said: str, language: str) -> bool:
+        """Whether the tutor goes back to a question they left: also once the one at hand was
+        answered, with others of its own after it."""
+        return not self._past and any(
+            _goes_back_to(said, one.asked, self.asked, language, next_one=False)
+            for one in self._left_behind
+        )
 
     def put_again(self, drawn: Mapping[str, object], words: str, language: str) -> str:
         """The note that answers a drawing of the model's which is a question
@@ -3322,14 +3336,17 @@ def _goes_to(
     return not any("?" in sentence for sentence in before)
 
 
-# «La pregunta de las cajas», «volvamos a la torta»: a question by what it is about.
+# «La pregunta de las cajas» or «de las 4 cajas», «volvamos a la torta»: a question by what it
+# is about.
 _GOES_BACK = (
     r"(?:(?:volv|regres|sig|segu|continu|retom)\w+(?: a| con)?|vamos (?:a|con)|ahora si,?"
     r"|(?:back|go|move|return)(?: on)? (?:to|with)|on with|now,?)"
 )
 _BY_ITS_STORY = re.compile(
     r"\b(?:la|el|the)(?: (?:pregunta|ejercicio|problema|question|problem|exercise|one))?"
-    r" (?:del?|sobre|about|with|of) (?:(?:la|las|el|los|the) )?(?P<about>[a-z]{3,})\b"
+    r" (?:del?|sobre|about|with|of) (?:(?:la|las|el|los|the) )?"
+    r"(?:(?P<many>\d+|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|two|three|four|five|six"
+    r"|seven|eight|nine|ten) )?(?P<about>[a-z]{3,})\b"
 )
 _BACK_TO_ITS_STORY = re.compile(
     rf"\b(?P<goes>{_GOES_BACK}) (?:(?:la|las|el|los|the|your) )?(?P<about>[a-z]{{3,}})\b"
@@ -3370,6 +3387,8 @@ def _goes_back_to(
     def by_its_number(found: re.Match[str]) -> str:
         parts = found.groupdict()
         if "about" in parts and answers.stem(parts["about"]) not in own - other:
+            return found[0]
+        if not _digits(parts.get("many") or "", language) <= _digits(question.text, language):
             return found[0]
         return f"{parts.get('goes') or ''} {name}"
 
@@ -3911,7 +3930,7 @@ _ONE_BEFORE = re.compile(
 )
 _ONE_ABOUT = re.compile(
     r"\b(?:la|el|esa|ese|the 1|the question|the problem) (?:pregunta |ejercicio |problema )?"
-    r"(?:del?|con|sobre|about|with|of) (?:(?:la|las|el|los|the) )?([^\W\d_]+)\b"
+    r"(?:del?|con|sobre|about|with|of) (?:(?:la|las|el|los|the) )?(?:\d+ )?([^\W\d_]+)\b"
 )
 # They do not want it, or it is another they want, or why it is put again.
 _NOT_BACK = re.compile(
