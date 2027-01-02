@@ -445,6 +445,10 @@ def test_whether_they_bring_up_stopping(said, speaks):
         ("Bien. ¿Qué prefieres, seguir o parar?", "Bien."),
         ("Bien. ¿Hacemos uno más y paramos?", "Bien."),
         ("Bien. Si quieres, paramos aquí.", "Bien."),
+        # Regression: #1039. Said of the session, and not of the two of them.
+        ("Bien. ¿Quieres que la sesión termine aquí, o seguimos con ángulos?", "Bien."),
+        ("Bien. ¿Hacemos otro, o que la clase termine aquí?", "Bien. ¿Hacemos otro?"),
+        ("Good. Do you want the session to end here, or shall we try shapes?", "Good."),
         ("Podemos parar cuando quieras.", ""),
         ("¿Paramos aquí y seguimos mañana?", ""),
         ("Great, 20, shall we do another or stop here?", "Great, 20, shall we do another?"),
@@ -468,6 +472,7 @@ def test_an_offer_to_stop_is_taken_out_of_a_reply(reply, left):
         "¿Terminamos esta suma?",
         "Cuenta de 5 en 5 y paramos en 20.",
         "¿Por qué paramos aquí?",
+        "¿La clase termina a las 3 o a las 4?",
         "¿La barra llega hasta acá, o hasta aquí?",
         "¿Hacemos otro, o cambiamos de tema?",
         "¿Sumamos o restamos?",
