@@ -464,8 +464,8 @@ due, and answers them. After an answer it reads `tutor.THEY_ANSWERED`, and with 
 left of its reply a fixed line goes on, which never says that they were right unless code
 knows it. When it does they hear that first, whoever asked and whatever is open: also the right
 total of groups that nobody said have as many each («2 cajas con 6 lápices, ¿cuántos hay?»,
-`equal_groups.as_of_each`), of which a wrong one is told nothing, and what answers a drawing of
-the tutor's own over a question still open (`review.Review.over_its_own`), read as in free talk.
+`equal_groups.as_of_each`) and what is right of a drawing of the tutor's own over a question
+still open (`review.Review.over_its_own`). Of any other answer to either code says nothing.
 To a student who brings up leaving, a reply that says that they cannot, or none, gives way to that question. A goodbye the model writes instead, or that the
 session or its summary is closed, over or sent already, or an offer to end in words
 of its own, is an unbacked claim, asked again with a note that names the tool.
