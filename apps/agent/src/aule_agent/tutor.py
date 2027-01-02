@@ -8110,6 +8110,9 @@ class Tutor(Agent):
             unclosed = self._stands_by_the_check
         if short:
             unclosed = partial(self._for_anybody, then=unclosed)
+        # Ablation, never to be merged: the reply is said as the model wrote it, past the gate.
+        if self._engine is None:
+            unclosed = None
         # The step's reply once it passed the gate: one at most, as ``checked``
         # tells it once, and a reply asked again is another step.
         passed: list[str] = []
