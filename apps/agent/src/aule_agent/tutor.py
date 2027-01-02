@@ -4105,8 +4105,18 @@ class Tutor(Agent):
                     turn.left_behind = exercise.id
                 step = claims.Checked()
                 if exercise is not None and not answers_a_line:
-                    if turn.left_behind is None:
+                    its_own = self._passed_in_the_exam(turn, words, exercise) is not None
+                    # What the sheet has for right answers the exam, whatever step it is.
+                    if turn.left_behind is None and not its_own:
                         turn.step = self._step_asked(exercise)
+                    if (
+                        exercise.probe
+                        and turn.step is not None
+                        and not self._is_the_whole(turn, words, exercise)
+                    ):
+                        # No verdict while the level is being found, nor a try that counts.
+                        turn.check = TurnCheck("left", exercise.id)
+                        return []
                     if (given := self._given_for_the_step(turn, words, exercise)) is not None:
                         if (found := self._judged_as_a_step(turn, given)) is None:
                             return await self._told_of_a_step(turn, heard, given, exercise)
@@ -4126,9 +4136,9 @@ class Tutor(Agent):
                         or self._asked_something_else(exercise, words)
                     )
                 )
-                if off_it and turn.step is None and self._asks_an_unknown_step(exercise):
+                if off_it and turn.step is None and turn.left_behind is None:
                     # For the model's own check, when this turn is in the conversation.
-                    turn.step = columns.UNKNOWN
+                    turn.step = columns.UNKNOWN if self._asks_an_unknown_step(exercise) else None
                 if exercise is not None:
                     reading = (
                         answers.Reading(None, "left", False)
@@ -4181,6 +4191,11 @@ class Tutor(Agent):
                     verified, another, turn.written = self._read_by_code(
                         turn, words, exercise, posed, off_it=off_it, step=step
                     )
+                    if turn.step is not None and turn.step.right and not step.facts:
+                        last = answers.value(verified.facts[-1].said) if verified.facts else None
+                        if last is not None and last not in turn.step.right:
+                            # «5 + 2 = 7» is right, and short of what they carry.
+                            verified = replace(verified, direct=False, awaited=())
                     turn.verified = verified
                     if not verified.facts and turn.written is not None:
                         return await self._told_written(turn, heard, turn.written)
@@ -5138,9 +5153,8 @@ class Tutor(Agent):
 
     def _step_asked(self, exercise: OpenExercise) -> columns.Step | None:
         """The step of ``exercise``, worked out by columns, that the tutor asked last
-        (``columns.asked``). None while the level is being found. Never raises: in doubt
-        there is none."""
-        if exercise.probe or self._engine is not None:
+        (``columns.asked``). Never raises: in doubt there is none."""
+        if self._engine is not None:
             return None
         lines: list[list[str]] = [[]]
         for item in reversed(self.chat_ctx.items):
@@ -5194,14 +5208,15 @@ class Tutor(Agent):
         return str(next(iter(numbers))) if len(numbers) == 1 and not numbers & loose else None
 
     def _is_the_whole(self, turn: _Turn, words: str, exercise: OpenExercise) -> bool:
-        """Whether ``words`` go past the step asked and give the result of ``exercise``."""
+        """Whether ``words`` go past the step asked (``turn.step``) and answer all of
+        ``exercise``: its result alone, or whatever they say that it comes to."""
         whole = answers.value(exercise.expression)
-        return (
-            turn.step is not None
-            and whole is not None
-            and whole not in turn.step.right
-            and claims.numbers_said([words], self._language) == {whole}
-        )
+        if turn.step is None or whole is None:
+            return False
+        if claims.says_again(words, exercise.expression, self._language):
+            return True
+        alone = claims.numbers_said([words], self._language) == {whole}
+        return alone and whole not in turn.step.right
 
     def _judged_as_a_step(self, turn: _Turn, given: str) -> claims.Checked | None:
         """``given`` as the result of the step asked, when that is an operation code worked
@@ -5547,11 +5562,9 @@ class Tutor(Agent):
             # That it happened only: never the exercise nor the answer.
             logger.info("answer to another exercise than the one open")
             return False
-        whole = answers.value(exercise.expression)
-        if whole is None or claims.numbers_said([said], self._language) != {whole}:
-            if turn.step is not None:
-                logger.info("answer to a step of the exercise open")
-                return False
+        if turn.step is not None and not self._is_the_whole(turn, said, exercise):
+            logger.info("answer to a step of the exercise open")
+            return False
         facts = turn.verified.facts
         if exercise.probe or not turn.verified.direct or not all(fact.right for fact in facts):
             return True

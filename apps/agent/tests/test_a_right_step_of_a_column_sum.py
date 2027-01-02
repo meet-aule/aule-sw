@@ -76,10 +76,19 @@ async def test_a_wrong_one_is_told_wrong_as_that_step(language, said):
     assert asked == [] and in_code == [told]
 
 
-@pytest.mark.parametrize("language", ["es", "en"])
-async def test_the_whole_exercise_said_there_is_its_answer(language):
-    told, in_code, asked = await checked("85", TENS[language], language=language, judged="Correct.")
-    assert asked == ["85"] and told == "Correct." and in_code == ["Correct."]
+@pytest.mark.parametrize(
+    ("language", "said"),
+    [("es", "85"), ("en", "85"), ("es", "58 más 27 es 85"), ("en", "58 plus 27 is 85")],
+)
+async def test_the_whole_exercise_said_there_is_its_answer(language, said):
+    told, in_code, asked = await checked(said, TENS[language], language=language, judged="Correct.")
+    assert len(asked) == 1 and told == "Correct." and in_code == ["Correct."]
+
+
+async def test_a_right_sum_short_of_what_they_carry_does_not_answer_it():
+    told, in_code, asked = await checked("5 + 2 = 7", TENS["es"])
+    assert "Right: 5 + 2 = 7. Only the sum was checked" in told and in_code == [told]
+    assert asked == []
 
 
 @pytest.mark.parametrize(
@@ -163,8 +172,8 @@ async def test_the_exercise_asked_again_is_still_the_platforms(asks):
 
 async def test_a_step_gives_no_verdict_while_the_level_is_being_found():
     probe = OpenExercise(7, "58 + 27", probe=True)
-    checker = Marks(probe, "Go on.")
+    checker = Marks(probe, "Go on.")  # A miss would count against their level.
     tutor = await tutor_with(TENS["es"], checker=checker)
     turn_ctx, _ = await spoken(tutor, Session(), "8")
-    assert calls_in(turn_ctx) == [] and checker.calls == []
-    assert await tool(tutor, "check_answer")({"said": "8"}) in ("Go on.", UNCHECKED)
+    assert calls_in(turn_ctx) == []
+    assert await tool(tutor, "check_answer")({"said": "8"}) == UNCHECKED and checker.calls == []
