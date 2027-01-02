@@ -18,6 +18,7 @@ from test_tutor import ScriptedChecker, Session
 from test_written import CAKE, no_wait  # noqa: F401
 
 from aule_agent import claims
+from aule_agent.next_step import LINES
 from aule_agent.review import Question
 from aule_agent.tutor import RIGHT_IN_THE_EXAM, OpenExercise
 
@@ -253,8 +254,9 @@ async def test_so_it_is_of_the_bars_that_a_question_names(language):
     heard, told = await answered(tutor, model, said)
 
     assert "Right: 8 + 7 = 15." in told and RIGHT_NOW in told and told.endswith(NOTE)
-    # Nor is the reply that says so taken for one that approves a wrong sum.
-    assert (heard, len(model.asked)) == (reply, 1)
+    # Nor is the reply that says so taken for one that approves a wrong sum: it is said,
+    # with what comes next after it, which it did not ask.
+    assert (heard, len(model.asked)) == (f"{reply} {LINES[language]['unsure'][0]}", 1)
 
 
 @LANGUAGES
@@ -262,7 +264,8 @@ async def test_the_tutor_may_say_that_it_is_right_then_and_later(language):
     tutor = await tutor_with(STORY[language], language=language)
     for said in (HEARD[language], {"es": "¿seguro?", "en": "are you sure?"}[language]):
         model = Model(APPROVED[language])
-        assert words(await asked(tutor, Session(), model, said)) == APPROVED[language]
+        heard = words(await asked(tutor, Session(), model, said))
+        assert heard.startswith(APPROVED[language])
         assert len(model.asked) == 1
 
 
