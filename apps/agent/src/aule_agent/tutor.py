@@ -414,6 +414,11 @@ class _Turn:
     # The bars of the chart up that its words misread (``granted``), which its reply
     # does not say are so.
     misread: granted.Misread | None = None
+    # How its sum is read when one number of it may have been heard wrong, as its result is
+    # the answer (``claims.misheard``), and what the model reads of that. Never of a typed turn.
+    meant: str | None = None
+    heard_wrong: str = ""
+    typed: bool = False
     # And those that the turn before it misread: «esa barra» is one of them, in this
     # turn alone (``bars.asks_again``).
     that: tuple[bars.Bar, ...] = ()
@@ -1694,6 +1699,9 @@ class Tutor(Agent):
         # the exercises of each, by the id of the message it is in the
         # conversation. They are theirs for the rest of the session.
         self._homework: dict[str, tuple[str, ...]] = {}
+        # The turns with a number that may have been heard wrong, and how they are read
+        # from then on (``_reads_misheard``). In memory only, as the conversation.
+        self._meant: dict[str, str] = {}
         # The student's messages that a picture of theirs went to the model with.
         self._pictured: set[str] = set()
         self._hazards_in_a_row = 0
@@ -2468,6 +2476,7 @@ class Tutor(Agent):
                 async with self._checking:
                     await self._told(checker, words[: answers.MAX_SAID_CHARS], turn)
         told = RIGHT_OF_ONE_LIKE_IT if review.step == "alike" else RIGHT_IN_THE_EXAM
+        told += turn.heard_wrong
         turn.check = TurnCheck("answer", self._a_step, told, ("code",))
         checked = _check_pair(words[: answers.MAX_SAID_CHARS], told)
         context = self.chat_ctx.copy()
@@ -3763,6 +3772,7 @@ class Tutor(Agent):
         answers_a_line = turn.after_a_stop or self._after_a_fixed_line()
         if not answers_a_line:
             turn.words = words
+        heard, words = words, words if turn.meant is None else turn.meant
         try:
             async with self._checking:
                 exercise = self._checker.exercise
@@ -3800,6 +3810,7 @@ class Tutor(Agent):
                     if told is None:
                         told = await self._told(self._checker, said, turn)
                         told += self._slips_told(turn, words, exercise, told)
+                        told += turn.heard_wrong if turn.to_tell is not None else ""
                     turn.check = replace(check, told=told, by=("code",))
                     # Kinds and time only: never the words, nor what the checker said.
                     logger.info(
@@ -3860,7 +3871,8 @@ class Tutor(Agent):
                     await self._verified_in_the_exam(turn)
                     verified = turn.verified
                     turn.reported = tuple(claims.reported(verified.facts))
-                    said, told = words[: answers.MAX_SAID_CHARS], self._facts_told(turn)
+                    said, told = heard[: answers.MAX_SAID_CHARS], self._facts_told(turn)
+                    told += turn.heard_wrong
                     # A count only: never the words, the operations or the verdicts.
                     logger.info("own arithmetic verified", extra={"results": len(verified.facts)})
                     # Every number of the turn right, and the answer to what was
@@ -3883,7 +3895,7 @@ class Tutor(Agent):
                 elif exercise is not None and not answers_a_line:
                     # No answer to it, and maybe a right sum of other numbers:
                     # told so, and the exercise stays the platform's to judge.
-                    said = words[: answers.MAX_SAID_CHARS]
+                    said = heard[: answers.MAX_SAID_CHARS]
                     told = self._beside_the_exercise(turn, words, exercise)
                     if not told:
                         return []
@@ -3968,7 +3980,9 @@ class Tutor(Agent):
             return ""
         said = f"{self._said_of_the_exercise(exercise) or ''} {self._said_since_the_student()}"
         checked = claims.beside(words, exercise.expression, said, self._language)
-        return claims.told(checked.facts, aside=checked.aside) if checked.facts else ""
+        if not checked.facts:
+            return ""
+        return claims.told(checked.facts, aside=checked.aside) + turn.heard_wrong
 
     async def _kept_check(self, said: str, told: str) -> list[llm.ChatItem]:
         """A check made in code, saved in the conversation."""
@@ -4061,6 +4075,48 @@ class Tutor(Agent):
         found = claims.answered(reading.said, sought.expression)
         if any(answers.value(fact.said) in sought.alike for fact in found.facts):
             return claims.Checked()
+        return found
+
+    def _reads_misheard(self, turn: _Turn, words: str) -> None:
+        """Puts right the number of a sum told in a spoken turn that may be heard wrong
+        (``claims.misheard``), by all that may have been asked: the exam's question, the
+        exercise open, the sum of the chart's bars and what the tutor said last. Not of a
+        question that finds the level, where nothing says right or wrong. Never raises."""
+        review = turn.review
+        reached = review is not None and review.news == "reached"
+        exercise = self._checker.exercise if self._checker is not None else None
+        if turn.typed or (exercise is not None and exercise.probe):
+            return
+        if turn.after_a_stop or (self._after_a_fixed_line() and not reached):
+            return
+        last = self._said_since_the_student("\n")
+        asked = [exercise.expression] if exercise is not None else []
+        try:
+            if review is not None and reached:
+                asked, last = [review.asked.text], ""
+            elif review is not None and not (review.done or review.reached):
+                last = f"{last}\n{review.asked.text}"
+            else:
+                asked += self._sums_of_the_bars(turn)
+            turn.meant = claims.misheard(words, asked, last, self._language)
+        except Exception as error:
+            logger.warning("sum not read", extra={"error": type(error).__name__})
+        if turn.meant is not None:
+            self._meant[words], turn.heard_wrong = turn.meant, claims.HEARD_WRONG
+
+    def _sums_of_the_bars(self, turn: _Turn) -> list[str]:
+        """What the tutor's last question asks to work out from the bars of the chart up."""
+        if self._owed is not None:
+            return []
+        drawn, over = self._up(turn)[1], self._said_over_it(self.chat_ctx)
+        while over and over[-1][0]:
+            over.pop()
+        last = self._said_since_the_student(shown=False)
+        of_one = bars.asked_computation(last, drawn, self._language)
+        of_several = bars.sought(over, drawn, self._language)
+        found = [of_one.expression] if of_one is not None else []
+        if of_several is not None and of_several.worth is not None:
+            found += of_several.worked
         return found
 
     def _total_of_bars(self, turn: _Turn, words: str) -> claims.Checked:
@@ -4578,7 +4634,8 @@ class Tutor(Agent):
             if len(theirs) + len(tutors) > WORK_AT_HAND_MESSAGES:
                 break
             if item.type == "message" and item.role == "user":
-                theirs.append(item.text_content or "")
+                line = item.text_content or ""
+                theirs.append(self._meant.get(line, line))
             elif item.type == "message" and item.role == "assistant":
                 tutors.append(item.text_content or "")
             elif item.type == "function_call" and item.name == "show":
@@ -4621,6 +4678,7 @@ class Tutor(Agent):
                 with contextlib.suppress(ValueError, AttributeError):
                     said.append((False, str(json.loads(item.arguments).get("expression", ""))))
         said = [*said[-WORK_AT_HAND_MESSAGES:], *([(True, words)] if words else [])]
+        said = [(own, self._meant.get(line, line) if own else line) for own, line in said]
         # What the problem at hand has: the drawing up and the exam's question.
         given = [(False, claims.numbers_in(self._up(turn)[1]))]
         if turn.review is not None:
@@ -4700,7 +4758,7 @@ class Tutor(Agent):
                 return told
             of_it = exercise is not None and self._answers_the_open_one(turn, exercise, said)
             if not of_it and turn.verified.facts:
-                return self._facts_told(turn)
+                return self._facts_told(turn) + turn.heard_wrong
             told = UNCHECKED
             if of_it and answers.value(exercise.expression) in answers.not_exactly(
                 turn.words, self._language
@@ -4718,7 +4776,7 @@ class Tutor(Agent):
                     if verified.facts:
                         turn.verified = self._held_to_the_question(turn, verified, said)
                         await self._verified_in_the_exam(turn)
-                        told = self._facts_told(turn)
+                        told = self._facts_told(turn) + turn.heard_wrong
             kind = done.kind if done is not None else None
             turn.check = TurnCheck(kind=kind, exercise=open_now, told=told, by=("model",))
             return told
@@ -4736,7 +4794,8 @@ class Tutor(Agent):
             return None
         self._moves_the_review(turn, replace(turn.review, reached=True, news="reached"))
         await self._found_right(turn, "exam")
-        return RIGHT_OF_ONE_LIKE_IT if turn.review.step == "alike" else RIGHT_IN_THE_EXAM
+        told = RIGHT_OF_ONE_LIKE_IT if turn.review.step == "alike" else RIGHT_IN_THE_EXAM
+        return told + turn.heard_wrong
 
     def _passed_in_the_exam(
         self, turn: _Turn, said: str, exercise: OpenExercise | None
@@ -5457,6 +5516,7 @@ class Tutor(Agent):
                 self._verify_aloud(turn, words)
             return []
         self._review = turn.review
+        self._reads_misheard(turn, words)
         checked = await self._reached_in_the_exam(turn, words)
         corrects = turn.review is not None and bool(turn.review.owes)
         if checked is None and corrects:
@@ -5683,6 +5743,7 @@ class Tutor(Agent):
         self._meanwhile_due = self._hold_on_due = True
         self._drew = False
         turn = self._starts_a_turn()
+        turn.typed = True
         self._reads_leaving(turn, text)
         self._reads_review(turn, text)
         # Someone who types or taps reads the question on the screen, maybe before it is
