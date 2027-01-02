@@ -28,3 +28,18 @@ export const CLIPS = {
 } as const;
 
 export type Clip = keyof typeof CLIPS;
+
+// What the page says in a session when the tutor is not heard (reply-watch.ts), in the languages
+// of a session. Its words are on the screen too: in the conversation, and on Aule's card.
+export const SESSION_CLIPS = {
+  again: {
+    es: { file: "voice/es/again.mp3", text: "Se me cortó la voz. ¿Me lo repites?" },
+    en: { file: "voice/en/again.mp3", text: "I lost my voice for a second. Can you say that again?" },
+  },
+  silent: {
+    es: { file: "voice/es/silent.mp3", text: "No logro responderte, y no es tu culpa. Toca el botón para intentar otra vez." },
+    en: { file: "voice/en/silent.mp3", text: "I can't answer you, and it's not your fault. Tap the button to try again." },
+  },
+} as const;
+
+export type SessionClip = keyof typeof SESSION_CLIPS;

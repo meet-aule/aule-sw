@@ -78,7 +78,7 @@ import { RecoveryTickets, recoveryCookie, recoveryTicket, resumeToken, STATUS_GR
 import { paymentRequest } from "./payments.ts";
 import { reportOf } from "./ai-report.ts";
 import { EXAM_MUSIC } from "../web/src/contracts/music.ts";
-import { CLIPS } from "../web/src/contracts/voice.ts";
+import { CLIPS, SESSION_CLIPS } from "../web/src/contracts/voice.ts";
 import { languageNamed } from "../web/src/i18n.ts";
 import { matchesPractice } from "../web/src/practice-intent.ts";
 import { hearing, readWords, saveWords, speechPass, wordsFrom } from "./family-words.ts";
@@ -171,8 +171,8 @@ for (const path of OWN_SCRIPTS) {
   STATIC[path] = { file: new URL(path.slice(1), publicDir), type: "text/javascript; charset=utf-8" };
 }
 
-for (const clip of Object.values(CLIPS)) {
-  for (const { file } of [clip.es, clip.en, clip.fr]) {
+for (const clip of [...Object.values(CLIPS), ...Object.values(SESSION_CLIPS)]) {
+  for (const { file } of Object.values(clip).filter((take) => typeof take !== "string")) {
     STATIC[`/${file}`] = { file: new URL(file, publicDir), type: "audio/mpeg" };
   }
 }

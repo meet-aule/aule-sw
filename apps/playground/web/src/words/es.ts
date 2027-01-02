@@ -1175,6 +1175,9 @@ export default {
     // «Intentar otra vez»), and the end screen of a session it never came to.
     missing_title: "Aule no pudo llegar",
     tutor_missing: "No es tu culpa.",
+    // And while Aule, already in, is not heard (reply-watch.ts), with the same button.
+    silent_title: "Aule dejó de responder",
+    tutor_silent: "No es tu culpa. Toca el botón para intentar otra vez.",
     no_tutor: "Aule no llegó a esta sesión, así que no cuenta.",
   },
 

@@ -80,4 +80,7 @@ export const noTeacher = {
   TEACHER: "aule.teacher",
   teacherTimer: 0,
   handoff: { active: false, changing: false, pending: false, turn: "", update() {}, disconnect() {}, reset() {} },
+  replies: { expect() {}, hold() {}, heard() {} },
+  tutorHeard() {},
+  stopClip() {},
 };
