@@ -68,6 +68,8 @@ async def test_the_fixed_lines_go_on_from_one_press_to_the_next(button):
 
     assert await presses(tutor, page, button, *GIVES) == IN_PARTS
     assert await presses(tutor, page, button, *GIVES) == OFFER
+    # Who presses goes on with it, and is asked to go by parts once more.
+    assert await presses(tutor, page, button, *GIVES) == IN_PARTS
     assert await presses(tutor, page, button, *GIVES) == f"{LEAVES} {NEXT_ONE}"
     assert tutor._review.at == 1 and marked == []
     # What they answer now is the next one.
@@ -110,4 +112,4 @@ async def test_the_one_more_like_it_solved_on_the_board_goes_on_to_the_next_ques
     sent = answer_of(LINE, page.revision, {"value": 0.75})
     assert await press_done(tutor, Session(), sent) == {"accepted": True, "open": False}
 
-    assert tutor._review.at == 1 and page.drawn[-1] == CAKE.show
+    assert tutor._review.at == 1 and tutor._drawn == CAKE.show
