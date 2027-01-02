@@ -40,7 +40,7 @@ from fractions import Fraction
 from itertools import chain, pairwise, permutations
 from typing import Literal
 
-from . import answers, bars, claims, expressions, greater, next_step, praise, visuals
+from . import answers, bars, board, claims, expressions, greater, next_step, praise, visuals
 from . import written as texts
 from .asking import asks
 from .closing import SENTENCE, plain
@@ -304,7 +304,8 @@ class Review:
     missed: int = 0
     misses: bool = False
     wrongs: frozenset[str] = frozenset()
-    # Whether the turn at hand answers a problem that the tutor made up, with other numbers.
+    # Whether the turn at hand answers a problem that the tutor made up, with other numbers
+    # or over a drawing of its own.
     answers_another: bool = False
     # Whether the turn at hand says yes to what the tutor had just offered to do with them
     # before it goes on, as an example (``next_step.takes_the_offer``): that comes first.
@@ -625,20 +626,27 @@ class Review:
             for other in (problem, answers.asked_computation(words, language) or ""):
                 if now._stray(other, since, language):
                     return now._aside(other, language)
+            if to_a_line:
+                return now
+            # Code's own words are of the question, whatever numbers they have.
+            if not self.coded and now._is_over_its_own(drawn, since, language):
+                return replace(now, answers_another=True)
+            told = _told_as_it_asked(since, language)
+            another = not self.coded and now._is_another(told, language)
             # What is said to who is stuck is written in Spanish only, as the exam is.
-            if language == "es" and not to_a_line:
-                return now._counted(words, since, language)
-            if now._written is not None and not to_a_line:
-                return now._misread(words, since, language)
+            if language == "es":
+                return now._counted(words, since, language, another=another)
+            if now._written is not None:
+                return now._misread(words, since, language, another=another)
         return now
 
-    def _counted(self, words: str, since: str, language: str) -> "Review":
+    def _counted(self, words: str, since: str, language: str, *, another: bool) -> "Review":
         """With what of the question the turn gets wrong (``_misread``), counted among
         those in a row. Once they were offered to leave it, another answer than theirs
         before is one more try, and does not count. Nor does what answers a problem that the
-        tutor made up, unless it is the same as before."""
-        now, told = self._misread(words, since, language), _told_as_it_asked(since, language)
-        another = self._is_another(told, language)
+        tutor made up (``another``), unless it is the same as before."""
+        now = self._misread(words, since, language, another=another)
+        told = _told_as_it_asked(since, language)
         answer, lost = now.option or now.unsigned, False
         if now.read == "wrong":
             answer = answer or _another_value(words, self.asked, language)
@@ -673,14 +681,54 @@ class Review:
         again = not question.numbers or (gives and gives <= told)
         return not again and not told <= known | {"1"}
 
-    def _misread(self, words: str, since: str, language: str) -> "Review":
+    def _is_over_its_own(
+        self, drawn: Mapping[str, object] | None, since: str, language: str
+    ) -> bool:
+        """Whether what the tutor asked last is of ``drawn``, the drawing up, and that one is
+        of a problem of its own: neither the question's nor one that helps with it. Its
+        numbers may all be the question's too, so what was said does not tell it. Not when
+        the tutor goes back to the question with that drawing still up."""
+        if drawn is None:
+            return False
+        sheets = self.questions[self.at]
+        if dict(drawn) in _written_drawings(sheets) or any(
+            _is_put_by(drawn, question, language) or self._helps(drawn, question, language)
+            for question in (self.asked, sheets)
+        ):
+            return False
+        over = Question(0, visuals.text_of(dict(drawn)), "")
+        return not _goes_back_to(since, self.asked, over, language, next_one=False)
+
+    def _helps(self, drawn: Mapping[str, object], question: Question, language: str) -> bool:
+        """Whether a drawing that is not the question's helps with it: some bars of its
+        chart, or its numbers put in another way. A chart, a table or a card that is mostly
+        about other things does not, and any other kind is taken as a help."""
+        own, up = bars.of(question.show), bars.of(drawn)
+        if own and up:
+            return all(any(_is_the_bar(bar, one, language) for one in own) for bar in up)
+        if drawn.get("kind") in _TELLS:
+            about = " ; ".join((question.text, *question.names))
+            words, known = (
+                {answers.stem(word) for word in _of_its_own(_tokens(text, language))}
+                for text in (visuals.text_of(dict(drawn)), about)
+            )
+            if 2 * len(words & known) < len(words):
+                return False
+        elif drawn.get("kind") not in _GROUPS or (
+            # The «6/8» that is the «3/4» of the question.
+            board.fractions_up({"lines": [question.text]}, language)
+            & board.fractions_up(drawn, language)
+        ):
+            return True
+        return not self._is_another(frozenset(board.numbers_up(drawn, language)), language)
+
+    def _misread(self, words: str, since: str, language: str, *, another: bool = False) -> "Review":
         """With the wrong answer the turn plainly gives, or that it says they
         do not know. A number that answers a step the tutor asked is neither."""
         question = self.asked
         lost = answers.to_check(words, "", language).kind == "help"
         if lost or _AT_A_LOSS.fullmatch(_bare(words)):
             return replace(self, read="unknown")
-        another = self._is_another(_told_as_it_asked(since, language), language)
         step = another or _asks_a_step(since, question, language)
         if step:
             return self
@@ -2949,13 +2997,15 @@ _ASKED_AGAIN = frozenset(
 
 
 def _told_as_it_asked(since: str, language: str) -> frozenset[str]:
-    """The numbers of what the tutor asked last, and of what it told just before it."""
+    """The numbers of what the tutor asked last, and of what it told just before it. Not the
+    one of a question of the sheet: «¿vamos con la pregunta 5?»."""
     sentences = SENTENCE.findall(since)
     asked = [at for at, sentence in enumerate(sentences) if asks(sentence)]
     if not asked:
         return frozenset()
     first = asked[-2] + 1 if len(asked) > 1 else 0
-    return _digits("".join(sentences[first : asked[-1] + 1]), language)
+    told = " ".join(_tokens("".join(sentences[first : asked[-1] + 1]), language))
+    return frozenset(re.findall(r"\d+", " ".join(_numbers(_NAMES_ONE.sub(" ", told).split()))))
 
 
 def _may_come_of(value: str, numbers: frozenset[str]) -> bool:
@@ -3474,6 +3524,19 @@ def _is_put_by(drawn: Mapping[str, object], question: Question, language: str) -
         return True
     card = drawn.get("kind") == "exercise"
     return card and _is_told_in(visuals.text_of(dict(drawn)), question, language)
+
+
+# What tells a problem of its own: with the names of things, or in words.
+_TELLS = frozenset({"bar_chart", "plot", "table", "exercise"})
+# What has only amounts.
+_GROUPS = frozenset("counters dot_array fraction_bars fraction_circle bar_model rectangle".split())
+
+
+def _is_the_bar(bar: bars.Bar, one: bars.Bar, language: str) -> bool:
+    """Whether ``bar``, of a drawing that helps, is the bar ``one`` of the question's chart:
+    with its value, and no name that it has not."""
+    names, own = (_words(_tokens(f"{each.label} {each.series}", language)) for each in (bar, one))
+    return bar.value == one.value and names <= own
 
 
 def _written_drawings(question: Question) -> list[dict[str, object]]:
