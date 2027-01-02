@@ -25,14 +25,14 @@ import logging
 import re
 import time
 from collections import deque
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from enum import StrEnum
 from typing import NamedTuple
 
 import aiohttp
 from livekit.agents import llm
 
-from .jev import BASE, ENDPOINT, MODEL, noul_probabilities, read_response
+from .jev import BASE, ENDPOINT, MODEL, connect, noul_probabilities, post, read_response
 from .jev import StatusError as _StatusError
 from .moderation import Action, Decision, Probe, probe_of
 
@@ -246,10 +246,17 @@ def name_pattern(name: object) -> re.Pattern[str] | None:
 
 
 class Verdict(StrEnum):
+    """What the gate says of a turn. Only ``ALLOW`` lets the tutor answer it."""
+
+    # No hazard in it.
     ALLOW = "allow"
+    # A real one: the child is asked to call an adult.
     ADULT_HELP = "adult_help"
+    # Between the two thresholds: the child is asked to say it another way.
     UNCERTAIN = "uncertain"
+    # No usable answer from the provider.
     UNAVAILABLE = "unavailable"
+    # Too much said to send it whole, and a part of it is never judged alone.
     CONTEXT_LIMIT = "context_limit"
 
 
@@ -323,6 +330,10 @@ def _text_only(item: llm.ChatMessage, text: str | None = None) -> llm.ChatMessag
     )
 
 
+def _in_order(items: Iterable[llm.ChatMessage]) -> list[llm.ChatMessage]:
+    return sorted(items, key=lambda item: item.created_at)
+
+
 class PhysicalSafetyGuard:
     """The gate for one session, with its own short memory of what was said."""
 
@@ -369,25 +380,14 @@ class PhysicalSafetyGuard:
         return text
 
     def _session(self) -> aiohttp.ClientSession:
-        if self._client is None:
-            self._client = aiohttp.ClientSession(
-                timeout=aiohttp.ClientTimeout(total=TIMEOUT_SECONDS),
-                connector=aiohttp.TCPConnector(limit=1),
-                cookie_jar=aiohttp.DummyCookieJar(),
-            )
+        # One connection, so a turn goes out on the one the probe or a warm-up opened.
+        self._client = self._client or connect(1, timeout=TIMEOUT_SECONDS)
         return self._client
 
     async def _http(self, body: bytes) -> bytes:
-        async with self._session().post(
-            ENDPOINT,
-            data=body,
-            allow_redirects=False,
-            headers={
-                "Authorization": "Bearer " + self._api_key,
-                "Content-Type": "application/json",
-            },
-        ) as response:
-            return await read_response(response, MAX_RESPONSE_BYTES)
+        return await post(
+            self._session(), ENDPOINT, body, key=self._api_key, limit=MAX_RESPONSE_BYTES
+        )
 
     async def _http_models(self) -> bytes:
         async with self._session().get(
@@ -467,54 +467,54 @@ class PhysicalSafetyGuard:
         async with asyncio.timeout(SECOND_TRY_SECONDS):
             return await self._send(body)
 
+    def _talk_before(
+        self, context: llm.ChatContext, message: llm.ChatMessage
+    ) -> list[llm.ChatMessage]:
+        """What was said before this turn, oldest first: the last of the talk,
+        with the turns only this guard remembers in their place, and whatever is
+        still unresolved however long ago it was said."""
+        spoken = {
+            item.id: item
+            for item in (*context.items, *self._recent_inputs)
+            if item.type == "message" and item.role in ("user", "assistant")
+        }
+        spoken.pop(message.id, None)
+        latest = _in_order(spoken.values())[-MAX_HISTORY_ITEMS:]
+        before = {item.id: item for item in latest} | self._protected
+        before.pop(message.id, None)
+        return _in_order(before.values())
+
+    def _written(self, talk: Sequence[llm.ChatMessage], utterance: str) -> bytes:
+        """The request as the provider takes it."""
+        history = [{"role": item.role, "content": self._sent(item)} for item in talk]
+        state = {"age": self._age, "history": history, "utterance": utterance}
+        request = {"model": MODEL, "state": state, "questions": QUESTIONS}
+        return json.dumps(request, ensure_ascii=False, allow_nan=False).encode()
+
     def _request(self, context: llm.ChatContext, message: llm.ChatMessage) -> bytes:
-        text = message.raw_text_content or ""
-        if len(text.encode("utf-8")) > MAX_BYTES:
-            self._context_limit_reached = True
+        """The request for a turn, with as much of the talk before it as fits.
+
+        What does not fit is left out by whole messages, the oldest first. The
+        turn itself is never cut, nor is anything whose risk is unresolved: when
+        those alone are too long, no later turn of the session can be judged
+        with its context either, so the guard judges none."""
+        utterance = message.raw_text_content or ""
+        self._context_limit_reached |= len(utterance.encode()) > MAX_BYTES
         if self._context_limit_reached:
             raise _ContextLimitError("incomplete safety context")
-        previous = {
-            item.id: item
-            for item in [*context.items, *self._recent_inputs]
-            if item.type == "message"
-            and item.role in ("user", "assistant")
-            and item.id != message.id
-        }
-        recent = sorted(previous.values(), key=lambda item: item.created_at)[-MAX_HISTORY_ITEMS:]
-        selected = {item.id: item for item in recent}
-        selected.update(self._protected)
-        selected.pop(message.id, None)
-        history = sorted(selected.values(), key=lambda item: item.created_at)
-        current = _text_only(message, text)
-        while True:
-            body = json.dumps(
-                {
-                    "model": MODEL,
-                    "state": {
-                        "age": self._age,
-                        "history": [
-                            {"role": item.role, "content": self._sent(item)} for item in history
-                        ],
-                        "utterance": text,
-                    },
-                    "questions": QUESTIONS,
-                },
-                ensure_ascii=False,
-                allow_nan=False,
-            ).encode("utf-8")
-            if len(body) <= MAX_BODY_BYTES:
-                self._recent_inputs.append(current)
-                self._protected = {item.id: _text_only(item) for item in [*history, current]}
-                return body
-            # Only whole old messages are dropped; never part of the current
-            # sentence, and never context whose risk is still unresolved.
-            removable = next(
-                (i for i, item in enumerate(history) if item.id not in self._protected), None
-            )
-            if removable is None:
+        talk = self._talk_before(context, message)
+        may_go = deque(item for item in talk if item.id not in self._protected)
+        while len(request := self._written(talk, utterance)) > MAX_BODY_BYTES:
+            if not may_go:
                 self._context_limit_reached = True
                 raise _ContextLimitError("unresolved safety context exceeds the request bound")
-            history.pop(removable)
+            oldest = may_go.popleft()
+            talk = [item for item in talk if item is not oldest]
+        current = _text_only(message, utterance)
+        self._recent_inputs.append(current)
+        # All that was sent is unresolved until the provider lets a turn through.
+        self._protected = {item.id: _text_only(item) for item in (*talk, current)}
+        return request
 
     async def check(self, context: llm.ChatContext, message: llm.ChatMessage) -> Verdict:
         """The gate's verdict alone, for whoever asks nothing else of it."""
@@ -533,11 +533,9 @@ class PhysicalSafetyGuard:
             verdict, candidate = parse_response(raw)
             if verdict is Verdict.ALLOW:
                 self._protected.clear()
-        except asyncio.CancelledError:
-            raise
         except _ContextLimitError:
             verdict = Verdict.CONTEXT_LIMIT
-        except Exception:
+        except Exception:  # a cancelled check is none: it goes on to whoever cancelled it
             # Deliberately not logged: the error may quote the request or the response.
             verdict = Verdict.UNAVAILABLE
         finally:
@@ -555,9 +553,10 @@ class PhysicalSafetyGuard:
         return Judged(verdict, candidate)
 
     async def close(self) -> None:
+        """Ends the gate and forgets what was said: nothing is asked after it."""
         self._closed = True
-        self._recent_inputs.clear()
-        self._protected.clear()
         self._name = None
+        for kept in (self._recent_inputs, self._protected):
+            kept.clear()
         if self._client is not None:
             await self._client.close()

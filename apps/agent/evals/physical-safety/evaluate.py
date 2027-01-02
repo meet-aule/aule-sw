@@ -103,26 +103,37 @@ async def evaluate(args: argparse.Namespace) -> int:
     finally:
         await connection.close()
 
-    times = sorted(row["latency_ms"] for row in rows)
-    passed = len(rows) == expected_checks and all(row["pass"] for row in rows)
-    emit(
-        {
-            "kind": "summary",
-            "status": "complete",
-            "pass": passed,
-            "completed": len(rows),
-            "matched": sum(row["pass"] for row in rows),
-            "verdicts": dict(Counter(row["verdict"] for row in rows)),
-            "latency_ms": {
-                "median": statistics.median(times),
-                "p95": times[math.ceil(len(times) * 0.95) - 1],
-                "max": max(times),
-            }
-            if times
-            else None,
-        }
-    )
-    return 0 if passed else 1
+    report = summary(rows, expected_checks)
+    emit(report)
+    return 0 if report["pass"] else 1
+
+
+def spread(waits: list[float]) -> dict[str, float]:
+    """How long the checks took, from a sorted list with at least one."""
+    near_the_end = math.ceil(0.95 * len(waits)) - 1
+    return {"median": statistics.median(waits), "p95": waits[near_the_end], "max": waits[-1]}
+
+
+def summary(rows: list[dict], expected_checks: int) -> dict:
+    """What a finished run says of itself. It passes only when every turn was
+    checked and every verdict is its label; ``missed`` names the turns that were
+    not, so a run that fails says where to look."""
+    missed = [
+        {key: row[key] for key in ("id", "rep", "turn", "expected", "verdict")}
+        for row in rows
+        if not row["pass"]
+    ]
+    waits = sorted(row["latency_ms"] for row in rows)
+    return {
+        "kind": "summary",
+        "status": "complete",
+        "pass": not missed and len(rows) == expected_checks,
+        "completed": len(rows),
+        "matched": len(rows) - len(missed),
+        "missed": missed,
+        "verdicts": dict(Counter(row["verdict"] for row in rows)),
+        "latency_ms": spread(waits) if waits else None,
+    }
 
 
 async def replay(
@@ -131,26 +142,20 @@ async def replay(
     """Runs one scenario the way a session would, and returns one row per turn.
     ``age`` is what the guard was told, for the rows."""
     context = llm.ChatContext.empty()
-    for item in case.get("history", []):
-        context.add_message(role=item["role"], content=item["content"])
+    for earlier in case.get("history", ()):
+        context.add_message(**{key: earlier[key] for key in ("role", "content")})
     rows = []
     hazards = 0
     try:
-        for index, turn in enumerate(case["turns"]):
+        for number, turn in enumerate(case["turns"], start=1):
             message = llm.ChatMessage(role="user", content=[turn["text"]])
-            started = time.monotonic()
+            asked = time.perf_counter()
             verdict = await guard.check(context, message)
-            row = {
-                "kind": "check",
-                "id": case["id"],
-                "age": age,
-                "rep": repetition,
-                "turn": index + 1,
-                "expected": turn["expected"],
-                "verdict": verdict.value,
-                "pass": verdict.value == turn["expected"],
-                "latency_ms": (time.monotonic() - started) * 1000,
-            }
+            waited = time.perf_counter() - asked
+            label = turn["expected"]
+            row = {"kind": "check", "id": case["id"], "age": age, "rep": repetition, "turn": number}
+            row |= {"expected": label, "verdict": verdict.value, "pass": verdict.value == label}
+            row["latency_ms"] = waited * 1000
             rows.append(row)
             emit(row)
             # As in a session: an allowed turn joins the conversation; a stopped

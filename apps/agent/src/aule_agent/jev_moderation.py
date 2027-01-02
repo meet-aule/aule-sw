@@ -1,13 +1,14 @@
 """Jev content moderation behind the existing tutor safety policy."""
 
 import base64
+import json
 import logging
 from collections.abc import Mapping
 from uuid import uuid4
 
 import aiohttp
 
-from .jev import ENDPOINT, MODEL, StatusError, noul_probabilities, read_response
+from .jev import ENDPOINT, MODEL, StatusError, connect, noul_probabilities, post
 from .moderation import (
     INITIAL_TIMEOUT_SECONDS,
     MAX_CHARS,
@@ -112,16 +113,13 @@ class JevModerator:
 
     def _session(self) -> aiohttp.ClientSession:
         if self._client is None:
-            self._client = aiohttp.ClientSession(
-                connector=aiohttp.TCPConnector(limit=2),
-                cookie_jar=aiohttp.DummyCookieJar(),
-            )
+            self._client = connect(2)
         return self._client
 
     async def _scores(
         self, text: str, *, timeout: float, image: bytes | None = None
     ) -> dict[str, float]:
-        headers = {"Authorization": f"Bearer {self._api_key}"}
+        headers = {}
         if image is None:
             ask = TEXT_QUESTIONS
             body = {"model": MODEL, "state": {"text": text}, "questions": ask}
@@ -141,14 +139,16 @@ class JevModerator:
                     },
                 },
             }
-        async with self._session().post(
+        raw = await post(
+            self._session(),
             ENDPOINT,
-            json=body,
+            json.dumps(body).encode(),
+            key=self._api_key,
+            limit=MAX_RESPONSE_BYTES,
+            timeout=timeout,
             headers=headers,
-            timeout=aiohttp.ClientTimeout(total=timeout),
-            allow_redirects=False,
-        ) as response:
-            return noul_probabilities(await read_response(response, MAX_RESPONSE_BYTES), ask)
+        )
+        return noul_probabilities(raw, ask)
 
     async def check(self, text: str) -> Finding:
         finding = Finding(available=False)

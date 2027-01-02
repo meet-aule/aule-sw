@@ -12,7 +12,7 @@ from livekit.agents import llm
 from aule_agent.config import Settings
 from aule_agent.events import contracts_dir
 from aule_agent.moderation import (
-    _PATTERN_DEFINITIONS,
+    LOCAL_RULES,
     THRESHOLDS,
     Action,
     Decision,
@@ -635,7 +635,7 @@ async def test_closing_the_gates_closes_both():
 
 
 def test_every_category_a_gate_can_find_has_a_flag_category():
-    found = {*THRESHOLDS, *(category for category, _ in _PATTERN_DEFINITIONS)} - {"profanity"}
+    found = {*THRESHOLDS, *(rule.category for rule in LOCAL_RULES)}
 
     assert found == set(_PROVIDER_CATEGORY)
     assert set(_PROVIDER_CATEGORY.values()) < set(FLAG_CATEGORIES)

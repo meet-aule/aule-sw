@@ -2,7 +2,7 @@
 
 import json
 import math
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 
 import aiohttp
 
@@ -20,15 +20,51 @@ class StatusError(ValueError):
         self.status_code = status_code
 
 
+def connect(connections: int, *, timeout: float | None = None) -> aiohttp.ClientSession:
+    """A client for one tutor session: so many connections at once, no cookies
+    kept, and ``timeout`` seconds for a request that names no other."""
+    options = {} if timeout is None else {"timeout": aiohttp.ClientTimeout(total=timeout)}
+    return aiohttp.ClientSession(
+        connector=aiohttp.TCPConnector(limit=connections),
+        cookie_jar=aiohttp.DummyCookieJar(),
+        **options,
+    )
+
+
+async def post(
+    client: aiohttp.ClientSession,
+    url: str,
+    request: bytes,
+    *,
+    key: str,
+    limit: int,
+    timeout: float | None = None,
+    headers: Mapping[str, str] | None = None,
+) -> bytes:
+    """Sends one request, already written as JSON, and returns up to ``limit``
+    bytes of answer. What a child said goes to this address and no other: a
+    redirect is an unexpected status, never followed."""
+    sent = {**(headers or {}), "Content-Type": "application/json", "Authorization": f"Bearer {key}"}
+    options = {} if timeout is None else {"timeout": aiohttp.ClientTimeout(total=timeout)}
+    async with client.post(
+        url, data=request, headers=sent, allow_redirects=False, **options
+    ) as response:
+        return await read_response(response, limit)
+
+
 async def read_response(response: aiohttp.ClientResponse, limit: int) -> bytes:
+    """The body of a good answer. One longer than ``limit`` bytes is given up
+    on as soon as it is, without waiting for the rest."""
     if response.status != 200:
         raise StatusError(response.status)
-    raw = bytearray()
-    async for chunk in response.content.iter_chunked(4096):
-        raw.extend(chunk)
-        if len(raw) > limit:
+    parts: list[bytes] = []
+    size = 0
+    async for part in response.content.iter_any():
+        size += len(part)
+        if size > limit:
             raise ValueError("response too large")
-    return bytes(raw)
+        parts.append(part)
+    return b"".join(parts)
 
 
 def noul_probabilities(raw: bytes, questions: Collection[str]) -> dict[str, float]:
