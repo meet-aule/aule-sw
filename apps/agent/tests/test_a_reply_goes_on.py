@@ -132,7 +132,7 @@ async def test_our_lines_never_offer_to_stop_and_none_is_said_twice_running():
         (["conté de a uno"], ES["open"][0]),
         (["24"], ES["alike"][0]),
         # The question comes in the next reply, once they agree.
-        (["Otra pregunta."], ES["next"][0].format(5)),
+        (["Ya me la preguntaste."], ES["next"][0].format(5)),
     ],
 )
 async def test_over_the_exam_the_line_is_of_where_it_is(turns, line):
@@ -144,8 +144,9 @@ async def test_over_the_exam_the_line_is_of_where_it_is(turns, line):
 
 async def test_with_the_exam_over_they_are_asked_what_to_do_next():
     tutor, _, _ = reviewing(BOXES)
-    await spoken(tutor, Session(), "Otra pregunta.")
-    assert await replying(tutor, Model("Muy bien."), "Otra pregunta.") == f"Muy bien. {ANOTHER}"
+    said = "Ya me la preguntaste."
+    await spoken(tutor, Session(), said)
+    assert await replying(tutor, Model("Muy bien."), said) == f"Muy bien. {ANOTHER}"
 
 
 def test_what_the_tutor_said_wrong_on_purpose_is_still_theirs_to_answer():

@@ -305,14 +305,16 @@ async def test_a_right_answer_to_the_tutors_own_is_told_right(where, found):
     assert notes_of(model) == [False, True]
 
 
-async def test_the_exams_right_answer_keeps_the_rule_of_the_exam():
+# So is who answers the exam's own question, and the model is asked only once.
+async def test_the_exams_right_answer_is_told_before_what_the_model_says():
     exercise = OpenExercise(4, "4 * 6")
     tutor, marked = await asked_an_exercise(
         THE_EXAMS["its question"], BOXES.text, exercise, judged="Correct. Say so.", right=True
     )
     model = Model(TO_A_BOOK)
 
-    assert words(await asked(tutor, Session(), model, "24")) == TO_A_BOOK
+    heard = words(await asked(tutor, Session(), model, "24"))
+    assert heard == f"{SOLVED['es']} {TO_A_BOOK}"
     assert notes_of(model) == [False] and len(marked) == 1
 
 
@@ -423,11 +425,13 @@ async def test_and_one_to_the_exams_stays_the_exams(questions, order):
 
     assert turn.review.news == "reached"
     assert all(note.startswith(claims.told(facts)) for note in notes)
+    # Said once: the next step of the same reply goes on from there.
+    assert tutor._says_it_is_right(turn, TO_A_BOOK) == f"{SOLVED['es']} {TO_A_BOOK}"
     assert tutor._says_it_is_right(turn, TO_A_BOOK) == TO_A_BOOK
 
 
-# The exam tells of its own, unless an end was refused in the turn; of the tutor's, the reply
-# does, always.
+# Of the exam's own the line goes at once, unless an end was refused in the turn; of the
+# tutor's, the model is asked once to say so.
 @pytest.mark.parametrize("refused", [False, True], ids=["no end asked", "an end refused"])
 @pytest.mark.parametrize("whose", ["the exam's", "the tutor's"])
 async def test_who_says_that_it_was_right(whose, refused):
@@ -440,7 +444,7 @@ async def test_who_says_that_it_was_right(whose, refused):
 
     assert tutor._is_of_the_exam(turn) is exams
     if exams and not refused:
-        assert tutor._says_it_is_right(turn, TO_A_BOOK) == TO_A_BOOK
+        assert tutor._says_it_is_right(turn, TO_A_BOOK) == f"{SOLVED['es']} {TO_A_BOOK}"
         return
     with pytest.raises(AskAgain):
         tutor._says_it_is_right(turn, TO_A_BOOK)

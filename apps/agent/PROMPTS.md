@@ -315,6 +315,15 @@ With nothing else in it the reply is asked again once (`tutor.SAY_IT_ANEW`), and
 that gives who is stuck at the exam's question nothing they have not heard; if the second does
 not either, a line of ours asks it in another way (`written.SMALLER`).
 
+What is left of a reply once sentences were taken out of it, by any of these rules, has to
+stand by itself ([standing.py](src/aule_agent/standing.py)): one left pointing at what went
+(«dime cuál de estos temas quieres retomar») is asked again once (`tutor.SAY_IT_WHOLE`), and
+then gives way to the line that goes on. Who says yes to one more exercise, or asks for it, gets
+one: a reply that closes instead, or asks what to work on, is asked again with
+`tutor.ANOTHER_ONE`. With a question of the exam left and nothing of it to come, a reply that
+goes back to that question is asked again for that first, and the line is the one that takes up
+what they want. It is one retry in the turn, whichever of these it was for.
+
 A sentence that tells what our check says, or explains the work in the language
 that is not the session's, is not said (`unsaid.without_our_notes`). When nothing
 else of use is left, the reply is asked again once with `tutor.SAY_IT_TO_THEM`,
@@ -345,7 +354,7 @@ cada una. ¿Cuántos vasos hay en total?" is 4 × 3, and no other story is), or 
 many are drawn in equal groups (`drawn_groups.asked`: the same question under 6
 rows of 3 dots is 6 × 3), or what two prices come to (`prices.asked`: what two
 things cost together, or the change of a payment), or the mean of the numbers
-told (`means.asked`), with nothing open, no pose of the model's in that step
+told (`means.asked`), or the term asked for of a sequence (`sequences.asked`), with nothing open, no pose of the model's in that step
 and no problem of the student's own at hand, is registered in code once the
 reply is over, and joins the conversation as the model's own `pose_exercise` call and its
 output. The student's answer is then checked in code like any other. No
@@ -488,15 +497,19 @@ leave it, in place of an end called or said (`review.Review.way_out`); and after
 have not heard, to go by parts, that offer, and then the next question. What answers a
 problem that the tutor made up, with other numbers, is no such turn
 (`review.Review.answers_another`), and only a right step that the tutor tells as one starts
-the count again. After a no to the offer each reply to who is still stuck brings something
+the count again. Nor is asking to hear the question again, or what its chart gives: code says
+it in its own words, after all the data for who asks for them or cannot see them
+(`said_again.what_to_hear`, `review.Review.puts_it_again`), and so it does in place of a reply
+that gives the answer away to who was neither wrong nor at a loss. After a no to the offer each reply to who is still stuck brings something
 new: a hint they have not heard, or what one note of that turn asks for (`tutor.BRINGS`), a
 drawing first and then a smaller step; and with `review.OFFER_AGAIN_AFTER` turns gone by, the
-offer once more. Who plainly asks to leave the question leaves it in that
-turn, offered or not. From then on, and after a yes to the offer, one sentence of the exam's
-note says which ones they left and to go back only if they ask (`review.Review.unwanted`),
+offer once more. Who plainly asks to leave the question, or for another one while it is still to
+be answered, leaves it in that turn, offered or not (`review.Review._asks_to_leave`). From then
+on, and after a yes to the offer, one sentence of the exam's note says which ones they left and to go back only if they ask (`review.Review.unwanted`),
 and a reply that goes back, or offers to, is asked again, also once the next ones were solved
 (`review.NOT_THAT_ONE`). With nothing of the exam left, the note asks for what they want to
-practice (`review.LEFT_TOO`), and a model that insists gives way to a line that takes it up.
+practice (`review.LEFT_TOO`), and a model that insists gives way to a line that takes it up, or,
+once they are at it, to one that goes on with what is at hand (`review.Review.practicing`).
 A yes to what the tutor's last line offered to do with them, as an example or a drawing
 (`next_step.takes_the_offer`), is none to the exam's next question: the exam stays where it was, and that turn's note says to give them that first
 (`review.THEY_SAID_YES`). Outside the exam,

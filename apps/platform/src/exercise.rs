@@ -435,7 +435,7 @@ fn tokens(text: &str) -> Vec<Token> {
         out.push(match c {
             '/' => Token::Slash,
             '%' => Token::Percent,
-            '+' | '-' | '*' | ':' => Token::Op(c),
+            '+' | '-' | '*' | ':' | '^' => Token::Op(c),
             '(' => Token::Open,
             ')' => Token::Close,
             '=' => Token::Marker,
@@ -525,6 +525,17 @@ pub struct Exercise {
     simple: Option<(Written, Operation, Written)>,
 }
 
+/// The largest exponent worked out: 2^62 is the last power of two that fits.
+const LARGEST_EXPONENT: i64 = 62;
+
+/// `base` to a whole `exponent`, by multiplying. None for 0^0 and past what fits.
+fn power(base: Rational, exponent: i64) -> Option<Rational> {
+    if !(0..=LARGEST_EXPONENT).contains(&exponent) || (exponent == 0 && base.n == 0) {
+        return None;
+    }
+    (0..exponent).try_fold(Rational::whole(1), |value, _| value.times(base))
+}
+
 struct Parser<'a> {
     tokens: &'a [Token],
     at: usize,
@@ -576,6 +587,8 @@ impl Parser<'_> {
         if negative {
             self.at += 1;
         }
+        // A number of one sign: 3/2^2 is 3/4 for some and 9/4 for others.
+        let mut alone = true;
         let mut value = if self.peek() == Some(&Token::Open) {
             self.at += 1;
             let value = self.sum()?;
@@ -595,8 +608,18 @@ impl Parser<'_> {
             };
             let (written, used) = number(literal)?;
             self.at += used;
+            alone = used == 1;
             written.value()?
         };
+        if self.peek() == Some(&Token::Op('^')) {
+            let Some(&Token::Int(exponent)) = self.tokens.get(self.at + 1) else { return None };
+            self.at += 2;
+            // Nor is 2^3^2, 2^1/2 or 2^50% said in one way only.
+            if !alone || matches!(self.peek(), Some(Token::Op('^') | Token::Slash | Token::Percent)) {
+                return None;
+            }
+            value = power(value, exponent)?;
+        }
         if self.peek() == Some(&Token::Percent) {
             self.at += 1;
             value = value.over(Rational::whole(100))?;
@@ -665,11 +688,12 @@ impl Exercise {
         !numbers(expression).contains(&self.answer) && numbers(said).contains(&self.answer)
     }
 
-    /// Reads an expression such as "3/4 + 1/8", "2 1/2 x 4", "3/4 de 20" or
+    /// Reads an expression such as "3/4 + 1/8", "2 1/2 x 4", "3/4 de 20", "5 x 2^8" or
     /// "(1/2 + 1/3) : 2". None when it is not arithmetic this can work out.
     pub fn parse(expression: &str) -> Option<Self> {
-        // `tokens` reads past what it does not know, and 3² + 4² is not 3 + 4.
-        if passes_over(expression, &[]) {
+        // `tokens` reads past what it does not know, and 3² + 4² is not 3 + 4. A power is
+        // written 3^2, and only of a number: 5 m^2 is a measure.
+        if passes_over(expression, &['^']) || !powers_are_of_numbers(expression) {
             return None;
         }
         let mut tokens = tokens(expression);
@@ -706,6 +730,40 @@ pub(crate) fn passes_over(text: &str, powers: &[char]) -> bool {
                     && !digit_before
                     && chars.get(at + 1).is_some_and(char::is_ascii_digit)))
     })
+}
+
+/// Whether every `^` of a text comes right after a digit or a bracket and has a digit right
+/// after it, with no letter that may stand for a number: `tokens` takes the one of (a + 1)^2
+/// for an article, and that is algebra.
+fn powers_are_of_numbers(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut powers = (0..bytes.len()).filter(|at| bytes[*at] == b'^').peekable();
+    let has_a_letter = || {
+        text.split(|c: char| !c.is_alphabetic())
+            .any(|word| word.chars().count() == 1 && !word.eq_ignore_ascii_case("x"))
+    };
+    if powers.peek().is_some() && has_a_letter() {
+        return false;
+    }
+    powers.all(|at| {
+        at > 0
+            && (bytes[at - 1].is_ascii_digit() || bytes[at - 1] == b')')
+            && bytes.get(at + 1).is_some_and(u8::is_ascii_digit)
+    })
+}
+
+/// Whether what a student gives as their answer is itself a power: «es 2 a la 7», "2^7". The
+/// reader of answers takes one of its numbers, which is not what they mean.
+pub fn answers_with_a_power(said: &str) -> bool {
+    let said = plain(said);
+    let answer = ["=", " es ", " son ", " is "]
+        .iter()
+        .filter_map(|mark| said.rfind(mark).map(|at| at + mark.len()))
+        .max();
+    let answer = &said[answer.unwrap_or(0)..];
+    ["^", "²", "³", "elevad", " a la ", " al cuadrado", " al cubo", "squared", "cubed", " to the "]
+        .iter()
+        .any(|sign| answer.contains(sign))
 }
 
 /// Compare a student's numeric literal to the arithmetic for their own homework.
@@ -767,7 +825,7 @@ fn written_calculation(expression: &str) -> Option<Rational> {
         Some((op @ ("floor" | "ceil" | "round"), rest)) => (Some(op), rest.strip_suffix(')')?),
         _ => (None, expression),
     };
-    if !expression.bytes().all(|c| c.is_ascii_digit() || b" .,+-*/():%".contains(&c)) {
+    if !expression.bytes().all(|c| c.is_ascii_digit() || b" .,+-*/():%^".contains(&c)) {
         return None;
     }
     // The spoken-exercise tokenizer ignores punctuation. In a calculation supplied by
@@ -1098,6 +1156,64 @@ mod tests {
         }
     }
 
+    // Regression: #1066. An exercise with a power was refused, and a right answer to it was
+    // never told.
+    #[test]
+    fn a_power_of_a_number_is_worked_out() {
+        for (expression, expected) in [
+            ("5 × 2^8", r(1280, 1)),
+            ("2^8", r(256, 1)),
+            ("3^2 + 4^2", r(25, 1)),
+            ("(2 + 3)^2", r(25, 1)),
+            ("(3/4)^2", r(9, 16)),
+            ("0.5^2", r(1, 4)),
+            ("80 ÷ 2^4", r(5, 1)),
+            ("7^0", r(1, 1)),
+            ("2^62", r(1 << 62, 1)),
+            ("2 por 3^2 = ?", r(18, 1)),
+        ] {
+            assert_eq!(answer(expression), expected, "{expression}");
+        }
+        for expression in [
+            // Past what is worked out, and nothing takes long.
+            "2^63",
+            "1^63",
+            "9^999999",
+            "9^99999999999999999999",
+            "10^19",
+            // Said in more than one way, or in none.
+            "3/2^2",
+            "2 1/2^2",
+            "2^3^2",
+            "2^1/2",
+            "2^1.5",
+            "2^-1",
+            "0^0",
+            "2^",
+            "^2",
+            "2 ^ 3",
+            // A measure, and algebra.
+            "5 m^2 + 3 m^2",
+            "(a + 1)^2",
+            "(5 m + 1 m)^2",
+            "3x^2",
+        ] {
+            assert_eq!(Exercise::parse(expression), None, "{expression}");
+        }
+        assert_eq!(verify_result("5 × 2^8", "1280"), Some(true));
+        assert_eq!(verify_result("3^2", "6"), Some(false));
+    }
+
+    #[test]
+    fn a_power_given_as_the_answer_is_told_from_its_working() {
+        for said in ["2^7", "es 2 a la 7", "me sale 2 elevado a 7", "3 al cuadrado", "it is 2 to the 7"] {
+            assert!(answers_with_a_power(said), "{said}");
+        }
+        for said in ["1280", "3 al cuadrado es 6", "2^8 = 16", "5 por 2 a la 8 son 1280", "a la 1 son 6"] {
+            assert!(!answers_with_a_power(said), "{said}");
+        }
+    }
+
     #[test]
     fn a_result_given_for_a_calculation_is_worked_out_again() {
         for (expression, said, right) in [
@@ -1167,7 +1283,8 @@ mod tests {
         }
         assert_eq!(verify_homework(".5*4", "20", "20"), None);
         assert_eq!(verify_homework("4./2", "2", "2"), None);
-        for expression in ["2^3", "3/0", "-9223372036854775807 - 1", "25%%", "3*?4"] {
+        assert_eq!(verify_homework("5 * 2^3", "40", "30"), Some(false));
+        for expression in ["2^^3", "2^63", "3/0", "-9223372036854775807 - 1", "25%%", "3*?4"] {
             assert_eq!(verify_homework(expression, "8", "8"), None);
         }
     }
@@ -1751,7 +1868,7 @@ mod tests {
     // then it is no exercise.
     #[test]
     fn generated_exercises_are_worked_out_exactly_or_not_at_all() {
-        const PASSED_OVER: [&str; 12] = ["²", "³", "¹", "√", "∛", "½", "¼", "!", "^", "‰", "٣", "１"];
+        const PASSED_OVER: [&str; 11] = ["²", "³", "¹", "√", "∛", "½", "¼", "!", "‰", "٣", "１"];
         let mut random = Random(0x5eed_a817);
         let (mut worked_out, mut by_zero, mut beyond, mut unread) = (0, 0, 0, 0);
         let mut failures = Vec::new();

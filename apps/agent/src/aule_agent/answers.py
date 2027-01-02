@@ -28,7 +28,7 @@ from itertools import pairwise
 from math import gcd
 from typing import Literal
 
-from . import denials
+from . import denials, powers
 
 Kind = Literal["help", "answer", "unclear_amount", "left"]
 
@@ -253,7 +253,7 @@ _MINE = re.compile(
 _UNIT = re.compile(r"\s*([a-zñ]+)")
 # The largest whole number and the most decimals the platform reads in an
 # exercise: no answer to one goes beyond them.
-_LARGEST = 2**63 - 1
+_LARGEST = powers.LARGEST
 _DECIMALS = 6
 
 # What the platform's ``plain`` makes of a text before reading it.
@@ -316,6 +316,7 @@ _SIGNS = {
     **dict.fromkeys("/⁄∕", "[/⁄∕]"),
     "(": r"\(",
     ")": r"\)",
+    "^": r"\^",
 }
 _PIECE = re.compile(r"[0-9]+(?:[.,][0-9]+)?|\S")
 
@@ -384,6 +385,9 @@ def to_check(
     deny is none: of «no es 20, es 25» only the 25 is sent, and of «es 25, no 20» too
     when it is right."""
     said = in_digits(words, language)[0]
+    if "^" in said:
+        # «2 a la octava son 256» is read as 2^8 is, and its 8 is no answer.
+        words = said
     if (left := denials.left_without(said)) != said:
         if not _NUMBER.search(left):
             return Reading(None, "left", False)
@@ -621,7 +625,7 @@ def _exercise(expression: str) -> re.Pattern[str] | None:
     """The exercise as a child may write it again: with any spacing, and its
     signs in any of their forms. None when it is not plain arithmetic."""
     # "6 × 4 = ?" is still 6 × 4, as the platform reads it.
-    pieces = _PIECE.findall(re.sub(r"[\s=?]+$", "", expression.lower()))
+    pieces = _PIECE.findall(re.sub(r"[\s=?]+$", "", powers.written(expression.lower())))
     parts = []
     for index, piece in enumerate(pieces):
         if _is_digits(piece):
@@ -743,7 +747,7 @@ def _own_numbers(expression: str) -> set[Fraction]:
     smaller step they were asked ("¿cuánto es 3 por 2?"), so a lone one of
     them is never taken for the answer."""
     own: set[Fraction] = set()
-    for written in _NUMBER.findall(_plain(expression)):
+    for written in _NUMBER.findall(powers.written(_plain(expression))):
         value = _value(written)
         if value is not None:
             own.add(value)
@@ -767,7 +771,7 @@ def _steps(expression: str) -> set[Fraction]:
     """The values a child works out on the way to the exercise's answer, the
     answer itself left out: each operation's result (3 × 2 in 25 + 3 × 2); in a
     sum of fractions the product and the least common multiple of the bottoms,
-    each top over them and the new top; in a division by a fraction its
+    each top over them and the new top; each power; in a division by a fraction its
     reciprocal, and the product of the tops and of the bottoms. Empty when the
     exercise is not plain arithmetic."""
     worked = _worked(expression)
@@ -776,7 +780,7 @@ def _steps(expression: str) -> set[Fraction]:
 
 def _worked(expression: str) -> tuple[Fraction, set[Fraction]] | None:
     """The answer of plain arithmetic and the values of its steps (``_steps``)."""
-    pieces = _PIECE.findall(re.sub(r"[\s=?]+$", "", _plain(expression)))
+    pieces = _PIECE.findall(re.sub(r"[\s=?]+$", "", powers.written(_plain(expression))))
     steps: set[Fraction] = set()
     at = 0
 
@@ -789,6 +793,18 @@ def _worked(expression: str) -> tuple[Fraction, set[Fraction]] | None:
         return pieces[at - 1]
 
     def operand() -> _Operand:
+        base, parts = number()
+        if not next_is("^"):
+            return base, parts
+        take()
+        # Of 3/2^2 and 2^3^2 it may be either number.
+        value = None if parts and parts[1] != 1 else powers.worked_out(base, take())
+        if value is None or next_is("^"):
+            raise ValueError("no power")
+        steps.add(value)
+        return value, (value.numerator, 1) if value.denominator == 1 else None
+
+    def number() -> _Operand:
         nonlocal at
         piece = take()
         if piece == "(":
@@ -1247,10 +1263,11 @@ def in_digits(text: str, language: str) -> tuple[str, frozenset[int]]:
     - one of several words over a part, which may be a whole number and a
       fraction ("treinta y dos tercios"), and an ordinal ("twenty fifth").
 
-    "La mitad" is a half only when nothing else is said."""
+    "La mitad" is a half only when nothing else is said. A power has its one form here,
+    "2^8" for "dos a la octava" (``powers``)."""
     plain = _HYPHEN.sub(" ", _plain(text))
     if len(plain) != len(text):
-        return text, frozenset()
+        return powers.written(text), frozenset()
     tokens = list(_SPOKEN.finditer(plain))
     words = [token.group() for token in tokens]
     numbers: list[_Phrase] = []
@@ -1284,7 +1301,16 @@ def in_digits(text: str, language: str) -> tuple[str, frozenset[int]]:
         length += len(phrase.digits)
         written += (text[at:start], phrase.digits)
         at = tokens[phrase.last].end()
-    return "".join((*written, text[at:])), frozenset(starts)
+    said = "".join((*written, text[at:]))
+    for power in reversed([*powers.found(said)]):
+        said = f"{said[: power.start]}^{power.exponent}{said[power.end :]}"
+        gone = power.end - power.start - len(f"^{power.exponent}")
+        starts = [
+            start if start < power.start else start - gone
+            for start in starts
+            if not power.start <= start < power.end
+        ]
+    return said, frozenset(starts)
 
 
 def _phrase(words: list[str], at: int, language: str) -> _Phrase | None:
@@ -1504,7 +1530,7 @@ _OF = frozenset({"de", "of"})
 # ("18 : 2", "18:2"). Before two figures it is a time ("3:30 más 45"), and with a
 # space only after it, it leads to something ("Paso 2: ¿280 más 12?").
 _ASKED_PIECE = re.compile(
-    r"[0-9]+\s*/\s*[0-9]+|[0-9]+|[+\-*()%]|(?<=[0-9)]):(?=[0-9(])(?![0-9]{2}(?![0-9]))|"
+    r"[0-9]+\^[0-9]+|[0-9]+\s*/\s*[0-9]+|[0-9]+|[+\-*()%^]|(?<=[0-9)]):(?=[0-9(])(?![0-9]{2}(?![0-9]))|"
     r"(?<=[0-9)]\s):(?=\s[0-9(])|[^\W\d_]+"
 )
 # "¿Qué número va en 15 + ? = 20 + 4?": what is on one side is not what is asked.
@@ -1513,9 +1539,10 @@ _LEADS_TO_A_QUESTION = re.compile(r".*(?:¿|(?<=\S):\s)", re.DOTALL)
 _POINT_WITHIN = re.compile(r"(?<=[0-9])\.(?=[0-9])")
 _DOTS_BEFORE_THE_MARK = re.compile(r"\.{2,}(?=\s*\?)")
 # What makes a number another one, or groups them: the computation read in that
-# sentence is not the one asked ("el doble de 7 más 3", "(3 + 5) × 2", "3 + 2²").
+# sentence is not the one asked ("el doble de 7 más 3", "(3 + 5) × 2"). So does a power
+# that is not read.
 _CHANGES_A_NUMBER = frozenset(
-    "( ) % ² ³ cuadrado cubo elevado doble triple raiz squared cubed double root percent".split()
+    "( ) % ^ ² ³ cuadrado cubo elevado doble triple raiz squared cubed double root percent".split()
 )
 # What stands between the two parts of one amount: "4 con 20", "2 y medio",
 # "3 coma 5", "2 metros 50".
@@ -1541,6 +1568,19 @@ _HOW_MANY = frozenset("cuantos cuantas many".split())
 _ASIDE = frozenset("si if cuando when usando using contando counting sabiendo knowing".split())
 _ON_ITS_RESULT = frozenset("eso esto lo le resultado it that this result".split())
 _MORE = frozenset("+ - more less fewer".split())
+# «¿Cuánto es 2^3 × 2^4 como una sola potencia?» is 2^7, and no number.
+_AS_A_POWER = re.compile(
+    r"\b(?:(?:como|en|de|una|sola|misma|a|single|one|same)\s+(?:potencias?|powers?)|exponentes?"
+    r"|exponents?)\b",
+    re.IGNORECASE,
+)
+# «¿Cuántas veces se multiplica el 2 en 2^8?» asks for its 8, and «hay 2^3 cajas con 5 lápices
+# cada una, ¿cuántos hay?» for what it is only a part of.
+_OF_A_POWER = re.compile(
+    r"\b(?:cu[aá]nt[oa]s|many|bases?|factor(?:es|s)?|cifras?|d[ií]gitos?|digits?|signific\w+|"
+    r"quiere|means?|lee|escrib\w+|repite|writ\w+|read|repeated)\b",
+    re.IGNORECASE,
+)
 # "Un rectángulo de 8 por 2, ¿su perímetro?": that "por" tells the sides.
 _AROUND = frozenset("perimetro borde contorno perimeter border".split())
 # "Dividido entre", "multiplied by": the second word adds nothing.
@@ -1558,8 +1598,13 @@ def asked_computation(reply: str, language: str) -> str | None:
     6?"): "¿Empezamos con 23 por 14?" proposes one and asks nothing yet.
     None for anything else, a story's "how many" among them, when the reply
     goes on to give its result, when what was read is only part of what it
-    asks ("4,20 por 5", "-3 + 5"), and when it asks an operation of its own on
-    what was said before ("¿Y eso por 2?", "¿Cuántos más?")."""
+    asks ("4,20 por 5", "-3 + 5"), when it asks an operation of its own on
+    what was said before ("¿Y eso por 2?", "¿Cuántos más?"), and when it asks for
+    something else of a power than what it comes to (``_OF_A_POWER``)."""
+    if "^" in (said := in_digits(reply, language)[0]):
+        if _AS_A_POWER.search(said):
+            return None
+        reply = said
     # Neither "4.20" nor "siete, catorce...?" ends a sentence at its point.
     reply = _DOTS_BEFORE_THE_MARK.sub("…", _POINT_WITHIN.sub(",", reply))
     found = list(_ASKED_QUESTION.finditer(reply))
@@ -1603,6 +1648,8 @@ def asked_computation(reply: str, language: str) -> str | None:
                 said.remove(operand)
             if "×" in expression and not _AROUND.isdisjoint((*earlier, *led, *asks)):
                 return None
+            if "^" in expression and _OF_A_POWER.search(sentence):
+                return None
             return None if value(expression) in (*said, *after) else expression
         if _operates(pieces) or (pieces is asks and _compares(asks)):
             return None
@@ -1611,7 +1658,7 @@ def asked_computation(reply: str, language: str) -> str | None:
 
 def _computations(pieces: list[Fraction | str]) -> Iterator[tuple[int, int]]:
     """Where each computation written out in ``pieces`` (a number, then a sign
-    and a number, once or more) starts and ends."""
+    and a number, once or more, or a power alone) starts and ends."""
     at = 0
     while at < len(pieces):
         end = at + 1
@@ -1620,7 +1667,7 @@ def _computations(pieces: list[Fraction | str]) -> Iterator[tuple[int, int]]:
                 if not any(isinstance(number, Fraction) for number in pieces[end + 1 : end + 2]):
                     break
                 end += 2
-            if end > at + 1:
+            if end > at + 1 or isinstance(pieces[at], _Power):
                 yield at, end
         at = end
 
@@ -1658,8 +1705,8 @@ def _named(pieces: list[Fraction | str]) -> tuple[str, list[Fraction]] | None:
 
 def _operates(pieces: list[Fraction | str]) -> bool:
     """Whether a sign stands beside a number: "por 2", "7 más 8", and not "por
-    qué" nor "más o menos"."""
-    return any(
+    qué" nor "más o menos". A power is an operation alone."""
+    return any(isinstance(piece, _Power) for piece in pieces) or any(
         (one in _SIGNS_READ and isinstance(other, Fraction))
         or (other in _SIGNS_READ and isinstance(one, Fraction))
         for one, other in pairwise(pieces)
@@ -1669,7 +1716,7 @@ def _operates(pieces: list[Fraction | str]) -> bool:
 def _operates_on(pieces: list[Fraction | str]) -> bool:
     """Whether what follows a computation holds another operation: "por 2", "17
     más cuánto". Not "si a 49 le sumas 7 más", a way to work out that one."""
-    return any(
+    return any(isinstance(piece, _Power) for piece in pieces) or any(
         sign in _SIGNS_READ and (isinstance(other, Fraction) or other in _UNKNOWN)
         for sign, other in pairwise(pieces)
     )
@@ -1711,7 +1758,15 @@ def _part_of_more(pieces: list[Fraction | str], start: int, end: int) -> bool:
     )
 
 
+class _Power(Fraction):
+    """A power worked out, and how it is ``written``: 256 and "2^8"."""
+
+    written: str
+
+
 def _board(number: Fraction) -> str:
+    if isinstance(number, _Power):
+        return number.written
     return str(number.numerator) if number.denominator == 1 else str(number)
 
 
@@ -1731,6 +1786,15 @@ def _asked_pieces(question: str, language: str) -> list[Fraction | str]:
         if word == "por" and after in _AFTER_ANOTHER_POR:
             pieces.append(f"{word} {after}")
             at += 2
+            continue
+        if "^" in word and word != "^":
+            base, _, exponent = word.partition("^")
+            worked = powers.worked_out(Fraction(base), exponent)
+            power = _Power(worked or 0)
+            power.written = word
+            # One too large to be worked out is none that is read.
+            pieces.append("^" if worked is None else power)
+            at += 1
             continue
         if word[0] in "0123456789":
             pieces.append(_value(word.replace(" ", "")) or Fraction(0))

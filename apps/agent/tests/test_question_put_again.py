@@ -17,9 +17,9 @@ from aule_agent.review import Question, Review
 from aule_agent.tutor import SHOWN
 
 PUT_AGAIN = (
-    "Not drawn: this is exam question {}, which is over. Do not ask it again: go on with what "
-    "comes now, and an exercise of your own has other numbers. Only if they asked to see that "
-    "one again, send it again as it is."
+    "Not drawn: this is exam question {}, which is over. Do not ask it again. For what they ask "
+    "now, draw one of your own, with other numbers. Only if they asked to see that one again, "
+    "send it again as it is."
 )
 STICKERS = replace(
     SHARED, show=written("Sam shares 24 stickers among 4 friends.", "How many does each get?")

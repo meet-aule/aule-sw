@@ -40,7 +40,7 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from itertools import combinations, islice, pairwise, takewhile
 
-from . import answers, denials, equal_groups, praise
+from . import answers, denials, equal_groups, powers, praise, sequences
 from .answers import stem
 from .closing import SENTENCE, plain
 from .verb_first import with_its_sign
@@ -154,14 +154,20 @@ _OPERATOR = rf"(?:[+\-−–*×·÷x]|(?<!\s):(?!\s)|(?<=\s):(?=\s)|\b(?:{_WORD_
 # Each space has one way only to be taken, in this and in every pattern of the package: with
 # two, «3 más 3 más 3…» took four times longer for each number, and the tutor stopped
 # (``test_patterns_end``).
-_OPERATION = rf"\(?\s*{_NUMBER}(?:(?:\s*\))?\s*{_OPERATOR}\s*(?:\(\s*)?{_NUMBER})+(?:\s*\)|\s*)"
+# A power, as ``powers`` has written each, is an operation alone and a number in another.
+_POWER = r"\^\d+"
+_TERM = rf"{_NUMBER}(?:{_POWER})?"
+_OPERATION = (
+    rf"(?:\(?\s*{_TERM}(?:(?:\s*\)(?:{_POWER})?)?\s*{_OPERATOR}\s*(?:\(\s*)?{_TERM})+"
+    rf"(?:\s*\)(?:{_POWER})?|\s*)|{_NUMBER}{_POWER}|\(\s*{_NUMBER}\s*\){_POWER})"
+)
 # An operation or a number, neither stuck to a letter or to more digits:
 # "2x + 3", "4to" and "P4" are not read.
 _ITEM = re.compile(
-    rf"(?<![\w.,/])(?:(?P<operation>{_OPERATION})|(?P<number>{_NUMBER}))(?![\w/]|[.,]\d)",
+    rf"(?<![\w.,/^])(?:(?P<operation>{_OPERATION})|(?P<number>{_NUMBER}))(?![\w/^]|[.,]\d)",
     re.IGNORECASE,
 )
-_PIECE = re.compile(rf"{_NUMBER}|{_WORD_SIGN}|\S", re.IGNORECASE)
+_PIECE = re.compile(rf"{_TERM}|{_WORD_SIGN}|\S", re.IGNORECASE)
 # A sign right before an operation (``_cut``). Not ":", which also opens what is
 # said next, nor one that starts a sentence.
 _SIGN_BEFORE = re.compile(
@@ -905,13 +911,16 @@ def _read(
 def _unjudged(operation: _Item, result: _Item) -> bool:
     """A result that differs from the exact value and is still no mistake:
     the whole part of a division that leaves a remainder, or a decimal cut or
-    rounded to the figures written."""
+    rounded to the figures written. So is «2 más 3 al cuadrado son 25», all of it squared."""
     exact, said = operation.value, result.value
     assert exact is not None and said is not None
     if result.operation:
         return False
     if exact.denominator != 1 and said == exact.numerator // exact.denominator:
         return ":" in operation.key or "/" in operation.key
+    whole, _, exponent = operation.key.rpartition("^")
+    if whole and answers.value(f"({whole})^{exponent}") == said:
+        return True
     figures = len(re.split(r"[.,]", result.key)[1]) if re.search(r"[.,]", result.key) else 0
     return bool(figures) and abs(exact - said) < Fraction(1, 10**figures)
 
@@ -1708,7 +1717,7 @@ def beside(words: str, expression: str, said: str, language: str) -> Checked:
     worth = answers.value(expression)
     if worth is None or not numbers:
         return Checked()
-    parts = tuple(_numbers(expression))
+    parts = (*_numbers(powers.written(expression)), *sequences.on_the_way(expression))
     if mean := _A_MEAN.fullmatch(expression):
         # «14 más 10» goes on from 5 + 9, and «24 entre 2» divides what they all add up to
         # by another number.
@@ -2318,6 +2327,23 @@ _ONLY_GOES_ON = re.compile(
     r"(?:on|to|at|from)\s+the\s+right)\b",
     re.IGNORECASE,
 )
+# Praise of how they did it, which does not say that what they got is right: «tu conteo fue
+# muy bien pensado», «eso es muy buena estrategia», "a great way to count".
+_A_WAY = (
+    r"(?:conteos?|estrategias?|ideas?|formas?|maneras?|m[eé]todos?|caminos?|t[eé]cnicas?|trucos?|"
+    r"counting|strateg(?:y|ies)|ways?|methods?|approach|thinking|technique|trick|track|path)"
+)
+_HOW_GOOD = (
+    r"(?:buen[oa]?|gran|genial|excelente|s[uú]per|incre[ií]ble|fant[aá]stic[oa]|perfect[oa]?|"
+    r"correct[oa]?|buen[ií]sim[oa]|good|great|nice|right|excellent|awesome|amazing|smart|clever)"
+)
+_OF_THE_WAY = re.compile(
+    r"\b(?:(?:(?:muy|s[uú]per)\s+)?bien\s+pensad[oa]s?|"
+    r"(?:muy\s+)?bien(?=\s+de\s+\w+\s+en\s)|"
+    rf"(?:eso\s+es\s+)?(?:una?\s+)?(?:muy\s+|very\s+)?{_HOW_GOOD}\s+{_A_WAY}|"
+    rf"{_A_WAY}\s+(?:es\s+|fue\s+)?(?:muy\s+)?{_HOW_GOOD})\b",
+    re.IGNORECASE,
+)
 _ALMOST = re.compile(
     r"^\W*no\s*,|\b(?:casi|almost|so\s+close|(?:no|not)\s+(?:(?:es|est[aá]|son|fue|del|todo|tan)\s+)*"
     r"(?:exact|correct|perfect|right|really|bien)\w*)\b",
@@ -2435,18 +2461,24 @@ def takes(reply: str, said: str, language: str) -> bool:
     """Whether ``reply`` tells the learner that what they ``said`` is right: in
     words («¡Eso es!», «ya te dije que está bien»), or by opening with it as
     so («Ocho latas. Ahora mira la otra barra.»). Nothing it asks tells it,
-    nor a sentence that denies it or says that they almost have it."""
+    nor praise of how they did it (``_OF_THE_WAY``), nor a sentence that denies
+    it or says that they almost have it."""
     given = _numbers(answers.in_digits(said, language)[0])
     for at, sentence in enumerate(SENTENCE.findall(reply)):
         told = before_it_asks(sentence)
         if _DENIES.search(told) or _ALMOST.search(told):
             continue
-        if _TAKES_IT.search(_ONLY_GOES_ON.sub(" ", told)):
+        if _TAKES_IT.search(_OF_THE_WAY.sub(" ", _ONLY_GOES_ON.sub(" ", told))):
             return True
         if at == 0 and given and not _SUPPOSED.search(told):
             if given <= _numbers(answers.in_digits(told, language)[0]):
                 return True
     return False
+
+
+def praises_the_way(reply: str) -> bool:
+    """Whether ``reply`` says that how they did it is good."""
+    return _OF_THE_WAY.search(reply) is not None
 
 
 # «Casi» as what is said of an answer: not «ya casi terminamos» nor «casi todos».
@@ -3095,7 +3127,7 @@ def confirmation(facts: Sequence[Fact], language: str) -> str:
     def spoken(written: str) -> str:
         for sign, shown in _SHOWN.items():
             written = written.replace(f" {shown} ", f" {_SPOKEN[language][sign]} ")
-        return written
+        return powers.aloud(written, language)
 
     fact = facts[-1]
     if language == "en":

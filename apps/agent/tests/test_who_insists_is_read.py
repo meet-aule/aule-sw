@@ -123,6 +123,35 @@ def test_an_answer_they_hold_on_to_is_read(language, said):
         assert (right.at, right.news) == (0, "reached")
 
 
+AGAIN = {
+    "es": [
+        "otra vez {}",
+        "Otra vez, {}.",
+        "{} otra vez",
+        "de nuevo {}",
+        "me sale otra vez {}",
+        "otra vez me sale {}",
+        "no, sigue siendo {}",
+        "No. Sigue siendo {}.",
+        "no, para mí es {}",
+        "no, igual es {}",
+    ],
+    "en": ["again, {}", "{} again", "it's {} again", "no, it's still {}", "no, still {}"],
+}
+
+
+# Regression: #1066. «Otra vez 3/8» and «no, sigue siendo 3/8», whose no is to the tutor.
+@pytest.mark.parametrize(
+    ("language", "said"), [(language, said) for language, ways in AGAIN.items() for said in ways]
+)
+def test_so_it_is_said_once_more_or_after_a_no(language, said):
+    question = GREATER if language == "es" else GREATER_EN
+    for since in (question.text, ASKS[language]):
+        wrong = read(said.format("3/8"), question, language, since)
+        assert (wrong.at, wrong.read, wrong.option) == (0, "wrong", "3/8")
+        assert read(said.format("3/4"), question, language, since).reached
+
+
 @pytest.mark.parametrize("said", ["me sigue saliendo {}", "sigo pensando que son {}", "sigue {}"])
 def test_so_is_a_number(said):
     assert read(said.format(10).replace("sigue 10", "ya te dije 10"), HOW_MANY).missed == 1
@@ -143,6 +172,14 @@ def test_so_is_a_number(said):
         ("es", "8 sigue siendo más que 4"),
         ("es", "¿3/4 sigue siendo mayor?"),
         ("es", "3/4 no sigue siendo mayor"),
+        ("es", "¿otra vez 3/8?"),
+        ("es", "no otra vez 3/8"),
+        ("es", "otra vez 3/8 no"),
+        ("es", "explícame otra vez 3/8"),
+        ("es", "no sigue siendo 3/8"),
+        ("es", "no, para mí no es 3/8"),
+        ("en", "explain 3/8 again"),
+        ("en", "not 3/8 again"),
         ("en", "3/8 is still not bigger"),
         ("en", "is 3/8 still bigger?"),
         ("en", "is 3/4 still bigger?"),

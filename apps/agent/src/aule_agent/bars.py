@@ -111,6 +111,15 @@ def told(bars: tuple[Bar, ...]) -> str:
     )
 
 
+def listed(bars: tuple[Bar, ...]) -> str:
+    """What a chart gives, for the student to hear: «perros, 4; gatos, 7». Every bar in its
+    order, so that none stands out, and with two groups both after the name they share."""
+    rows: dict[str, list[str]] = {}
+    for bar in bars:
+        rows.setdefault(bar.label, []).append(f"{bar.series} {_written(bar.value)}".strip())
+    return "; ".join(", ".join((label, *values)) for label, values in rows.items())
+
+
 def _written(value: Fraction) -> str:
     return str(value.numerator) if value.denominator == 1 else str(float(value))
 

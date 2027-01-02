@@ -22,10 +22,23 @@ import re
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 from fractions import Fraction
-from itertools import combinations
+from itertools import combinations, pairwise
 from typing import Any, Literal
 
-from . import amounts, answers, asking, backing, board, claims, denials, visuals
+from . import (
+    amounts,
+    answers,
+    asking,
+    backing,
+    board,
+    claims,
+    denials,
+    drawn_groups,
+    equal_groups,
+    powers,
+    sequences,
+    visuals,
+)
 from .closing import SENTENCE, plain
 
 # The page's call when the student taps the button (worker.py).
@@ -88,14 +101,15 @@ def card(
     """What the tutor asked, as code can draw it: a rectangle whose two sides it
     told, or a computation, written as an exercise. None for anything else: how to
     work out a story, or an area, is for the student to find. ``over`` is the
-    drawing up: after a rectangle, «ahora uno de 8 por 2» is another."""
+    drawing up: after a rectangle, «ahora uno de 8 por 2» is another, and so are
+    other equal groups after some, or a figure of equal sides after a figure."""
     text = _exercise(said, language)[0]
-    if figure := _rectangle(text, over):
+    if figure := _rectangle(text, over) or _of_its_kind(said, text, language, over):
         return figure
     asked = answers.asked_computation(said, language)
     if not asked or _A_MEASURE.search(text):
         return None
-    return {"kind": "exercise", "lines": [f"{asked} = ?"]}
+    return {"kind": "exercise", "lines": [f"{powers.on_the_board(asked)} = ?"]}
 
 
 _LENGTH = r"(\d+(?:[.,]\d+)?)\s*(?:(cm|m|km|centimetros?|metros?|centimeters?|meters?)\b\s*)?"
@@ -104,6 +118,7 @@ _SIDES = re.compile(rf"{_LENGTH}{_SIDE}(por|x|×|by|y|and)\s+{_LENGTH}{_SIDE}")
 _UPRIGHT = frozenset("alto altura high tall".split())
 _ACROSS = frozenset("largo long base".split())
 _UNITS = {"centimetro": "cm", "centimeter": "cm", "metro": "m", "meter": "m"}
+_A_SQUARE = re.compile(r"\b(?:cuadrado|square)\b")
 _A_MEASURE = re.compile(r"\b(?:area|perimetro|borde|contorno|superficie|perimeter|border)\b")
 
 
@@ -129,6 +144,36 @@ def _rectangle(text: str, over: Mapping[str, Any] | None) -> dict[str, Any] | No
         **({"unit": units.pop()} if units else {}),
     }
     return None if visuals.problems(drawn) else drawn
+
+
+def _of_its_kind(
+    said: str, text: str, language: str, over: Mapping[str, Any] | None
+) -> dict[str, Any] | None:
+    """What goes in the place of ``over``, equal groups or a figure, for other numbers of the
+    same: the groups told, or the figure whose perimeter is asked."""
+    told = _told_groups(said, text, language)
+    if over is None or told is None:
+        return None
+    if isinstance(told, equal_groups.Told):
+        # «3 bolsas de 5 kilos»: nothing that a dot stands for.
+        drawn = drawn_groups.put(told, over) if not told.thing or _things(told.thing) else None
+    elif over.get("kind") in ("rectangle", "polygon") and (told[0] != 4 or _A_SQUARE.search(text)):
+        unit = {"unit": told.unit} if told.unit else {}
+        sides = {"regular": told[0], "side": told[1]}
+        square = {"kind": "rectangle", "width": told[1], "height": told[1]}
+        drawn = {**(square if told[0] == 4 else {"kind": "polygon", **sides}), **unit}
+    else:
+        drawn = None
+    return None if drawn is None or visuals.problems(drawn) else drawn
+
+
+def _told_groups(
+    said: str, text: str, language: str
+) -> equal_groups.Told | equal_groups.Sides | None:
+    """The equal groups that the reply ``said`` tells in the exercise ``text``, or the sides
+    of the figure whose perimeter it asks."""
+    asked = equal_groups.asked(said, language)
+    return asked if isinstance(asked, equal_groups.Sides) else equal_groups.told_in(text, language)
 
 
 # --- an exercise asked aloud, neither posed nor drawn --------------------------------
@@ -218,6 +263,32 @@ _ITS_PARTS = re.compile(
     r"cuadrit[oa]s?|bordes?|saltos?|salta[sr]?|figure|drawing|bars?|chart|graph|axis|sides?|rows?|"
     r"columns?|edges?|jumps?)\b"
 )
+# Those that a problem has too, when it tells its own groups or figure: «3 filas de 9».
+_PARTS_TOLD = frozenset(
+    "fila filas columna columnas lado lados row rows column columns side sides".split()
+)
+# «Ahora hay 2 filas de 7»: no longer some of those that were drawn.
+_NOW_THERE = re.compile(r"\b(?:ahora|now)[ ,:]+(?:hay|tenemos|imagina|there are|imagine|we have)\b")
+# What draws amounts, and nothing of any other subject than mathematics.
+_OF_AMOUNTS = frozenset(
+    "bar_chart plot dot_array counters rectangle polygon number_line fraction_bars "
+    "fraction_circle bar_model column_operation long_division".split()
+)
+# What has things of its own, each with its number.
+_CHARTS = frozenset({"bar_chart", "plot"})
+# «Vamos con Comunicación», and not «ahora en inglés», nor «después vamos con Ciencias».
+_ANOTHER_SUBJECT = re.compile(
+    r"^(?!.*\b(?:despues|luego|manana|later|after|tomorrow)\b).*?\b(?:(?:vamos|sigamos|seguimos|"
+    r"continuemos|empecemos) con|pas(?:emos|amos) a|toca|ahora|hagamos|let's (?:do|try|start|"
+    r"go on to|move on to)|moving on to|time for|now)[ ,:]+(?:(?:el|la|las|un poco de|some|a bit "
+    r"of) )?(?:comunicacion|ciencias?|personal social|ingles|geografia|gramatica|ortografia|"
+    r"language arts|grammar|spelling|science|social studies|english|geography)\b"
+)
+_OF_LANGUAGE = re.compile(
+    r"\b(?:sinonimos?|antonimos?|adjetivos?|sustantivos?|pronombres?|adverbios?|verbos?|predicado|"
+    r"silabas?|moraleja|synonyms?|antonyms?|adjectives?|nouns?|pronouns?|adverbs?|verbs?|"
+    r"predicate|syllables?)\b"
+)
 # «48 canicas», «3 kilos»: what a problem counts, and not «6 veces» or «3 octavos».
 _COUNTED = re.compile(r"\d\s+(?:de\s+|of\s+)?([a-z]{4,})")
 # So does a price, but in a step told in signs or words: «S/ 6,00 más S/ 0,60».
@@ -269,6 +340,7 @@ _SEQUENCE = re.compile(
     r"(?<![\d.,/])\d+(?:/\d+)?"
     r"(?:(?:\s*,\s*(?:(?:y|and)\s+)?|\s+(?:y|and)\s+)\d+(?:/\d+)?){2,}"
 )
+_A_SEQUENCE = re.compile(r"\b(?:secuencia|sucesion|serie|patron|sequence|pattern|series)\b")
 _ASKS_A_TERM = re.compile(
     r"\b(?:siguen?|siguientes?|terminos?|viene|faltan?|posicion|lugar|next|terms?|missing|comes|"
     r"follows|position|place)\b"
@@ -337,6 +409,99 @@ def _worked_out(up: Set[str]) -> set[str]:
     return {str(number) for number in parts}
 
 
+def _leaves_the_subject(drawing: Mapping[str, Any], said: str) -> bool:
+    """Whether the reply ``said`` goes on to another subject with a drawing of amounts up: it
+    says so, or asks for a word of language, and from there on names nothing of the drawing
+    nor of the board. A subject that it only offers is none."""
+    if drawing.get("kind") not in _OF_AMOUNTS:
+        return False
+    sentences = SENTENCE.findall(plain(said))
+    asked = [at for at, sentence in enumerate(sentences) if asking.asks(sentence)]
+    for at, sentence in enumerate(sentences):
+        # What is asked may come after it: «Ahora ciencias: ¿qué necesita una planta?».
+        told = sentence.rpartition(":")[0] if at in asked else sentence
+        if _ANOTHER_SUBJECT.search(told.strip()) or (
+            at in asked[-1:] and _OF_LANGUAGE.search(sentence) and not _NO_EXERCISE.search(sentence)
+        ):
+            rest = "".join(sentences[at:])
+            shown = _things(visuals.text_of(dict(drawing)))
+            return shown.isdisjoint(_things(rest)) and not (
+                _THE_BOARD.search(rest) or _ITS_PARTS.search(rest)
+            )
+    return False
+
+
+def _sides_up(drawing: Mapping[str, Any]) -> tuple[int, float | None] | None:
+    """How many sides the figure drawn has and how long each is, None when that is not
+    written. With sides that differ it is no figure of equal ones: 0 of them."""
+    if drawing.get("kind") == "rectangle":
+        width = drawing.get("width")
+        return (4, width) if width == drawing.get("height") else (0, None)
+    if drawing.get("kind") != "polygon" or "points" in drawing:
+        return None
+    if sides := drawing.get("sides"):
+        return (3, sides[0]) if len({*sides}) == 1 else (0, None)
+    return drawing.get("regular", 0), drawing.get("side")
+
+
+def _are_others(
+    drawing: Mapping[str, Any],
+    told: equal_groups.Told | equal_groups.Sides,
+    said: Sequence[str],
+    language: str,
+    *,
+    new: bool,
+) -> bool | None:
+    """Whether the groups or the figure ``told`` are others than those of ``drawing``, None
+    when this does not tell. As many put in another way are not, for they help with it. Some
+    of those drawn may be a step, unless they are told as ``new`` ones or how many are drawn
+    was already ``said``: nothing is left to find there."""
+    many, size = told[0], told[1]
+    if isinstance(told, equal_groups.Sides) and (up := _sides_up(drawing)) is not None:
+        if not new and str(size) in board.numbers_up(drawing, language) and up[0] != many:
+            # «Un cuadrado de lado 3», with one of 5 by 3 up, may be a part of it.
+            return None
+        return up[0] != many or up[1] not in (None, size)
+    drawn = drawn_groups.product(drawing)
+    if drawn is None:
+        return None
+    if drawn_groups.has_them(drawn, (many, size)):
+        return False
+    if isinstance(told, equal_groups.Sides) or not drawn_groups.has_part(drawn, (many, size)):
+        return True
+    total = str(drawn[0] * drawn[1])
+    return new or any(total in _numbers(plain(line), language) for line in said) or None
+
+
+def _draws_the_terms(
+    drawing: Mapping[str, Any], terms: str, sought: str | None, text: str, language: str
+) -> bool:
+    """Whether ``drawing`` is of the sequence of these ``terms``, asked for in the exercise
+    ``text``, ``sought`` being the one that code reads in it. A number in common with rows of
+    dots, a figure, a chart or another computation is there by chance. What counts the rows
+    drawn is a step of them: «5, 10, 15, ¿cuál sigue?», with 4 rows of 5."""
+    numbers = [Fraction(number) for number in re.findall(r"\d+(?:/\d+)?", terms)]
+    worth = answers.value(sought) if sought else None
+    kind = drawing.get("kind")
+    if kind in ("number_line", "rectangle", "polygon"):
+        return kind == "number_line"
+    if (drawn := drawn_groups.product(drawing)) is not None:
+        many, size = drawn
+        by_rows = {numbers[0], *(two - one for one, two in pairwise(numbers))} == {size}
+        last = numbers[-1] + size if worth is None else worth
+        return by_rows and last <= many * size and not _A_SEQUENCE.search(text)
+    rows = board.rows_up(drawing, language)
+    if kind in _CHARTS:
+        return any(row[: len(numbers)] == numbers[: len(row)] for row in rows if len(row) > 2)
+    most = amounts.up(drawing, language).draws(terms, language)
+    if any(2 * len({*row} & {*numbers}) > len(numbers) for row in rows if len(row) > 2):
+        return True
+    worked = {answers.value(line.split("=")[0]) for line in board.written_operations(drawing)}
+    if not worked - {None}:
+        return most
+    return worth in worked - {None} or (most and not worked.isdisjoint(numbers))
+
+
 def said_of(
     drawing: Mapping[str, Any], over: Sequence[tuple[bool, str]], language: str
 ) -> list[str]:
@@ -368,21 +533,44 @@ def asks_another(
     a problem told with its own numbers that names none of the drawing's things, unless
     it is announced as another one and has no number of the drawing. A smaller step, a
     story that starts from the drawing and any doubt leave it up: a board that goes blank
-    under a question it did help with is worse than an old drawing left for a turn. Over
+    under a question it did help with is worse than an old drawing left for a turn. Equal
+    groups told over some others are compared with those (``_are_others``), and a chart is of
+    none that are not of its things. Another subject is another exercise too. Over
     a card already solved, with nothing left to find, any of them is another exercise but
     one that goes on from its result or checks it."""
+    if _leaves_the_subject(drawing, said):
+        return True
     text, begins = _exercise(said, language)
     computation = answers.asked_computation(said, language)
     asked = f"{text} ; {computation or ''}"
     numbers, up = _numbers(asked, language), amounts.up(drawing, language)
     told = up.told(asked, language)
-    if not numbers or _THE_BOARD.search(text) or _STARTS_FROM_IT.search(text):
+    if not numbers or _STARTS_FROM_IT.search(text):
         return False
-    terms = _SEQUENCE.search(text) if _ASKS_A_TERM.search(text) else None
+    # «2^3 cajas con 5 lápices» are 8 of them, and none of the 3 that were drawn.
+    groups = _told_groups(said, powers.as_numbers(text), language)
+    if groups is not None:
+        new = begins != "" or _NOW_THERE.search(text) is not None
+        apart = _are_others(drawing, groups, (*since, said), language, new=new)
+        if apart is not None:
+            return apart
+    if _THE_BOARD.search(text):
+        return False
+    sought = sequences.asked(said, language)
+    terms = _SEQUENCE.search(text) if sought or _ASKS_A_TERM.search(text) else None
     but = _OF_A_FIGURE if begins == "figure" else _OF_A_SEQUENCE if terms else frozenset()
     shown = _things(visuals.text_of(dict(drawing)), but=but)
     announced = begins == "another" and len(numbers) > 1 and not told.known
     others = announced or shown.isdisjoint(_things(text, but=but))
+    if groups is not None and drawing.get("kind") in _CHARTS and shown and others:
+        # A number in common with a chart of other things is there by chance.
+        if isinstance(groups, equal_groups.Sides) or _things(groups.thing):
+            return True
+    if "^" in asked and others and up.digits:
+        # «2⁸ y 2 × 8» names what is drawn too.
+        by_chance = computation or not up.told(powers.as_numbers(text), language).known
+        if by_chance and not board.has_its_power(drawing, computation or text, language):
+            return True
     results = amounts.results(drawing, language)
     if computation and results:
         again = answers.value(computation) in results and (
@@ -392,15 +580,18 @@ def asks_another(
         return others and not (
             again or amounts.has_any(f"{asking_it} ; {computation}", results, language)
         )
-    on_a_line = drawing.get("kind") == "number_line"
-    if terms and others and not on_a_line and not up.draws(terms[0], language):
-        return True
+    if terms and others:
+        if not _draws_the_terms(drawing, terms[0], sought, text, language):
+            return True
     if not told.new or (len(up.digits) > 1 and up.digits <= numbers) or not others:
         return False
     if begins:
         return begins == "figure" or computation is not None or len(numbers) > 1
     figure = drawing.get("kind") not in board.WRITTEN
-    if figure and _ITS_PARTS.search(text):
+    parts = set(_ITS_PARTS.findall(text))
+    if up.digits and (groups or equal_groups.told_in(text, language, alone=False)):
+        parts -= _PARTS_TOLD
+    if figure and parts:
         return False
     talked = told.new & up.told(" ; ".join(since), language).new
     if computation:
@@ -656,13 +847,15 @@ def heads(
 ) -> Literal["away", "on it", ""]:
     """Where the reply ``said`` goes from ``drawing``, one of the exam's whose step is
     over: "away" to something else, or still "on it". "" when it asks nothing with a
-    number or a thing of its own, as «¿quieres seguir?».
+    number or a thing of its own, as «¿quieres seguir?», nor of another subject.
 
     Nothing is left to find there, so what ``asks_another`` keeps in doubt goes: a
     number in common is there by chance, and so is one of its things in a problem with
     its own numbers. ``on_it``: the student did not get it, and is taken through it in
     smaller steps, which may have any number that comes of its own. A problem of other
     things, or one announced as another, is no step."""
+    if _leaves_the_subject(drawing, said):
+        return "away"
     text, begins = _exercise(said, language)
     if not text:
         text = _LABEL.sub(" ", answers.in_digits(plain(said), language)[0])
@@ -766,13 +959,14 @@ def _tells_of_another(drawn: Mapping[str, Any] | None, said: str, language: str)
 def _writes_another(drawn: Mapping[str, Any], computation: str) -> bool:
     """Whether the drawing has computations written and none is the one asked,
     though they have its numbers: 7 × 6 is not 7 + 6."""
-    written = [line for line in visuals.lines_of(dict(drawn)) if _OPERATION.search(line)]
+    lines = map(powers.written, visuals.lines_of(dict(drawn)))
+    written = [line for line in lines if _OPERATION.search(line)]
     asked = answers.value(computation)
     return bool(written) and all(answers.value(line) not in (None, asked) for line in written)
 
 
 # An operation as a drawing writes it. A fraction is none: "3/4".
-_OPERATION = re.compile(r"\d\s*[-−+×x*·÷:]\s*\d|\d\s+/\s+\d")
+_OPERATION = re.compile(r"\d\s*[-−+×x*·÷:^]\s*\d|\d\s+/\s+\d")
 
 
 def _numbers(text: str, language: str) -> frozenset[str]:
