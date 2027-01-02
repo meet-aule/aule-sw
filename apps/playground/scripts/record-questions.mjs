@@ -2,11 +2,11 @@
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { CLIPS } from "../web/src/contracts/voice.ts";
+import { CLIPS, SESSION_CLIPS } from "../web/src/contracts/voice.ts";
 
 const [language, question] = process.argv.slice(2);
-const lines = Object.entries(CLIPS).flatMap(([key, clip]) =>
-  ["es", "en", "fr"].map(lang => ({ key, lang, ...clip[lang] })),
+const lines = [...Object.entries(CLIPS), ...Object.entries(SESSION_CLIPS)].flatMap(([key, clip]) =>
+  ["es", "en", "fr"].filter(lang => clip[lang]).map(lang => ({ key, lang, ...clip[lang] })),
 );
 
 if (language === "--mp3") {

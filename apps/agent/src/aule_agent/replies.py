@@ -257,6 +257,16 @@ REPLIES: dict[str, dict[str, str]] = {
         "es": "Dame un momentito, se me enredaron las ideas.",
         "en": "Give me a moment, my ideas got all tangled up.",
     },
+    # Said when nothing was heard for a while after the student's turn, in place of the
+    # reply that did not come (``Tutor._after_a_silence``), and with nothing else due.
+    "got_stuck": {
+        "es": "Perdón, me trabé un momento.",
+        "en": "Sorry, I got stuck for a moment.",
+    },
+    "say_it_again": {
+        "es": "¿Me lo dices otra vez?",
+        "en": "Can you tell me that again?",
+    },
     # Said in place of a reply the tutor's model declined (its safety
     # classifiers stopped it) or left without a word: the session goes on, and
     # nothing says what was declined or why.
