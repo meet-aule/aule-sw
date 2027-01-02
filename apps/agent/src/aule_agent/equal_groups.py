@@ -122,15 +122,178 @@ _NOT_ALL = frozenset(
 )
 
 
+class Sides(tuple[int, int]):
+    """The product of a figure whose sides are all equal, how many and how long: (6, 3) for a
+    regular hexagon of 3 cm. ``unit`` is what they are measured in, "" when it was not said."""
+
+    unit: str = ""
+
+
+_FIGURES = {
+    **dict.fromkeys(("triangulo", "triangle"), 3),
+    **dict.fromkeys(("cuadrado", "rombo", "square", "rhombus"), 4),
+    **dict.fromkeys(("pentagono", "pentagon"), 5),
+    **dict.fromkeys(("hexagono", "hexagon"), 6),
+    **dict.fromkeys(("heptagono", "heptagon"), 7),
+    **dict.fromkeys(("octagono", "octogono", "octagon"), 8),
+    **dict.fromkeys(("eneagono", "nonagono", "nonagon"), 9),
+    **dict.fromkeys(("decagono", "decagon"), 10),
+}
+_FIGURE = re.compile(rf"\b(?:{'|'.join(_FIGURES)})\b")
+# The sides of these are equal with nobody saying so.
+_ALWAYS_EQUAL = frozenset("cuadrado rombo square rhombus".split())
+_ALL_EQUAL = re.compile(
+    r"\b(?:regular|equilatero|equilateral|lados(?: son)?(?: todos)? iguales|equal sides|"
+    r"sides(?: are)?(?: all)? (?:equal|the same)|cada (?:lado|uno)|"
+    r"todos (?:sus|los) lados (?:miden|son)|(?:each|every)(?: of its)? (?:sides?|one)|"
+    r"all (?:its|the) sides are)\b"
+)
+_UNIT = (
+    r"(?:[ -]?(?P<unit>[cdkm]?m|[a-z]*met(?:ros?|ers?|res?)|pulgadas?|inch(?:es)?|unidades|units))?"
+)
+# The same unit by its other names, which are written one way and said another.
+_SAME_UNIT = {
+    "cm": "cm centimetro centimeter centimetre",
+    "mm": "mm milimetro millimeter millimetre",
+    "dm": "dm decimetro decimeter decimetre",
+    "km": "km kilometro kilometer kilometre",
+    "m": "m metro meter metre",
+    "in": "pulgada inch",
+}
+# How long a side is: «lados de 3 cm», «cada lado mide 3», «3 cm de lado», "5 cm sides".
+_SIDE = re.compile(
+    r"\b(?:lados?(?: de(?:l| un| este| cada)? [a-z]+(?: regular| equilatero)?)?(?: iguales)?,?"
+    r"(?: que)?(?: miden?| es| son| tienen?)?(?: todos)?(?: de)?"
+    r"|cada uno(?: de (?:sus|los) lados)?(?: mide| es)?(?: de)?|each one(?: is| measures)?"
+    r"|(?:equal )?sides?(?: of (?:a|an|the|this) (?:regular |equilateral )?[a-z]+)?"
+    r"(?: that)?(?: are| is| measures?)?(?: all)?(?: of)?)"
+    rf" (?P<one>\d+){_UNIT}(?![\w.,/]*\d)"
+    rf"|(?<![\d.,/])\b(?P<other>\d+){_UNIT.replace('unit', 'its')}"
+    r"(?: long)?(?: (?:de|por|en|on|per|for|in))?(?: (?:each|every|a|cada))?[ -](?:equal )?"
+    r"(?:lado|sides?)\b"
+)
+_ASKS_AROUND = re.compile(
+    r"\b(?:(?:cual (?:es|seria|sera)|cuanto (?:mide|es|da|sera|seria)|"
+    r"(?:puedes|podrias|quieres) (?:calcular|hallar|encontrar|decirme)|"
+    r"cuantos [a-z]+ (?:mide|tiene|son|hay en)) (?:entonces )?(?:el|su) perimetro"
+    r"|(?:que|cuanto) (?:perimetro tiene|mide de perimetro|tiene de perimetro)"
+    r"|cuanto (?:suman|miden|dan|hacen)(?: en total)?(?: todos)? (?:los|sus)(?: \d+)? lados"
+    r"(?: juntos)?"
+    r"|(?:what(?: is|['’]s| would be)|can you (?:find|work out|calculate|tell me)|"
+    r"how (?:long|much|big|many [a-z]+) is) (?:its|the) perimeter"
+    r"|what do (?:all )?(?:of )?(?:its|the)(?: \d+)? sides (?:add up|come) to"
+    r"|how (?:much|long) (?:are|do) (?:all )?(?:of )?(?:its|the)(?: \d+)? sides"
+    r"(?: together| add up to| come to| measure| make)?)"
+    r"(?P<of>(?:,? [a-z0-9]+)*)$"
+)
+# A figure whose sides may not be all that is asked, or not all the same.
+_NOT_ITS_SIDES = re.compile(
+    r"\b(?:irregular|distint\w+|diferent\w+|different|unequal|isosceles|escaleno|scalene|bases?|"
+    r"altura|height|rectang\w+|trapeci\w+|trapez\w+|areas?|superficie|surface|sin|without|dentro|"
+    r"inside|dos|two|solo|only|algun\w*|some|part[es]*|cubo|cube|cuadrados|squares|[a-z]+gon[os]*s|"
+    r"triangul?[eo]s|rombos|perimetro(?: es| mide)?(?: de)? \d+|perimeter(?: is)?(?: of)? \d+)\b"
+)
+# «…, si cada lado mide 3 cm» tells how long they are, and changes nothing.
+_IF_ITS_SIDES = re.compile(
+    r"\b(?:si|if) (?=(?:cada|sus|los|el|each|every|its|the|all)(?: of its)? (?:lados?|sides?)\b)"
+)
+# That they left some out, and to add again: it changes nothing in the figure.
+_COUNT_THEM_AGAIN = re.compile(
+    r"\b(?:(?:te|nos) )?falt\w+(?: (?:contar|sumar))?(?: (?:algun|algunos|un|unos|mas))? lados?\b"
+    r"|\b(?:otra vez|una vez mas|once more|one more time)\b"
+)
+
+
+def _around(text: str, language: str) -> Sides | None:
+    """The sides of the figure whose perimeter ``text`` asks last, when it tells them all
+    the same and how long: «Un hexágono regular tiene lados de 3 cm. ¿Cuál es su perímetro?».
+    None on any doubt: sides that differ, another number, the area, a side asked."""
+    said = _from_its_start(_asked_in(text, language), language)
+    asks = _ASKS_AROUND.search(said)
+    if asks is None:
+        return None
+    told = re.split(r"[?!]", said[: asks.start()])[-1]
+    about = _IF_ITS_SIDES.sub("", f"{told} . {asks['of']}")
+    figures = _FIGURE.findall(about)
+    if len(set(figures)) != 1 or _NOT_ITS_SIDES.search(about):
+        return None
+    many = _FIGURES[figures[0]]
+    about = re.sub(rf"\b{many} (?=(?:equal )?(?:lados|sides)\b)", "", about)
+    numbers, side = re.findall(r"\d+(?:[.,/]\d+)*", about), _SIDE.search(about)
+    after = answers.in_digits(_aloud(text), language)[0].rpartition("?")[2]
+    if (
+        side is None
+        or re.search(r"\b(?:lados?|sides?)\b", about) is None
+        or changes(after)
+        or not {*re.findall(r"\d+", after)} <= {str(many), *numbers}
+        # «¿Cuál es su perímetro en milímetros?», of 5 cm.
+        or len(_units(f"{told} {asks[0]}")) > 1
+        or numbers != [side["one"] or side["other"]]
+        or not (figures[0] in _ALWAYS_EQUAL or _ALL_EQUAL.search(about))
+        or not is_plain(about)
+    ):
+        return None
+    found = Sides((many, int(numbers[0])))
+    found.unit = side["unit"] or side["its"] or ""
+    return found
+
+
+def _units(said: str) -> set[str]:
+    """The units of length that ``said`` names, each by its short form."""
+    words = {answers.stem(word) for word in re.findall(r"[a-z]+", said)}
+    return {
+        unit
+        for unit, same in _SAME_UNIT.items()
+        if not words.isdisjoint(map(answers.stem, same.split()))
+    }
+
+
+def _asked_in(text: str, language: str) -> str:
+    """What ``text`` says up to its last question, in digits and with no mark of its end."""
+    said = " ".join(answers.in_digits(_aloud(text), language)[0].split())
+    return said[: max(said.rfind("?"), 0)].replace("¿", "").strip()
+
+
+def _around_still(text: str, before: Sides, language: str) -> bool:
+    """Whether ``text`` only asks again for the perimeter of the figure of ``before``, or
+    helps with it."""
+    said = answers.in_digits(_aloud(text), language)[0]
+    rest = _COUNT_THEM_AGAIN.sub(" ", _NOT_THAT_ONE.sub(" ", said))
+    return (
+        ("?" not in said or _ASKS_AROUND.search(_asked_in(text, language)) is not None)
+        and {*map(_FIGURES.get, _FIGURE.findall(rest))} <= {before[0]}
+        and {*re.findall(r"\d+(?:[.,/]\d+)*", rest)} <= {*map(str, before)}
+        and not changes(rest)
+        and not _NOT_ITS_SIDES.search(rest)
+    )
+
+
+def names_of_unit(product: tuple[int, int]) -> frozenset[str]:
+    """What the sides of ``product`` are measured in, by each of its names: «cm» is said
+    «centímetros». None for groups, nor when the unit was not told."""
+    unit = answers.stem(product.unit) if isinstance(product, Sides) else ""
+    names = ({*map(answers.stem, same.split())} for same in _SAME_UNIT.values())
+    return frozenset(next((same for same in names if unit in same), {unit} - {""}))
+
+
+# What they may say of the total of the sides beside it: «el perímetro del hexágono es 18».
+SAYS_OF_SIDES = frozenset(
+    "perimetro perimeter mide measures suman lados sides del su its regular".split()
+) | {*_FIGURES}
+
+
 def asked(text: str, language: str) -> tuple[int, int] | None:
     """The two numbers of the product that ``text``, what the tutor said since the
-    student's last turn, asks last, None when that is not plain."""
+    student's last turn, asks last, None when that is not plain. The perimeter of a figure
+    of equal sides is one too (``Sides``)."""
     if language not in _GROUP:
         return None
     computation = answers.asked_computation(text, language)
     if computation is not None:
         product = re.fullmatch(r"(\d+) × (\d+)", computation)
         return (int(product[1]), int(product[2])) if product else None
+    if (sides := _around(text, language)) is not None:
+        return sides
     said = " ".join(answers.in_digits(_aloud(text), language)[0].split())
     said = _from_its_start(said[: said.rfind("?") + 1].replace("¿", ""), language)
     question = list(_ASKS[language].finditer(said))
@@ -214,7 +377,8 @@ def _story(reply: str, language: str) -> tuple[str, str] | None:
     for start in range(len(sentences), -1, -1):
         story = f"{''.join(sentences[start:])}{question}".strip()
         product = asked(story, language)
-        if product is None:
+        # What is posed has its two numbers told: a figure may tell one by its name.
+        if product is None or isinstance(product, Sides):
             continue
         said = f"{story} {after}"
         if (
@@ -344,6 +508,8 @@ def asked_still(text: str, before: tuple[int, int] | None, language: str) -> tup
     found = asked(text, language)
     if found is not None or before is None or language not in _GROUP:
         return found
+    if isinstance(before, Sides) and _around_still(text, before, language):
+        return before
     said = answers.in_digits(plain(text), language)[0]
     numbers = {int(number) for number in re.findall(r"\d+", said)}
     return before if "?" not in said and numbers <= {*before} and not changes(said) else None
@@ -364,6 +530,98 @@ def last_asked(
     return text, product
 
 
+# How many groups there are, and how many in each, asked one after the other.
+_HOW_MANY = re.compile(r"\b(?:cuant[oa]s|how many)\b")
+_IN_EACH = {
+    "es": rf"(?:cada|por {_GROUP['es']})",
+    "en": r"(?:each|every|per)",
+}
+# What those two questions say beside the words of the story.
+_ASKS_WHAT_IS_THERE = frozenset(
+    "hay son ves ve tiene tienen trae traen lleva llevan en y de por cada una uno la las el los "
+    "are is there do does you see have has in and of per each every one the".split()
+)
+# That their number was not it, and to look again: «casi», «no son 16», «mira otra vez».
+_NOT_THAT_ONE = re.compile(
+    r"\b(?:casi|almost|not quite)\b(?= *[.,:;!])"
+    r"|\b(?:otra vez|una vez mas|once more|one more time)\b"
+    r"|\b(?:no (?:son|es|hay)|dijiste|contaste|te (?:dio|da|salio|sale)|not|"
+    r"you (?:said|got|counted)) \d+\b"
+)
+
+
+# «5 filas con 3 sillas», which may be 3 in all until the tutor asks how many in each.
+_NOT_SAID_OF_EACH = {
+    language: (
+        re.compile(
+            rf"(\b\d+ {_GROUP[language]} {has} \d+ [a-z]{{3,}}"
+            r"(?: (?!cada|each)[a-z]{3,})?)(?= ?[,.;:])"
+        ),
+        each,
+    )
+    for language, has, each in (("es", "con", "cada una"), ("en", "with", "each"))
+}
+
+
+def sent_back(
+    said: Sequence[tuple[bool | None, str]], language: str
+) -> tuple[str, tuple[int, int]] | None:
+    """What the tutor told of the groups and their product, when its last question in ``said``,
+    the conversation in order, sends the student back to the two parts of it: «¿cuántas filas
+    hay y cuántas fichas en cada una?». The total may be their answer to that too. None for
+    any other question, and when the groups may be others since they were told."""
+    if language not in _GROUP:
+        return None
+    alone, each = _NOT_SAID_OF_EACH[language]
+    story, product, back, lines = "", None, False, []
+    for own, words in (*said, (True, "")):
+        if not own:
+            lines.append(words)
+        elif lines:
+            text, lines = "\n".join(lines), []
+            back = product is not None and _asks_both_parts(text, story, product, language)
+            if back:
+                story = f"{story}\n{text}"
+                continue
+            story, product = text, asked_still(text, product, language)
+            if product is None:
+                told = answers.in_digits(_aloud(text), language)[0]
+                product = asked(alone.sub(rf"\1 {each}", told), language)
+    return (story, product) if back and product is not None else None
+
+
+def _asks_both_parts(text: str, story: str, product: tuple[int, int], language: str) -> bool:
+    """Whether ``text`` asks how many of the groups of ``story`` there are and how many in
+    each, and nothing else, with no number that is not theirs."""
+    said = " ".join(answers.in_digits(_aloud(text), language)[0].split())
+    said = _NOT_THAT_ONE.sub(" ", said)
+    asks = [at.end() for at in _HOW_MANY.finditer(said)]
+    end = said.rfind("?")
+    if len(asks) != 2 or end < asks[1] or re.search(r"\w", said[end:]) or changes(said):
+        return False
+    numbers = {int(number) for number in re.findall(r"\d+", said)}
+    parts = said[asks[0] : asks[1]], said[asks[1] : end]
+    if "?" in parts[1]:
+        return False
+    named = {answers.stem(word) for word in re.findall(r"[a-z]+", _aloud(story))}
+    words = {*re.findall(r"[a-z]+", " ".join(parts))} - _ASKS_WHAT_IS_THERE
+    if not {answers.stem(word) for word in words - {"cuantas", "cuantos", "how", "many"}} <= named:
+        return False
+    groups = re.compile(rf" ({_GROUP[language]})\b")
+    each = re.compile(rf"\b{_IN_EACH[language]}\b")
+    return numbers <= {*product} and any(
+        (found := groups.match(many)) is not None
+        and answers.stem(found[1]) in named
+        and each.search(size) is not None
+        for many, size in (parts, parts[::-1])
+    )
+
+
+def names_groups(word: str, language: str) -> bool:
+    """Whether ``word`` is one for groups: «filas», "boxes"."""
+    return re.fullmatch(_GROUP[language], plain(word)) is not None
+
+
 def says(text: str, product: str, result: str) -> bool:
     """Whether ``text``, in digits, says that the groups of ``product`` come to ``result``:
     «5 filas de 12 son 72», "5 rows of 12 make 72"."""
@@ -374,7 +632,7 @@ def says(text: str, product: str, result: str) -> bool:
     come_to = r"(?:son|es|hay|hacen|dan|da|are|is|make|makes|give|gives)"
     return (
         re.search(
-            rf"\b{many} (?:{_GROUP['es']}|{_GROUP['en']}) (?:de|con|of|with) {size}\b"
+            rf"\b{many} (?:{_GROUP['es']}|{_GROUP['en']}|lados|sides) (?:de|con|of|with) {size}\b"
             rf"(?: [a-z]+){{0,3}},? {come_to} {re.escape(result)}(?![\d.,/]*\d)",
             plain(text),
         )

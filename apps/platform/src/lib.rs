@@ -49,6 +49,7 @@ pub mod supervisor;
 pub mod surface;
 pub mod teacher;
 pub mod team;
+mod trying;
 pub mod tutor_voice;
 pub mod typed;
 pub mod unsubscribe;

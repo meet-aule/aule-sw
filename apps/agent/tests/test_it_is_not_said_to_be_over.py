@@ -31,6 +31,39 @@ OVER = [
     "La sesión ya se cerró, ¿qué quieres hacer?",
     "Claro, pero ya cerramos la sesión de hoy.",
 ]
+# Or that it ends now, or is put off: said for turns on end to who never asked to stop.
+ENDS_NOW = [
+    "La sesión se cierra aquí.",
+    "Esta sesión termina aquí.",
+    "Aquí termina la sesión de hoy.",
+    "La clase se acaba por ahora.",
+    "Lo dejamos aquí.",
+    "Las fracciones las dejamos aquí.",
+    "Dejamos las fracciones aquí por hoy.",
+    "Las fracciones las retomamos otro día.",
+    "Lo retomamos mañana.",
+    "Otro día retomamos la comparación.",
+    "Retomaremos las fracciones en otra sesión.",
+    "Hoy dominaste el promedio.",
+    "The session ends here.",
+    "This session ends here.",
+    "Our lesson stops here for now.",
+    "The session is closing now.",
+    "We'll leave it here.",
+    "We'll come back to fractions another day.",
+    "We can return to fractions tomorrow.",
+    "Another day we'll come back to them.",
+    "Today you mastered averages.",
+    "Las fracciones las retomamos en otro momento, con calma.",
+    "Las fracciones las retomamos luego.",
+    "Las fracciones las retomamos después, con dibujos.",
+    "Por ahora lo dejamos; las fracciones las retomamos más tarde.",
+    "Las fracciones quedan para otro día.",
+    "Las fracciones las dejamos para otro momento.",
+    "Seguimos luego.",
+    "We'll come back to fractions later.",
+    "We'll come back to fractions another time.",
+]
 REVIEW_OVER = [
     "El repaso de hoy ya está completo.",
     "Ya terminamos el repaso.",
@@ -39,6 +72,31 @@ REVIEW_OVER = [
     "We have finished the review.",
 ]
 NOT_OVER = [
+    # Of a figure, a story or a shop, or to take up now.
+    "El segmento termina aquí.",
+    "El cuento se acaba aquí. ¿Qué pasó antes?",
+    "La tienda se cierra a las 8.",
+    "La figura se cierra aquí, con tres lados.",
+    "Dejamos el 3 aquí y sumamos el 4.",
+    "Retomamos las fracciones: ¿cuánto falta?",
+    "Volvemos a la pregunta 4.",
+    "Otro día Ana compró 3 panes.",
+    "Ana volvió al mercado otro día.",
+    "The line ends here.",
+    "The shop closes at 8.",
+    "Let's come back to question 4.",
+    "Another day, Ana bought 3 apples.",
+    "Ana came back another day with 3 more.",
+    # Later in this session, or of how many are left.
+    "Primero la suma, y después volvemos a la resta.",
+    "Ahora retomamos la pregunta 9.",
+    "Te lo dejo para después de este ejercicio.",
+    "La retomamos después de este ejercicio.",
+    "Esa la retomamos luego; ahora mira la pregunta 5.",
+    "Ana come dos y las demás quedan para mañana.",
+    "¿Cuántas galletas quedan para otro día?",
+    "First this one, and we'll come back to it later.",
+    "Later, Ana came back to the shop.",
     # Still to come, or not so.
     "El resumen se envía al final de la sesión.",
     "La sesión todavía no se cerró.",
@@ -62,7 +120,7 @@ NOT_OVER = [
 
 # Regression: #1039. Asked for other work, the tutor said that the session was closed.
 def test_what_is_said_to_be_over_is_left_out_and_nothing_else():
-    assert [said for said in OVER if closing.without(said)] == []
+    assert [said for said in OVER + ENDS_NOW if closing.without(said)] == []
     assert [said for said in NOT_OVER + REVIEW_OVER if closing.without(said) is not said] == []
     assert [said for said in REVIEW_OVER if closing.without_the_review_over(said)] == []
     others = NOT_OVER + OVER

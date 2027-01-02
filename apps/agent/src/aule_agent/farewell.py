@@ -208,10 +208,12 @@ STOPS = re.compile(
     r"|profe|porfa|j[aeij]+|now|here|today|for|please|yet|any ?more|because|but|then|thanks|thank"
     r"|haha|lol)\b|$)"
 )
-# Or they do in words that a lost comma turns round: «no, quiero seguir».
+# Or they do in words that a lost comma turns round: «no, quiero seguir». Not of one question
+# alone: «no quiero seguir con esta pregunta».
 NOT_NOW = r"\bno (?:me puedo ir|puedo irme) ya\b"
 MAY_STOP = re.compile(
-    r"\bno quiero (?:mas|seguir|continuar)\b|\btengo que ir(?:me)?\b|\bhave to go$"
+    r"\bno quiero (?:mas|seguir|continuar)\b(?! con (?:(?:esta|esa)(?: pregunta)?$|la pregunta\b"
+    r"|(?:este|ese|el) (?:ejercicio|problema)\b))|\btengo que ir(?:me)?\b|\bhave to go$"
     rf"|{NOT_NOW}"
 )
 GOES_ON = re.compile(

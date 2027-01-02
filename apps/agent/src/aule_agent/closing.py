@@ -142,8 +142,18 @@ _AND_NO_MORE = (
     rf"(?:{_FOR_THEM}|{_BY_NOW}| (?:aqui|here|por hoy|for today))*"
     r"(?= *(?:[,.;:!?…)»\"]|$)| (?:y|pero|asi|and|but|so)\b)"
 )
+# Or that it ends now: «la sesión se cierra aquí», "this session ends here".
+_ENDS = (
+    r"(?:(?:se )?(?:cierra|termina|acaba|finaliza)|(?:is )?(?:ending|closing|ends|closes|stops"
+    r"|finishes))"
+)
+_HERE = r"(?:aqui|ahora|ya|por ahora|por hoy|here|now|for now|for today)"
+_SESSION_ENDS = (
+    rf"(?:{_OURS} {_SESSION}{_ITS_DAY}? {_ENDS}"
+    rf"|{_HERE} {_ENDS} {_OURS} {_SESSION}{_ITS_DAY}?)(?: {_HERE})*"
+)
 _ALREADY_OVER = re.compile(
-    rf"\b(?:{_SESSION_OVER}|{_SUMMARY_OVER}|{_ITS_SUMMARY_OVER}){_AND_NO_MORE}"
+    rf"\b(?:{_SESSION_OVER}|{_SUMMARY_OVER}|{_ITS_SUMMARY_OVER}|{_SESSION_ENDS}){_AND_NO_MORE}"
 )
 _REVIEW_ALREADY_OVER = re.compile(rf"\b{_REVIEW_OVER}{_AND_NO_MORE}")
 # «La sesión no se cerró», «cuando la sesión ya terminó».
@@ -152,10 +162,51 @@ _NOT_SO = re.compile(
     r"|after|before|whether)|n t)(?: (?:que|ya|se|have|has|we|i|it))* $"
 )
 
+# The work left where it is, or put off to another day: «las fracciones las retomamos otro
+# día». Not «dejamos el 3 aquí y sumamos el 4», nor what somebody else did another day.
+_ANOTHER_DAY = (
+    r"(?:otr[oa] (?:dia|momento|sesion|clase)|manana|another (?:day|time|session|lesson)|tomorrow"
+    r"|some other (?:day|time))"
+)
+_TAKEN_UP = (
+    r"(?:retom(?:amos|aremos|emos)|volvemos a|volveremos a|seguimos|seguiremos|continuamos"
+    r"|continuaremos|(?:we (?:can |will |ll )?|let s )(?:come back to|return to|get back to"
+    r"|pick up|go on with|continue))"
+)
+_PUTS_OFF = re.compile(
+    rf"\b(?:{_TAKEN_UP}\b[^.!?,;:]*\b{_ANOTHER_DAY}|{_ANOTHER_DAY},? (?:las? |los? )?{_TAKEN_UP})\b"
+    r"|\b(?:dejamos|we (?:can |will |ll )?leave)\b(?: (?!y\b|and\b)[^\W\d]+){0,4}? (?:aqui|here)"
+    r"(?= *(?:[.;!…]|$)| (?:por|for) )"
+)
+# Or to later, which may be in this session: not «primero la suma, y después volvemos a la
+# resta», nor «esa la retomamos luego; ahora, la 5».
+_LATER = re.compile(
+    r"\bretom(?:amos|aremos|emos)\b[^.!?,;:]*\b(?:luego|despues|mas (?:tarde|adelante))\b(?! de)"
+    r"|\b(?:seguimos|seguiremos|continuamos|continuaremos) (?:luego|despues|mas tarde)"
+    r"(?= *(?:[.,;!…]|$))"
+    r"|\b(?:we (?:can |will |ll )?|let s )(?:come back to|return to|get back to|pick up|continue)\b"
+    r"[^.!?,;:]*\blater\b(?! in\b)"
+)
+# «Las fracciones quedan para otro día». Of a story it tells how many: «come dos y las demás
+# quedan para mañana».
+_SET_ASIDE = re.compile(
+    rf"(?<!que )\b(?:qued(?:a|an|ara|aran)|dej(?:amos|emos))\b(?: [^\W\d]+){{0,4}}? para"
+    rf" {_ANOTHER_DAY}\b"
+)
+_TELLS_HOW_MANY = re.compile(
+    r"\d|\b(?:un[oa]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce"
+    r"|quince|dieci\w+|veint\w+|(?:tre|cuare|cincue|sese|sete|oche|nove)i?nta|cien\w*|mil"
+    r"|mitad|docenas?)\b"
+)
+_NOT_OVER_YET = re.compile(
+    r"\b(?:primero|antes|mientras|first|before|meanwhile)\b|(?<!por )\bahora\b|(?<!for )\bnow\b"
+)
+
 # The day summed up, in the past: «hoy vamos a trabajar fracciones» opens a
 # session and «la pizza de hoy» only names it. A question is never one.
 _DID = (
-    r"(trabajaste|practicaste|aprendiste|descubriste|lograste|repasaste|avanzaste|hiciste|viste"
+    r"(trabajaste|practicaste|aprendiste|dominaste|descubriste|lograste|repasaste|avanzaste"
+    r"|hiciste|viste"
     r"|trabajamos|practicamos|aprendimos|descubrimos|repasamos|avanzamos|hicimos|vimos)"
 )
 _SUMS_UP = re.compile(
@@ -171,7 +222,8 @@ _SUMS_UP = re.compile(
             r"\b(trabajo|esfuerzo|trabajado|hecho) (de )?hoy\b",
             r"\bsigue practicando\b",
             # English.
-            r"\btoday (you|we) (worked|practi[cs]ed|learned|learnt|discovered|saw|did|covered)\b",
+            r"\btoday (you|we) "
+            r"(worked|practi[cs]ed|learned|learnt|mastered|discovered|saw|did|covered)\b",
             r"\bwhat (you|we) (worked on|practi[cs]ed|learned|learnt|did|saw|covered) today\b",
             r"\b(work|job|effort) today\b",
             r"\bkeep practi[cs]ing\b",
@@ -203,7 +255,17 @@ def closes(sentence: str) -> bool:
     read = plain(sentence)
     if _CLOSES.search(read) is not None or _says_it_is(_ALREADY_OVER, sentence):
         return True
-    return "?" not in sentence and _SUMS_UP.search(read) is not None
+    words = " ".join(read.replace("’", " ").replace("'", " ").split())
+    if _PUTS_OFF.search(words) is not None:
+        return True
+    if "?" in sentence:
+        return False
+    if _NOT_OVER_YET.search(words) is None:
+        if _LATER.search(words) is not None:
+            return True
+        if _SET_ASIDE.search(words) and _TELLS_HOW_MANY.search(words) is None:
+            return True
+    return _SUMS_UP.search(read) is not None
 
 
 def without_the_review_over(reply: str) -> str:

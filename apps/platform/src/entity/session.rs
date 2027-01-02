@@ -46,6 +46,9 @@ pub struct Model {
     pub not_trying_streak: i32,
     #[sea_orm(column_type = "Text")]
     pub stop_step: Option<String>,
+    /// The last turn when the student had heard the warning that they are not
+    /// working. None until the agent says it was heard.
+    pub warned_after: Option<i32>,
     pub child_turns: Option<i32>,
     pub tutor_turns: Option<i32>,
     pub child_chars: Option<i32>,

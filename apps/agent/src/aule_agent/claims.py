@@ -1855,10 +1855,25 @@ def of_a_product(
 # the way may be where their count is.
 _GIVES_A_TOTAL = re.compile(
     r"\b(?:son|es|hay|dan?|dio|sal\w+|total|tod[oa]s?|respuesta|resultado|s|are|is|got|makes?|"
-    r"all|altogether|answer)\b"
+    r"all|altogether|answer|perimetro|perimeter|mide|measures|suman)\b"
 )
 # «La 3» is a question of the page, «de 12 en 12» how they count, and −7 another number.
 _NO_TOTAL_AFTER = re.compile(r"(?:\b(?:el|la|los|las|de|en|al?|the|of|in|by|to)|[-−])\s*$")
+
+
+# The two parts told before their total: «hay 3 filas y 4 fichas en cada una: …».
+_THE_PARTS = {
+    language: re.compile(
+        rf"\W*(?:(?:{has}) )?(?P<one>\d+)(?P<its>(?: (?!{both}\b)[^\W\d_]+){{0,3}}),? {both}"
+        rf"(?: (?:{has}))?(?: [^\W\d_]+)? (?P<other>\d+)(?P<others>(?: [^\W\d_]+){{0,5}})"
+        r"\s*[,.:;]\s*",
+        re.IGNORECASE,
+    )
+    for language, has, both in (
+        ("es", "son|hay|tiene|tienen|veo", "(?:y|con|de)"),
+        ("en", "there are|there['’]s|it['’]s|i see|they have", "(?:and|with|of)"),
+    )
+}
 
 
 def total_of_groups(words: str, product: tuple[int, int], asked: str, language: str) -> Checked:
@@ -1869,12 +1884,17 @@ def total_of_groups(words: str, product: tuple[int, int], asked: str, language: 
     may be where their count is. Nothing for what is no total: a step, how many groups there
     are, one of another number of things, or one beside a word that is not known here."""
     said = plain(_BECAUSE.sub(";", answers.in_digits(_IS_IT_SO.sub(".", words), language)[0]))
+    said = re.sub(r"(?<=\d)(?=[cdkm]?m\b)", " ", said)
     doubts = equal_groups.in_doubt(said)
     read = _read(equal_groups.without_doubts(re.sub(r"[¿?]", ";", said)), language)
-    if not read.items or not all(re.fullmatch(r"[1-9]\d*", item.key) for item in read.items):
+    if (
+        not read.items
+        or read.items[-1].operation
+        or not all(re.fullmatch(r"[1-9]\d*(?:\+[1-9]\d*)*", item.key) for item in read.items)
+    ):
         return Checked()
     worth, number, text = product[0] * product[1], read.items[-1], read.text
-    numbers = [int(item.key) for item in read.items]
+    numbers = [int(one) for item in read.items for one in item.key.split("+")]
     last = numbers[-1]
     again = len(numbers) > 1 and last == numbers[-2]
     way = numbers[: -2 if again else -1]
@@ -1885,16 +1905,24 @@ def total_of_groups(words: str, product: tuple[int, int], asked: str, language: 
         all(one % step == 0 for one in way) for step in product
     )
     counted = {stem(word) for word in re.findall(r"[a-z]+", plain(asked))}
+    also = frozenset({"mi", "my"})
+    if isinstance(product, equal_groups.Sides):
+        counted, also = equal_groups.names_of_unit(product), also | equal_groups.SAYS_OF_SIDES
+        if re.match(r"\s*(?:lados?|sides?)\b", text[number.end :]):
+            return Checked()
+    goes_on = bool(way) and not counts and _goes_on_adding(numbers, product)
     if (
         last in product
-        or (way and not counts and not adds)
+        or (way and not counts and not adds and not goes_on)
+        # «3 y 3 son 6, y 6 y 3 son 9» is where their sums are yet.
+        or (goes_on and not again and last < worth)
         or _NO_TOTAL_AFTER.search(text[: number.start])
         or number.value in _denied(text) | answers.not_exactly(words, language)
         or equal_groups.still_counting(text)
         or equal_groups.of_others(text)
         or equal_groups.takes_back(text[number.end :])
         or equal_groups.counts_the_groups(text, number.shown, language)
-        or not _given_as_it_is(text, number, read.items, counted, language, frozenset({"mi", "my"}))
+        or not _given_as_it_is(text, number, read.items, counted, language, also)
     ):
         return Checked()
     found = answered(number.shown, f"{product[0]} × {product[1]}")
@@ -1905,6 +1933,54 @@ def total_of_groups(words: str, product: tuple[int, int], asked: str, language: 
         return found
     # A count that stops before the total is not over.
     return Checked() if way and not again and last < worth else Checked(last=number.shown)
+
+
+def _goes_on_adding(numbers: Sequence[int], product: tuple[int, int]) -> bool:
+    """Whether ``numbers`` are sums that go on each from what the one before came to, and end
+    in the last: 3, 3, 6, 6, 3, 9, 9, of «3 y 3 son 6, y 6 y 3 son 9. son 9». They begin with
+    one of the equal groups of ``product`` and add some more. What each came to need not be
+    said again: «y 3 son 9»."""
+    so_far, at, added = numbers[0], 1, [numbers[0]]
+    while True:
+        again = len(added) > 1 and numbers[at : at + 1] == [so_far]
+        for start in (at + 1, at) if again else (at,):
+            more = numbers[start : start + 2]
+            if len(more) == 2 and so_far + more[0] == more[1]:
+                so_far, at = more[1], start + 2
+                added.append(more[0])
+                break
+        else:
+            break
+    groups = added[0] in product and any(all(one % step == 0 for one in added) for step in product)
+    return len(added) > 1 and groups and list(numbers[at:]) in ([], [so_far])
+
+
+def leaves_the_total(checked: Checked) -> bool:
+    """Whether what ``checked`` a turn leaves the total of some groups to be read in it: it
+    found nothing, or only right sums and then another number given for the answer."""
+    right = all(fact.right for fact in checked.facts)
+    return not checked.unsure and right and (not checked.facts or bool(checked.last))
+
+
+def total_after_all(words: str, product: tuple[int, int], asked: str, language: str) -> Checked:
+    """The right total of the ``product`` in a turn, when the tutor ``asked`` for the two parts
+    of it (``equal_groups.sent_back``): «4, 8, 12, son 12», «3 filas y 4 fichas: 4, 8, 12, son
+    12». Nothing for any other number, which may be their answer to one of the parts, nor when
+    the parts are told the other way round, or it is not plain which is which."""
+    text = answers.in_digits(words, language)[0]
+    parts = _THE_PARTS[language].match(text)
+    if parts and sorted((int(parts["one"]), int(parts["other"]))) == sorted(product):
+        told = ((int(parts["one"]), parts["its"]), (int(parts["other"]), parts["others"]))
+        groups = [
+            number
+            for number, beside in told
+            if beside and equal_groups.names_groups(beside.split()[0], language)
+        ]
+        if groups != [product[0]]:
+            return Checked()
+        text = text[parts.end() :]
+    found = total_of_groups(text, product, asked, language)
+    return found if found.right else Checked()
 
 
 def _another_result(
@@ -1939,6 +2015,7 @@ def _sums_of(
     if any(begins <= item.start < ends and item.start not in said for item in read.items):
         return None
     known = {stem(word) for word in re.findall(r"[a-z]+", plain(asked))}
+    known |= equal_groups.names_of_unit(product)
     among = read.text[begins:ends]
     if equal_groups.of_others(among) or not all(
         word in _ONLY_ADDS_UP or stem(word) in known for word in re.findall(r"[a-z]+", plain(among))
@@ -2234,6 +2311,14 @@ _ALL_OF_IT = re.compile(
 )
 
 
+def before_it_asks(sentence: str) -> str:
+    """What a sentence tells before the question it ends in; all of it when it asks none."""
+    if "?" not in sentence:
+        return sentence
+    asks = re.search("¿", sentence) or _BEGINS_TO_ASK.search(sentence)
+    return sentence[: asks.start()] if asks else ""
+
+
 def takes(reply: str, said: str, language: str) -> bool:
     """Whether ``reply`` tells the learner that what they ``said`` is right: in
     words («¡Eso es!», «ya te dije que está bien»), or by opening with it as
@@ -2241,10 +2326,7 @@ def takes(reply: str, said: str, language: str) -> bool:
     nor a sentence that denies it or says that they almost have it."""
     given = _numbers(answers.in_digits(said, language)[0])
     for at, sentence in enumerate(SENTENCE.findall(reply)):
-        told = sentence
-        if "?" in sentence:
-            asks = re.search("¿", sentence) or _BEGINS_TO_ASK.search(sentence)
-            told = sentence[: asks.start()] if asks else ""
+        told = before_it_asks(sentence)
         if _DENIES.search(told) or _ALMOST.search(told):
             continue
         if _TAKES_IT.search(_ONLY_GOES_ON.sub(" ", told)):
@@ -2253,6 +2335,51 @@ def takes(reply: str, said: str, language: str) -> bool:
             if given <= _numbers(answers.in_digits(told, language)[0]):
                 return True
     return False
+
+
+# «Casi» as what is said of an answer: not «ya casi terminamos» nor «casi todos».
+_ALMOST_IT = re.compile(
+    r"(?:^|[.!?…])[\s¡¿]*(?:(?:pero|but|uy|ay|oh|ah|m+|hm+)\b\W*)?"
+    r"(?:casi(?:\W+casi)?|almost|(?:so\s+)?close|not\s+quite)"
+    r"(?=\s*(?:[,.:;!…]|$)|\s+(?:l[oa]\s+tienes|aciertas|correct[oa]?|bien|perfect[oa]?|"
+    r"exact[oa]?|got|right|had)\b)",
+    re.IGNORECASE,
+)
+# What a right answer may still leave: more of the problem, or what the number is of.
+_LEFT_OF_IT = re.compile(
+    r"\b(?:faltan?|quedan?|pasos?|partes?|unidad(?:es)?|left|missing|still|steps?|parts?|units?|"
+    r"\d+\s+(?:qu[eé]|(?:of\s+)?what))\b",
+    re.IGNORECASE,
+)
+_GOES_ON_WITH_IT = re.compile(
+    r"\b(?:ahora|luego|despu[eé]s|siguiente|now|then|next)\b", re.IGNORECASE
+)
+_ONCE_MORE = re.compile(
+    r"\b(?:otra\s+vez|de\s+nuevo|vuelve\s+a|revis\w+|repas\w+|again|check|recount)\b",
+    re.IGNORECASE,
+)
+
+
+def almost(reply: str, said: str, words: str, language: str) -> bool:
+    """Whether ``reply`` says «casi» of what they ``said`` in ``words``, which is right, beside
+    the praise of it or not: «¡Muy bien contado! Casi: mira otra vez las filas.». Not when it
+    may be so: more of the problem is left, or the number is of something else than they say."""
+    found = _ALMOST_IT.search(reply)
+    if found is None:
+        return False
+    after = reply[found.start() :]
+    goes_on = _GOES_ON_WITH_IT.search(after) and not _ONCE_MORE.search(after)
+    if _LEFT_OF_IT.search(after) or goes_on:
+        return False
+    number = re.search(r"\d+(?:[.,/]\d+)*", answers.in_digits(said, language)[0])
+    if number is None:
+        return True
+    beside = re.compile(rf"(?<![\d.,/]){re.escape(number[0])} ([^\W\d_]{{3,}})")
+    theirs, ours = (
+        {answers.stem(word) for word in beside.findall(answers.in_digits(text, language)[0])}
+        for text in (words, after)
+    )
+    return not theirs or not ours or not theirs.isdisjoint(ours)
 
 
 def refuses(reply: str) -> bool:
@@ -2318,8 +2445,12 @@ def slips(
             checked = check(words, theirs, tutors, language, since=since)
         if not (checked.facts or checked.unsure):
             checked = replace(checked, facts=_beside_its_result(words, language))
-        if product is not None and not (checked.facts or checked.unsure or exam):
-            checked = total_of_groups(words, product, asked, language)
+        if product is not None and leaves_the_total(checked) and not exam:
+            total = total_of_groups(words, product, asked, language)
+            checked = total if total.facts or not checked.facts else checked
+        elif not (product or checked.facts or checked.unsure or exam):
+            if back := equal_groups.sent_back(said[:at], language):
+                checked = total_after_all(words, back[1], back[0], language)
         right = [fact for fact in checked.facts if fact.right]
         results = {answers.value(fact.said) for fact in right}
         kinds = {_kind(fact.expression) for fact in right}
@@ -2421,6 +2552,12 @@ def approves(sentence: str, reply: str, slips: Sequence[Slip], language: str) ->
             return one
         if any(_approved_in(part, one, language) for part in _parts(told)):
             return one
+        # «Tu suma es correcta: 4 más 5 son 9, no 8»: of that sum, whatever comes after.
+        praised, colon, after = told.partition(":")
+        if colon and _approved_in(praised, one, language):
+            worth = answers.value(one.expression)
+            if all(item.value == worth for item in _read(after, language).items if item.operation):
+                return one
     return None
 
 
@@ -2449,8 +2586,9 @@ _NUMBER_TOLD = re.compile(
     rf"(?:(?:(?!si )(?P<praised>{_WELL_DONE})|(?P<cheered>{_ONLY_CHEERED})|{_BESIDE_IT_ALL}) )?"
     # As the result; as how many there are, which may begin something else; and told back.
     r"(?:(?:(?P<says>(?:en total )?(?:son|es|da|dan|salen?)|"
-    r"(?:la respuesta|el (?:total|resultado)) es|(?:it|they|that)(?: is| are|['’](?:s|re))|"
-    r"(?:that |it )?makes|the (?:answer|total) is)"
+    r"(?:la respuesta|el (?:total|resultado)) es|(?:el|su) per[ií]metro (?:es|mide)(?: de)?|"
+    r"(?:it|they|that)(?: is| are|['’](?:s|re))|(?:that |it )?makes|"
+    r"(?:the|its) (?:answer|total|perimeter) is)"
     r"|(?:en total )?hay|there (?:are|is)|there['’]s|ten[eé]mos|tienes|we have|you have"
     r"|te (?:sali[oó]|salieron|sale|dio|dieron|da)|llegaste a|you got|you made) )?"
     r"(?:us\$ ?|s/\.? ?|\$ ?)?(?P<number>\d+(?:[.,/]\d+)?)"
@@ -2458,6 +2596,7 @@ _NUMBER_TOLD = re.compile(
     r"minus|times|veces|bajo|below|negativ[oa]|negative|y|o|and|or|casi|almost)\b)"
     r"(?P<counted>[^\W\d_]+))?"
     r"(?: (?:en total|in all|in total|total|altogether))?"
+    r"(?P<named> (?:es|is) (?:el|la|su|the|its) (?:per[ií]metro|perimeter|total|respuesta|answer))?"
     rf"(?: (?P<after>{_WELL_DONE}|{_ONLY_CHEERED}))?",
     re.IGNORECASE,
 )
@@ -2527,7 +2666,7 @@ def _cheers_for(told: str, sentence: str, reply: str, slip: Slip, language: str)
     ):
         return True
     return (
-        (found["says"] is not None or (cheered and " " not in parts[after - 1]))
+        (found["says"] or found["named"] or (cheered and " " not in parts[after - 1]))
         # «Son 3 filas, no 4»: of what was told, and not their result.
         and not (slip.known and found["counted"])
         and not any(_NOT_THAT.search(part) for part in rest)
