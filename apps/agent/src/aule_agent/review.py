@@ -657,7 +657,7 @@ class Review:
             if to_a_line:
                 return now
             # Code's own words are of the question, whatever numbers they have.
-            if not self.coded and now._is_over_its_own(drawn, since, language):
+            if not self.coded and now.is_over_its_own(drawn, since, language):
                 return replace(now, answers_another=True, over_its_own=True)
             told = _told_as_it_asked(since, language)
             another = not self.coded and now._is_another(told, language)
@@ -723,7 +723,7 @@ class Review:
         again = not question.numbers or (gives and gives <= told)
         return not again and not told <= known | {"1"}
 
-    def _is_over_its_own(
+    def is_over_its_own(
         self, drawn: Mapping[str, object] | None, since: str, language: str
     ) -> bool:
         """Whether what the tutor asked last is of ``drawn``, the drawing up, and that one is

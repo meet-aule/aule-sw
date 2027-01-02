@@ -12,6 +12,7 @@ Pure: no IO, and nothing here logs.
 import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from typing import Any
 
 from . import answers, asking, depiction, equal_groups
 from .closing import plain
@@ -51,6 +52,7 @@ _IN_THEM = re.compile(
     r"(?!(?:filas?|hileras?|columnas?|grupos?|rows?|columns?|groups?)\b)(?P<thing>[a-z]{4,})"
 )
 _COLUMNS = re.compile(r"(?:columnas?|columns?)")
+_ROWS = re.compile(r"(?:filas?|hileras?|rows?)")
 _NUMBERS = re.compile(r"\d+(?:[.,/]\d+)*")
 
 
@@ -76,6 +78,32 @@ def total(drawing: Mapping[str, object] | None) -> int | None:
         return rows * columns if type(rows) is int and type(columns) is int else None
     groups = _groups(drawing)
     return sum(count for count, _ in groups) if groups else None
+
+
+def has_them(drawn: tuple[int, int], told: tuple[int, int]) -> bool:
+    """Whether a drawing of the groups ``drawn`` shows as many as those ``told``, however they
+    are put: 2 groups of 12, for 4 boxes of 6."""
+    return drawn[0] * drawn[1] == told[0] * told[1]
+
+
+def has_part(drawn: tuple[int, int], told: tuple[int, int]) -> bool:
+    """Whether the groups ``told`` may be some of those ``drawn``: 2 rows of 7, or 4 rows of 5,
+    with 4 rows of 7 up."""
+    common = Counter(drawn) & Counter(told)
+    return common.total() == 1 and sum(told) < sum(drawn)
+
+
+def put(told: equal_groups.Told, over: Mapping[str, object] | None) -> dict[str, Any] | None:
+    """The drawing of the groups ``told`` in the place of ``over``, one of other groups, and as
+    it has them: rows of dots, or counters apart. None over anything else."""
+    if over is None or product(over) is None:
+        return None
+    many, size = told.many, told.size
+    if _COLUMNS.fullmatch(told.group):
+        return {"kind": "dot_array", "rows": size, "columns": many}
+    if over.get("kind") == "counters" and not _ROWS.fullmatch(told.group):
+        return {"kind": "counters", "groups": [{"count": size} for _ in range(many)]}
+    return {"kind": "dot_array", "rows": many, "columns": size}
 
 
 def _groups(drawing: Mapping[str, object] | None) -> list[tuple[int, str]]:

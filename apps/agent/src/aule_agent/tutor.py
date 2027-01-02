@@ -3217,7 +3217,7 @@ class Tutor(Agent):
                 self._goes_back_to_the_exam(turn, said, left=left)
                 or self._goes_back_to_the_chart(turn, said)
                 or (
-                    not self._board_is_kept(turn, left=left)
+                    not self._board_is_kept(turn, said, left=left)
                     and self._goes_with(turn, said, left=left)
                 )
             )
@@ -3244,12 +3244,13 @@ class Tutor(Agent):
             self._still_on = up
         return heads == "away"
 
-    def _board_is_kept(self, turn: _Turn, *, left: bool = False) -> bool:
-        """Whether a reply leaves the board as it is, whatever it asks: what went
-        up for this very turn, and the exam's own drawing while its question is
+    def _board_is_kept(self, turn: _Turn, said: str, *, left: bool = False) -> bool:
+        """Whether the reply ``said`` leaves the board as it is, whatever it asks: what
+        went up for this very turn, and the exam's own drawing while its question is
         still to be answered or code goes on with it. Not one ``left`` behind, but
-        under a question still open that has its own."""
+        under a question still open that has its own, nor one of the tutor's own."""
         owed, review = self._owed, self._review
+        up = self._drawn if owed is None else owed.drawn
         return (
             self._board is None
             or self._engine is not None
@@ -3262,7 +3263,20 @@ class Tutor(Agent):
                 and not review.done
                 and (not review.reached or review.its_own(self._drawn))
                 and not (left and review.open_drawing is None)
+                and not self._is_the_tutors_own(up, said)
             )
+        )
+
+    def _is_the_tutors_own(self, drawn: Mapping[str, object] | None, said: str) -> bool:
+        """Whether a drawing up over the exam is of no question of it, nor helps with the
+        one at hand, and the reply ``said`` does not go back to that one
+        (``Review.is_over_its_own``)."""
+        review, language = self._review, self._language
+        return (
+            review is not None
+            and drawn is not None
+            and not review.is_behind(drawn, language)
+            and review.is_over_its_own(drawn, said, language)
         )
 
     def _goes_back_to_the_exam(self, turn: _Turn, said: str, *, left: bool = False) -> bool:
