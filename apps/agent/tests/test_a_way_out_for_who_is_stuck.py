@@ -29,7 +29,14 @@ from test_written import (  # noqa: F401
 from aule_agent.farewell import speaks_of_stopping
 from aule_agent.next_step import LINES, WAYS_OUT, chooses
 from aule_agent.replies import REPLIES
-from aule_agent.review import LEFT_TOO, NOT_THAT_ONE, SOLVED, Question, Review
+from aule_agent.review import (
+    LEFT_TOO,
+    NOT_THAT_ONE,
+    OFFER_AGAIN_AFTER,
+    SOLVED,
+    Question,
+    Review,
+)
 from aule_agent.tutor import (
     NOT_ENDED,
     SESSION_CLOSING,
@@ -46,8 +53,16 @@ HINTED = replace(GREATER, written=Written({}, HINT))
 SAME = "3/8, porque 8 es más que 4"
 # A reply that gives nothing away, and asks for no number.
 TRIES = "Imagina dos tortas iguales. ¿Cuál tiene las tajadas más grandes?"
+# And others: who is stuck is not told the same twice running.
+OTHERS = (
+    "Dibuja las dos tortas. ¿Qué tajada es más chica?",
+    "Corta una más veces que la otra. ¿Dónde te toca más?",
+    "Compara una tajada de cada una. ¿Son iguales?",
+)
+WAYS = itertools.cycle((TRIES, *OTHERS))
 OFFER = "¿Dejamos esta por ahora y vamos con la pregunta 5?"
 OR_ELSE = "¿Dejamos esta por ahora y vamos con otra cosa?"
+OFFER_NOW = "¿Y si pasamos a la pregunta 5 y dejamos esta por ahora?"
 LEAVES = "Dejemos esta por ahora."
 WHAT_NOW = {"es": "¿Qué quieres practicar ahora?", "en": "What do you want to practice now?"}
 GOES_ON = ToolResult(SESSION_GOES_ON, reply_required=False)
@@ -95,6 +110,12 @@ async def only_ends(tutor, said, language="es"):
     return await replying(tutor, Model(*[GOODBYE[language]] * 2), said)
 
 
+async def tries(tutor, said):
+    """A turn that the model answers, each time in another way."""
+    reply = next(WAYS)
+    assert await hears(tutor, said, reply) == reply
+
+
 # --- counted by what the student does --------------------------------------------------
 
 
@@ -113,7 +134,7 @@ async def test_wrong_turn_after_turn_they_hear_the_lines_in_order(turns):
 
     assert await hears(tutor, turns[0]) == HINT
     for said in turns[1:4]:
-        assert await hears(tutor, said, TRIES) == TRIES
+        await tries(tutor, said)
     assert await hears(tutor, turns[4]) == IN_PARTS
     assert await hears(tutor, turns[5]) == OFFER
     assert page.drawn == [] and tutor._review.at == 0
@@ -124,7 +145,7 @@ async def test_wrong_turn_after_turn_they_hear_the_lines_in_order(turns):
 async def test_a_question_with_nothing_written_has_a_way_out_too():
     tutor, page, _ = over(GREATER, CAKE)
     for _ in range(4):
-        assert await hears(tutor, SAME, TRIES) == TRIES
+        await tries(tutor, SAME)
     assert await hears(tutor, SAME) == IN_PARTS
     assert await hears(tutor, SAME) == OFFER
     assert await hears(tutor, "Sí.") == NEXT_ONE
@@ -137,16 +158,16 @@ async def test_a_hint_they_have_not_heard_comes_first():
     tutor, _, _ = over(replace(GREATER, written=Written({"3/8": own}, HINT)), CAKE)
     assert await hears(tutor, SAME) == own
     for _ in range(3):
-        assert await hears(tutor, SAME, TRIES) == TRIES
+        await tries(tutor, SAME)
     assert await hears(tutor, SAME) == HINT
     assert await hears(tutor, SAME) == IN_PARTS
 
 
 # It answers the exam's question all the same when the tutor asked how many.
 async def test_the_same_answer_to_a_step_counts():
-    step = "¿Qué número va abajo en tres cuartos?"
     tutor, _, _ = over(GREATER, CAKE)
-    for _ in range(4):
+    for which in ("tres cuartos", "tres octavos", "un cuarto", "un octavo"):
+        step = f"¿Qué número va abajo en {which}?"
         assert await hears(tutor, SAME, step) == step
     assert await hears(tutor, SAME) == IN_PARTS
 
@@ -161,14 +182,14 @@ async def test_a_right_step_in_between_starts_the_count_again(told, checked):
     gates = ScriptedGates(*[ALLOW] * 40)
     tutor, _, _ = reviewing(GREATER, CAKE, checker=checker, gates=gates)
     step = "¿En cuántas tajadas cortas la primera?"
-    for said in (TRIES, TRIES, TRIES, step):
+    for said in (*OTHERS, step):
         assert await hears(tutor, SAME, said) == said
     if checked:
         checker.exercise = OpenExercise(8, "2 × 2")
     assert (await hears(tutor, "4", told)).startswith(told)
     checker.exercise = None
     for _ in range(4):
-        assert await hears(tutor, SAME, TRIES) == TRIES
+        await tries(tutor, SAME)
     assert await hears(tutor, SAME) == IN_PARTS
 
 
@@ -186,25 +207,21 @@ async def test_who_is_right_at_each_step_is_never_offered_to_leave():
     assert page.drawn == [] and tutor._review.at == 0
 
 
-# After the offer: a no is taken, and another answer of theirs is no more of the same.
-# To ask for a hint is to say that they do not know.
+# After the offer a no is taken: the model goes on for as many turns, and then they are
+# offered it once more. To ask for a hint is to say that they do not know.
 @pytest.mark.parametrize(
-    ("said", "turns"),
-    [
-        ("No, quiero seguir con esta.", 4),
-        ("Quiero seguir con esta.", 4),
-        ("No.", 4),
-        ("No, dame una pista.", 3),
-    ],
+    "said",
+    ["No, quiero seguir con esta.", "Quiero seguir con esta.", "No.", "No, dame una pista."],
 )
-async def test_who_says_no_to_the_offer_stays_as_long_as_before(said, turns):
+async def test_who_says_no_to_the_offer_stays_and_is_offered_it_again(said):
     tutor, page, _ = over(GREATER, CAKE)
     for _ in range(4):
-        await hears(tutor, SAME, TRIES)
+        await tries(tutor, SAME)
     assert [await hears(tutor, SAME) for _ in range(2)] == [IN_PARTS, OFFER]
-    assert await hears(tutor, said, TRIES) == TRIES
-    for _ in range(turns):
-        assert await hears(tutor, SAME, TRIES) == TRIES
+    await tries(tutor, said)
+    for _ in range(OFFER_AGAIN_AFTER):
+        await tries(tutor, SAME)
+    assert await hears(tutor, SAME) == OFFER_NOW
     assert page.drawn == [] and tutor._review.at == 0
 
 
@@ -229,7 +246,7 @@ async def test_an_end_while_they_are_stuck_goes_straight_to_the_offer():
 # A goodbye that it only says is an end too.
 async def test_a_goodbye_while_they_are_stuck_gives_way_to_the_offer():
     tutor, _, _ = over(GREATER, CAKE)
-    assert await hears(tutor, SAME, TRIES) == TRIES
+    await tries(tutor, SAME)
     assert await hears(tutor, SAME, GOODBYE["es"]) == OFFER
     assert await hears(tutor, "Sí.") == NEXT_ONE
 
@@ -297,7 +314,7 @@ async def test_who_asks_to_leave_the_question_leaves_it_in_that_turn(said):
     # And after the offer, which has just said the first words.
     tutor, page, _ = over(GREATER, CAKE)
     for _ in range(4):
-        await hears(tutor, SAME, TRIES)
+        await tries(tutor, SAME)
     assert [await hears(tutor, SAME) for _ in range(2)] == [IN_PARTS, OFFER]
     assert await hears(tutor, said) == NEXT_ONE
     assert page.drawn == [CAKE.show]
@@ -345,7 +362,7 @@ async def test_the_tutor_goes_back_to_it_only_if_they_ask(asks):
         assert await hears(tutor, "¿Podemos dejar esta?") == f"{LEAVES} {NEXT_ONE}"
     else:
         for _ in range(4):
-            await hears(tutor, SAME, TRIES)
+            await tries(tutor, SAME)
         assert [await hears(tutor, SAME) for _ in range(2)] == [IN_PARTS, OFFER]
         assert await hears(tutor, "Sí.") == NEXT_ONE
 
@@ -508,6 +525,29 @@ async def test_with_nothing_left_it_comes_back_only_if_they_ask(questions, turns
     assert LEFT_TOO.strip() not in tutor._prompt().text
 
 
+# One retry in a turn, whatever it was for: spent on what the tutor had just said, the reply
+# that goes back to the one they left is not said either.
+AGAIN = "Repartir en partes iguales es dar lo mismo a cada uno."
+
+
+@pytest.mark.parametrize("replies", [(AGAIN, OFFERS_IT), (OFFERS_IT, AGAIN)])
+@pytest.mark.parametrize(("questions", "turns"), NOTHING_LEFT)
+async def test_one_retry_is_for_a_repeated_sentence_and_for_going_back(questions, turns, replies):
+    tutor = await with_nothing_left(questions, turns)
+    assert (await hears(tutor, BAGS, AGAIN)).startswith(AGAIN)
+    assert await hears(tutor, "De bolsas.", *replies) == LINES["es"]["theirs"][0]
+
+
+async def test_nor_with_the_exam_still_going_on():
+    tutor, _, _ = over(BOXES, CAKE)
+    assert await hears(tutor, "Dejemos esta.") == f"{LEAVES} {NEXT_ONE}"
+    assert (await hears(tutor, "la torta", AGAIN)).startswith(AGAIN)
+    # The question at hand goes on.
+    for first in (AGAIN, BACK_TO_IT[3]):
+        heard = await hears(tutor, "una torta", first, BACK_TO_IT[3])
+        assert heard in LINES["es"]["open"] and tutor._review.at == 1
+
+
 # Of who left it and had solved all the others, with the session over their exam still open
 # or closed (they were asked whether to stop).
 @pytest.mark.parametrize("closed", [False, True])
@@ -551,7 +591,7 @@ NOT_YET = "Todavía no. Cuenta de 2 en 2. ¿Cuántos hay?"
 )
 async def test_what_answers_a_problem_of_the_tutors_own_is_no_miss(said, reply):
     tutor, page, marked = over(BOXES, CAKE)
-    for line in (TRIES, TRIES, TRIES, LIKE_IT):
+    for line in (*OTHERS, LIKE_IT):
         assert await hears(tutor, "10", line) == line
     assert await hears(tutor, said, reply) == reply
     assert tutor._review.missed == 4 and page.drawn == [] and marked == []
@@ -581,7 +621,7 @@ def test_which_problem_is_of_the_tutors_own(asked, another):
 # An end that the model asks for in such a turn is no reason to offer to leave.
 async def test_no_way_out_is_offered_to_who_answers_the_tutors_own():
     tutor, _, _ = over(BOXES, CAKE)
-    for reply in (TRIES, TRIES, LIKE_IT):
+    for reply in (*OTHERS[:2], LIKE_IT):
         assert await hears(tutor, "10", reply) == reply
     session = Session()
     await spoken(tutor, session, COUNTS)
@@ -592,11 +632,11 @@ async def test_no_way_out_is_offered_to_who_answers_the_tutors_own():
 # problem right, heard «vamos por partes…», and were taken back to the question.
 async def test_a_class_with_a_problem_of_the_tutors_own_goes_on_to_the_next_question():
     tutor, page, marked = over(BOXES, CAKE)
-    for reply in (TRIES, TRIES, TRIES, LIKE_IT):
+    for reply in (*OTHERS, LIKE_IT):
         assert await hears(tutor, "10", reply) == reply
     assert await hears(tutor, COUNTS, WELL_DONE) == WELL_DONE
     for _ in range(4):
-        assert await hears(tutor, "10", TRIES) == TRIES
+        await tries(tutor, "10")
 
     assert await hears(tutor, "No me sale, ¿podemos dejar esta?") == f"{LEAVES} {NEXT_ONE}"
     assert page.drawn == [CAKE.show] and marked == []
@@ -627,7 +667,7 @@ async def test_who_leaves_the_mistake_hears_what_is_right():
 async def test_who_wants_to_stop_still_can_at_once(said, ends):
     tutor, _, _ = over(GREATER, CAKE)
     for _ in range(4):
-        await hears(tutor, SAME, TRIES)
+        await tries(tutor, SAME)
     session = Session()
     await spoken(tutor, session, said)
     assert OFFER not in [line for line, *_ in session.said]

@@ -21,7 +21,7 @@ from test_written import ADDED, CRATES, GENERAL, NEXT_ONE, hears, no_wait  # noq
 
 from aule_agent.board_answers import SENT
 from aule_agent.tutor import SHOWN, SHOWN_WORK, Tutor
-from aule_agent.written import IN_PARTS
+from aule_agent.written import IN_PARTS, SMALLER
 
 BUTTONS = pytest.mark.parametrize("button", ["the board", "a photo"])
 
@@ -92,11 +92,15 @@ async def test_a_yes_to_the_offer_said_after_a_press_puts_the_next_question(butt
 async def test_a_yes_to_what_was_asked_after_a_press_is_none_to_the_offer(button):
     said = (*HINTED, ("10", IN_PARTS, *GIVES), ("10", OFFER, *GIVES))
     tutor, page, _ = await over_the_exam(CRATES, CAKE, said=said)
-    fine = "¿Qué trae cada caja?"
+    fine, another = "¿Qué trae cada caja?", "¿Y cuántas cajas ves?"
 
     assert await presses(tutor, page, button, fine) == fine
 
-    assert await hears(tutor, "Sí.", fine) == fine
+    # They are stuck, and that same question again would take them nowhere.
+    assert await hears(tutor, "Sí.", fine, another) == another
+    assert tutor._review.at == 0
+    # Nor is it one with a model that has nothing else to ask.
+    assert await hears(tutor, "Sí.", another, another) in SMALLER
     assert tutor._review.at == 0
 
 
