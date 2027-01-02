@@ -357,7 +357,9 @@ def test_who_asks_for_no_more_work_is_not(heard):
         ("¿Vamos con otra?", "gracias", "no"),
         ("¿Vamos con otra?", "gracias, no", "no"),
         ("¿Vamos con otra?", "gracias, ya está", "no"),
-        ("¿Vamos con otra?", "gracias, estoy bien", "no"),
+        ("¿Vamos con otra?", "gracias, está bien", "no"),
+        ("¿Vamos con otra?", "gracias, si quieres", "no"),
+        ("¿Vamos con otra?", "gracias, sí, pero mañana", "no"),
         ("Ready for another?", "thanks, I'm good", "no"),
         ("Ready for another?", "I'm done, yes", "no"),
         # A yes does not say which of the two.
