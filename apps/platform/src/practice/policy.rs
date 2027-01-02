@@ -435,8 +435,12 @@ impl Posed {
         match self {
             Self::Arithmetic(exercise) => {
                 let reading = check(exercise, form, said, language);
-                // A wrong number counts only if the learner was answering this exercise.
-                if reading.verdict == Verdict::Incorrect && is_about_something_else(expression, said) {
+                // A wrong number counts only if the learner was answering this exercise, and
+                // «2 a la 7» is no 2.
+                if reading.verdict == Verdict::Incorrect
+                    && (is_about_something_else(expression, said)
+                        || (expression.contains('^') && answers_with_a_power(said)))
+                {
                     Reading { read: None, verdict: Verdict::NotAnAnswer, misconception: None }
                 } else {
                     reading
@@ -488,6 +492,24 @@ mod tests {
             exercise.check(expression, Form::Any, "tres por cuatro es 11", "es").verdict,
             Verdict::Incorrect
         );
+    }
+
+    // Regression: #PRNUM. «Es 2 a la 7» is a step of 5 × 2^8, and no 2.
+    #[test]
+    fn a_power_is_no_wrong_answer_to_an_exercise_with_one() {
+        let verdict = |expression: &str, said: &str| {
+            let exercise = Posed::parse(expression, Notation::SPANISH_SPEECH).unwrap();
+            exercise.check(expression, Form::Any, said, "es").verdict
+        };
+        assert_eq!(verdict("5 × 2^8", "son 1280"), Verdict::Correct);
+        assert_eq!(verdict("5 × 2^8", "1000"), Verdict::Incorrect);
+        assert_ne!(verdict("5 × 2^8", "es 2^7"), Verdict::Incorrect);
+        assert_eq!(verdict("3^2", "3 al cuadrado es 6"), Verdict::Incorrect);
+        // Algebra goes on as it was.
+        assert!(matches!(
+            Posed::parse("(a + 1)^2", Notation::SPANISH_SPEECH),
+            None | Some(Posed::Algebra(_))
+        ));
     }
 
     #[test]
