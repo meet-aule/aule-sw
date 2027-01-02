@@ -1,8 +1,7 @@
 """Every pattern of the package ends soon, whatever it is given. One that has two ways to take
-the same space tries them all when it fails: «3 más 3 más 3…» took four times longer for each
-number, and with fifteen of them the tutor's process stopped and was killed, as nothing else
-runs meanwhile. Each pattern is given here what it repeats, many times, and an end that it does
-not take. Every sentence is invented."""
+the same space tries them all when it fails, and nothing else runs in the process meanwhile: a
+long chain of sums stopped the tutor so (``test_a_long_chain``). Each pattern is given here
+what it repeats, many times, and an end that it does not take."""
 
 import ast
 import builtins
@@ -11,9 +10,7 @@ import inspect
 import pkgutil
 import random
 import re
-import signal
 from collections.abc import Iterator
-from contextlib import contextmanager
 from heapq import nlargest
 from math import inf
 from re import _constants as sre
@@ -21,18 +18,20 @@ from re import _parser as parser
 from time import perf_counter
 
 import pytest
+from test_a_long_chain import TooLong, at_most
 
 import aule_agent
-from aule_agent import answers, claims
+from aule_agent import claims
 
-# What reading one text may take, of this process's own time: the slowest takes a tenth.
-SECONDS = 0.5
-# A text and one twice as long. What takes four times longer with the second grows with the
-# square of the text, and eight times with the cube, in any machine: none may pass this.
+# A text, and one twice as long: as much as a student may type.
 CHARS, TWICE = 250, 500
+# What takes four times longer with the second grows with the square of the text, and eight
+# times with the cube, in any machine. None may pass this.
 TIMES_LONGER = 6
-# What takes less than this with the first is not looked at again, nor told apart.
-A_WHILE = 0.002
+# In less than this nobody waits, however it grows.
+MATTERS = 0.01
+# What is stopped, as it may never end.
+SECONDS = 0.5
 # How many times each thing that a pattern repeats is made up.
 TRIES = 8
 MODULES = [
@@ -42,26 +41,6 @@ MODULES = [
 ]
 # Another pattern, compiled again.
 GIVEN = {"name.pattern", "named.pattern"}
-
-
-class TooLong(Exception):
-    pass
-
-
-@contextmanager
-def at_most(seconds):
-    """Stops what takes longer, a match too: ``re`` looks for signals while it tries."""
-
-    def stop(*_):
-        raise TooLong
-
-    before = signal.signal(signal.SIGVTALRM, stop)
-    signal.setitimer(signal.ITIMER_VIRTUAL, seconds)
-    try:
-        yield
-    finally:
-        signal.setitimer(signal.ITIMER_VIRTUAL, 0)
-        signal.signal(signal.SIGVTALRM, before)
 
 
 # --- the patterns of a module ------------------------------------------------------
@@ -100,7 +79,7 @@ def patterns(module) -> dict[re.Pattern, str]:
             continue
         code = compile(ast.Expression(node.args[0]), module.__name__, "eval")
         for language in ("es", "en"):
-            built = re.compile(eval(code, {}, _Names(module, language)))
+            built = re.compile(eval(code, _Names(module, language)))
             if all(built.pattern != one.pattern for one in found):
                 found[built] = f"line {node.lineno}"
     return found
@@ -201,7 +180,7 @@ def _takes(pattern: re.Pattern, text: str) -> float:
     return perf_counter() - since
 
 
-def too_long(pattern: re.Pattern) -> str:
+def too_long(pattern: re.Pattern, matters: float = MATTERS) -> str:
     """What ``pattern`` takes too long to read, "" when it is nothing: what it repeats, many
     times, and an end that it does not take. All of it once, and the slowest again."""
 
@@ -210,23 +189,22 @@ def too_long(pattern: re.Pattern) -> str:
         text = before + each * (chars // len(each)) + end
         return min(_takes(pattern, text) for _ in range(times))
 
+    def grows(made: tuple[str, str, str]) -> bool:
+        longer = takes(made, TWICE, 5)
+        return longer > matters and longer > TIMES_LONGER * takes(made, CHARS, 5)
+
     slowest: list[tuple[float, tuple[str, str, str]]] = []
     for before, each in repeated(pattern):
         for made in ((before, each, "x"), (before, each, "¬")):
             once = takes(made, CHARS)
             if once == inf:
-                return "{!r}, {!r} many times and {!r}".format(*made)
-            if once > A_WHILE:
-                slowest = nlargest(3, [*slowest, (once, made)])
-    for _, made in slowest:
-        # The best of several, and twice, as another process may take the machine meanwhile.
-        for _ in range(2):
-            once, longer = max(takes(made, CHARS, 5), A_WHILE), takes(made, TWICE, 5)
-            if longer <= TIMES_LONGER * once:
-                break
-        else:
+                return "{!r}, {!r} many times and {!r}: it does not end".format(*made)
+            slowest = nlargest(3, [*slowest, (once, made)])
+    for once, made in slowest:
+        # Twice, as another process may take the machine meanwhile.
+        if grows(made) and grows(made):
             return "{!r}, {!r} many times and {!r}: {:.4f} s, and {:.4f} s if twice as long".format(
-                *made, once, longer
+                *made, once, takes(made, TWICE)
             )
     return ""
 
@@ -237,6 +215,13 @@ def test_every_pattern_ends(name):
     slow = {where: too_long(pattern) for pattern, where in patterns(module).items()}
 
     assert {where: text for where, text in slow.items() if text} == {}
+
+
+def test_none_is_left_out():
+    found = patterns(claims).values()
+
+    # One with a name, and those that a function builds as it runs.
+    assert "_ITEM" in found and any(where.startswith("line") for where in found)
 
 
 @pytest.mark.parametrize(
@@ -250,40 +235,5 @@ def test_every_pattern_ends(name):
     ],
 )
 def test_one_that_does_not_is_found(pattern):
-    assert too_long(re.compile(pattern))
-
-
-# --- what a student says -----------------------------------------------------------
-
-CHAINS = [
-    ("es", "más", "¿está bien?"),
-    ("es", "por", "no sé cuánto es"),
-    ("es", "y", "15"),
-    ("en", "plus", "is that right?"),
-    ("en", "times", "I don't know"),
-    ("en", "and", "15"),
-]
-
-
-# Regression: the tutor stopped, and was killed, after a chain of these with no result.
-@pytest.mark.parametrize(("language", "sign", "end"), CHAINS)
-@pytest.mark.parametrize("number", ["3", "3,5"])
-def test_a_long_chain_is_read_at_once(language, sign, end, number):
-    chain = f" {sign} ".join([number] * 60)
-    question = "¿Cuánto es 3 + 3?" if language == "es" else "What is 3 + 3?"
-    for said in (chain, f"{chain}, {end}", f"{chain} {end}", f"{chain} = 180"):
-        with at_most(SECONDS):
-            claims.slips([(False, question), (True, said)], language)
-            claims.slips([(False, said), (True, "3")], language)
-            claims.check(said, [], [question], language, last=question)
-            answers.to_check(said, "3 + 3", language, question, question)
-
-
-@pytest.mark.parametrize("language", ["es", "en"])
-@pytest.mark.parametrize("text", ["{}3", "3{}x", "me da{}x", "3 + 3{}x", "{}¿{}no"])
-def test_so_are_many_spaces(language, text):
-    said = text.replace("{}", " " * 400)
-    with at_most(SECONDS):
-        claims.slips([(False, said), (True, said)], language)
-        claims.check(said, [], [said], language, last=said)
-        answers.to_check(said, "3 + 3", language, said, said)
+    # By how it grows alone: how long it takes depends on the machine.
+    assert too_long(re.compile(pattern), matters=0)
