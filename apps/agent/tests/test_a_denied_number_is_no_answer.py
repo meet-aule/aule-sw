@@ -117,7 +117,9 @@ async def test_a_number_they_deny_is_no_result_of_theirs(language, words):
 @pytest.mark.parametrize(("language", "words", "goes", "right"), ANOTHER)
 async def test_the_number_after_the_denied_one_is_their_answer(language, words, goes, right):
     facts = await told(language, words)
-    assert ["Right: 4 × 5 = 20." in fact for fact in facts] == ([True] if right else [])
+    assert any("Right: 4 × 5 = 20." in fact for fact in facts) == right
+    # What is told of a wrong one is of the one they give instead.
+    assert right or all("25" in fact for fact in facts)
     assert await sent(language, words) == [goes]
 
 
