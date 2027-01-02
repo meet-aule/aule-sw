@@ -93,7 +93,7 @@ INSISTS = {
 SAYS = [(language, said) for language, all_of_it in INSISTS.items() for said in all_of_it]
 
 
-# Regression: #PRNUM. Only the first time was it read: «3/8», and not «3/8 sigue siendo mayor».
+# Regression: #1064. Only the first time was it read: «3/8», and not «3/8 sigue siendo mayor».
 @pytest.mark.parametrize(("language", "said"), SAYS)
 def test_an_answer_they_hold_on_to_is_read(language, said):
     question = GREATER if language == "es" else GREATER_EN
@@ -140,7 +140,7 @@ def test_a_doubt_or_a_no_is_no_answer(language, said):
 # --- what starts the count again ---------------------------------------------------------
 
 
-# Regression: #PRNUM. «Ya te dije 3/8» went on to the next question, as «ya te dije» does.
+# Regression: #1064. «Ya te dije 3/8» went on to the next question, as «ya te dije» does.
 def test_who_has_said_it_already_stays_at_the_question():
     now = read(SAME).heard("ya te dije 3/8", ASKS["es"], "es")
     assert (now.at, now.missed) == (0, 2)
@@ -222,7 +222,7 @@ def test_who_asks_to_hear_it_again_does(heard, again):
     assert said_again.asks_to_hear_it(heard) is again
 
 
-# Regression: #PRNUM. The fixed lines alone were never said twice running: the model's own
+# Regression: #1064. The fixed lines alone were never said twice running: the model's own
 # sentence was said nine turns in a row.
 @pytest.mark.parametrize("language", ["es", "en"])
 async def test_a_sentence_of_the_last_reply_is_not_said_in_the_next(language):
@@ -310,7 +310,7 @@ async def test_a_hint_they_have_not_heard_comes_before_anything_else():
     assert words == "" and now.brings == "drawing"
 
 
-# Regression: #PRNUM. The offer was made once: who said no to it was then taken off the question.
+# Regression: #1064. The offer was made once: who said no to it was then taken off the question.
 async def test_it_is_offered_again_and_not_before_three_turns():
     tutor, page = await at_the_offer(GREATER, CAKE)
     for cakes in ("tortas", "pizzas", "tartas"):
@@ -352,7 +352,7 @@ async def test_a_model_with_nothing_new_gives_way_to_another_way_to_ask():
     assert await goes_on(tutor, SAME) == OFFER_NOW
 
 
-# Regression: #PRNUM, the whole of it. They say no to every offer and never let their answer go,
+# Regression: #1064, the whole of it. They say no to every offer and never let their answer go,
 # and the model writes the same each time, or nothing that may be said.
 @pytest.mark.parametrize("question", [GREATER, HINTED])
 @pytest.mark.parametrize(
