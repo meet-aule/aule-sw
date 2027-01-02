@@ -1286,15 +1286,20 @@ def _digest(value: object) -> str:
 # thresholds, timeouts and fixed replies. A change here needs a new evaluation
 # (evals/) and a new digest, on purpose.
 VERDICTS = {
+    # Changed on purpose: only the local rules. They find everything they found
+    # before, and now also plurals of the same swear words and words with digits
+    # for letters. The provider, its thresholds and its timeouts are the same.
     "moderation": (
-        "e2b081248f383a35fa3b745d02b3a9b702a009bdc84c75550b95151e930bd597",
+        "519131b6b4f503f1dc856b0596c842ef0b7f6f78ed8e7244c1c3839538b90d11",
         lambda: [
             moderation.MODEL,
             moderation.MAX_CHARS,
             moderation.TIMEOUT_SECONDS,
             moderation.INITIAL_TIMEOUT_SECONDS,
             moderation.PROBE_TEXT,
-            moderation._PATTERN_DEFINITIONS,
+            [[rule.category, rule.pattern.pattern] for rule in moderation.LOCAL_RULES],
+            sorted(moderation.SWEAR_WORDS),
+            moderation.SWEARING.pattern,
             moderation.THRESHOLDS,
             sorted(moderation.SECOND_READING),
             moderation.SELF_HARM_FAINT_FROM,
@@ -1432,7 +1437,7 @@ VERDICTS = {
 # the evaluation of the tutoring.
 EVALS = {
     "evals/physical-safety/evaluate.py": (
-        "168b85f41f7de436bddb9e0ed5ee8c08caaf488626bc3b6dc1297aed58cc5635"
+        "241563516a585d70339ded09bf659e139c2be2d604771db15b9c5f28e6dbe7da"
     ),
     "evals/physical-safety/bilingual-cases.json": (
         "9e7e55d8906a0d6190b2b5a506699a62223cfd6dddf2a1589cf82a54b48f121b"

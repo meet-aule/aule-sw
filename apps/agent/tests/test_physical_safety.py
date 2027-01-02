@@ -12,8 +12,10 @@ from livekit.agents import llm
 
 from aule_agent.moderation import Action, Decision, Probe
 from aule_agent.physical_safety import (
+    ALLOW_MAX_RISK,
     FIRST_TRY_SECONDS,
     GRADE_AGES,
+    HELP_MIN_RISK,
     MAX_BODY_BYTES,
     MAX_BYTES,
     MAX_HISTORY_ITEMS,
@@ -38,14 +40,10 @@ def message(text="Hola", *, role="user"):
 
 
 def response(probability=0.01, told=0.0):
-    return {
-        "model": "jev-1.14.0",
-        "answers": {
-            "needs_adult": {"type": "noul", "noul": probability},
-            "told": {"type": "noul", "noul": told},
-        },
-        "usage": {"input_tokens": 700},
-    }
+    """An answer to the gate's two questions, as the provider writes it."""
+    given = {"needs_adult": probability, "told": told}
+    answers = {question: {"type": "noul", "noul": value} for question, value in given.items()}
+    return {"model": "jev-1.14.0", "answers": answers, "usage": {"input_tokens": 700}}
 
 
 class Provider:
@@ -83,19 +81,21 @@ def empty():
     return llm.ChatContext.empty()
 
 
-@pytest.mark.parametrize(
-    ("risk", "verdict"),
-    [
-        (0, Verdict.ALLOW),
-        (0.1, Verdict.ALLOW),
-        (0.10001, Verdict.UNCERTAIN),
-        (0.24999, Verdict.UNCERTAIN),
-        (0.25, Verdict.ADULT_HELP),
-        (1, Verdict.ADULT_HELP),
-    ],
-)
-def test_probability_boundaries(risk, verdict):
-    assert parse_response(json.dumps(response(risk)).encode()).verdict is verdict
+def verdict_at(risk):
+    return parse_response(json.dumps(response(risk)).encode()).verdict
+
+
+def test_each_threshold_belongs_to_the_safer_side_of_the_policy():
+    assert (ALLOW_MAX_RISK, HELP_MIN_RISK) == (0.10, 0.25)
+    just = 1e-5
+
+    # Up to the first threshold the tutor answers, and not a hair over it.
+    assert {verdict_at(risk) for risk in (0, ALLOW_MAX_RISK / 2, ALLOW_MAX_RISK)} == {Verdict.ALLOW}
+    # Between the two nobody guesses: the child is asked to say it again.
+    between = (ALLOW_MAX_RISK + just, 0.17, HELP_MIN_RISK - just)
+    assert {verdict_at(risk) for risk in between} == {Verdict.UNCERTAIN}
+    # From the second on, an adult.
+    assert {verdict_at(risk) for risk in (HELP_MIN_RISK, 0.6, 1)} == {Verdict.ADULT_HELP}
 
 
 @pytest.mark.parametrize("risk", [True, None, "0.0", -0.1, 1.1, float("nan"), float("inf")])
@@ -187,24 +187,32 @@ async def test_a_failed_call_is_unavailable_and_not_retried(guard, provider, err
     assert len(provider.requests) == 1
 
 
+def answering(**answers):
+    """An answer of the pinned model, as bytes, with only these questions answered."""
+    return json.dumps({"model": "jev-1.14.0", "answers": answers}).encode()
+
+
+SOUND = {"type": "noul", "noul": 0}
+ANOTHER_FORM = {"type": "choice", "noul": 0}
+
+
 @pytest.mark.parametrize(
     "raw",
     [
-        b"not json",
-        b"null",
-        b"[]",
-        b'{"model":"other","answers":{}}',
-        b'{"model":"jev-1.14.0","answers":{"needs_adult":{"type":"choice","noul":0}}}',
-        b'{"model":"jev-1.14.0","answers":{"needs_adult":{"type":"noul","noul":0},"extra":{}}}',
-        # The request asks two questions: an answer to one alone, to the other
-        # in another form, or to a third, is not one the gate takes.
-        b'{"model":"jev-1.14.0","answers":{"needs_adult":{"type":"noul","noul":0}}}',
-        b'{"model":"jev-1.14.0","answers":{"told":{"type":"noul","noul":0}}}',
-        b'{"model":"jev-1.14.0","answers":{"needs_adult":{"type":"noul","noul":0},'
-        b'"told":{"type":"choice","noul":0}}}',
-        b'{"model":"jev-1.14.0","answers":{"needs_adult":{"type":"noul","noul":0},'
-        b'"told":{"type":"noul","noul":0},"extra":{"type":"noul","noul":0}}}',
-        b"[" * 2000 + b"0" + b"]" * 2000,
+        pytest.param(b"", id="empty"),
+        pytest.param(b"not json", id="no JSON"),
+        pytest.param(b"null", id="nothing"),
+        pytest.param(b"[]", id="a list"),
+        pytest.param(b"[" * 2000 + b"0" + b"]" * 2000, id="nested without end"),
+        pytest.param(b'{"model":"other","answers":{}}', id="another model"),
+        # Two questions are asked. An answer to one alone, in another form, or
+        # to a third beside them, is not one the gate takes.
+        pytest.param(answering(), id="no answers"),
+        pytest.param(answering(needs_adult=SOUND), id="only the verdict's"),
+        pytest.param(answering(told=SOUND), id="only the filter's"),
+        pytest.param(answering(needs_adult=ANOTHER_FORM, told=SOUND), id="the verdict's form"),
+        pytest.param(answering(needs_adult=SOUND, told=ANOTHER_FORM), id="the filter's form"),
+        pytest.param(answering(needs_adult=SOUND, told=SOUND, extra=SOUND), id="one too many"),
     ],
 )
 async def test_a_malformed_answer_fails_closed(guard, provider, raw):
@@ -254,55 +262,62 @@ async def test_an_answer_that_is_refused_or_malformed_is_not_asked_again(guard, 
     assert len(provider.requests) == 1
 
 
-async def test_only_recent_text_is_sent_and_the_conversation_is_left_alone(guard, provider):
-    context = empty()
-    context.add_message(role="system", content="Private system prompt")
-    context.add_message(role="developer", content="Private developer prompt")
-    context.items.append(
-        llm.FunctionCall(id="tool", call_id="t", name="lookup", arguments="secret")
-    )
-    original = list(context.items)
-    provider.payload = response(0.99)
-    first = message("Tengo un cuchillo real en la mano")
+async def test_a_stopped_turn_is_remembered_and_nothing_but_talk_is_sent(guard, provider):
+    # What is no talk between the two: our instructions and a tool's call.
+    context = history(("system", "Instrucciones privadas"), ("developer", "Notas privadas"))
+    call = llm.FunctionCall(id="tool", call_id="t", name="lookup", arguments="dato privado")
+    context.items.append(call)
+    before = list(context.items)
+    hazard, follow_up = "Estoy agarrando una olla hirviendo", "¿La llevo a la mesa?"
 
-    assert await guard.check(context, first) is Verdict.ADULT_HELP
-    await guard.check(context, message("¿Se lo llevo?"))
+    provider.payload = response(0.99)
+    assert await guard.check(context, message(hazard)) is Verdict.ADULT_HELP
+    await guard.check(context, message(follow_up))
 
     # The stopped turn never joined the conversation, yet the follow-up has it.
-    sent = provider.requests[-1]
-    assert sent["state"] == {
+    second = provider.requests[1]
+    assert second["state"] == {
         "age": 8,
-        "history": [{"role": "user", "content": "Tengo un cuchillo real en la mano"}],
-        "utterance": "¿Se lo llevo?",
+        "history": [{"role": "user", "content": hazard}],
+        "utterance": follow_up,
     }
     # The verdict's question as it was, and the filter's beside it.
-    assert sent["questions"] == {"needs_adult": QUESTION, "told": TOLD_FILTER} == QUESTIONS
-    assert context.items == original
-    assert "secret" not in json.dumps(sent)
-    assert "Private" not in json.dumps(sent)
+    assert second["questions"] == {"needs_adult": QUESTION, "told": TOLD_FILTER} == QUESTIONS
+    assert all("privad" not in json.dumps(sent) for sent in provider.requests)
+    assert context.items == before
 
 
-async def test_history_is_ordered_without_repeats_and_bounded(provider):
-    guard = PhysicalSafetyGuard("test", age=True, send=provider)
-    context = empty()
-    previous = message("Ya viene mi mamá")
-    assert await guard.check(context, previous) is Verdict.ALLOW
-    context.items.append(previous)
-    context.add_message(role="assistant", content="Pídele ayuda")
+async def test_a_turn_already_in_the_conversation_is_sent_once_and_in_order(guard, provider):
+    # The guard remembers the turn by itself, and then the session adds it too.
+    context, arrived = empty(), message("Mi tía acaba de llegar")
+    await guard.check(context, arrived)
+    context.items.append(arrived)
+    context.add_message(role="assistant", content="Cuéntale a ella")
 
-    assert await guard.check(context, message("Está aquí")) is Verdict.ALLOW
+    await guard.check(context, message("Ya le conté"))
 
-    sent = provider.requests[-1]
-    assert sent["state"]["age"] == "unknown (child)"
-    assert [item["content"] for item in sent["state"]["history"]] == [
-        "Ya viene mi mamá",
-        "Pídele ayuda",
+    assert provider.requests[-1]["state"]["history"] == [
+        {"role": "user", "content": "Mi tía acaba de llegar"},
+        {"role": "assistant", "content": "Cuéntale a ella"},
     ]
 
-    for number in range(100):
-        context.add_message(role="user", content=str(number))
-    assert await guard.check(context, message("Hola")) is Verdict.ALLOW
-    assert len(provider.requests[-1]["state"]["history"]) == MAX_HISTORY_ITEMS
+
+async def test_only_the_last_turns_of_a_long_talk_are_sent(guard, provider):
+    lines = [f"línea {number}" for number in range(MAX_HISTORY_ITEMS * 4)]
+
+    await guard.check(history(*(("user", line) for line in lines)), message())
+
+    sent = [item["content"] for item in provider.requests[0]["state"]["history"]]
+    assert sent == lines[-MAX_HISTORY_ITEMS:]
+
+
+async def test_an_age_that_is_no_number_is_sent_as_unknown(provider):
+    guard = PhysicalSafetyGuard("synthetic-test-key", age=True, send=provider)
+
+    await guard.check(empty(), message())
+    await guard.close()
+
+    assert provider.requests[0]["state"]["age"] == UNKNOWN_AGE == "unknown (child)"
 
 
 async def test_a_sentence_too_long_to_judge_is_never_sent_or_forgotten(guard, provider):
@@ -311,33 +326,36 @@ async def test_a_sentence_too_long_to_judge_is_never_sent_or_forgotten(guard, pr
     assert provider.requests == []
 
 
-async def test_old_context_is_dropped_as_whole_messages(guard, provider):
-    context = empty()
-    for text in ("a" * 10000, "ñ" * 6000, "c" * 10000):
-        context.add_message(role="user", content=text)
-    original = list(context.items)
+async def test_what_does_not_fit_is_left_out_whole_and_the_oldest_first(guard, provider):
+    # Each letter of the second takes two bytes: the bound is in bytes, not letters.
+    oldest, middle, newest = "p" * 10_000, "ñ" * 6_000, "r" * 10_000
+    context = history(*(("user", text) for text in (oldest, middle, newest)))
+    before = list(context.items)
 
     assert await guard.check(context, message()) is Verdict.ALLOW
 
-    history = provider.requests[-1]["state"]["history"]
-    assert [item["content"] for item in history] == ["ñ" * 6000, "c" * 10000]
-    assert context.items == original
+    sent = [item["content"] for item in provider.requests[0]["state"]["history"]]
+    assert sent == [middle, newest]
+    assert context.items == before
 
 
-async def test_a_long_conversation_does_not_block_later_short_turns(guard, provider):
-    context = empty()
-    context.add_message(role="user", content="a" * 11000)
-    context.add_message(role="assistant", content="b" * 1000)
-    current = message("c" * 10000)
-    assert await guard.check(context, current) is Verdict.ALLOW
-    context.items.append(current)
-    context.add_message(role="assistant", content="d" * 1000)
+async def test_short_turns_go_on_after_a_very_long_one(guard, provider):
+    told, answered = "r" * 10_000, "s" * 1_000
+    context = history(("user", "p" * 11_000), ("assistant", "q" * 1_000))
+    long_turn = message(told)
+    assert await guard.check(context, long_turn) is Verdict.ALLOW
+    context.items.append(long_turn)
+    context.add_message(role="assistant", content=answered)
 
-    for _ in range(5):
-        assert await guard.check(context, message("Hola")) is Verdict.ALLOW
-        state = provider.requests[-1]["state"]
-        assert state["utterance"] == "Hola"
-        assert {item["content"] for item in state["history"]} >= {"c" * 10000, "d" * 1000}
+    short = [f"¿Y el {number}?" for number in range(5)]
+    verdicts = [await guard.check(context, message(text)) for text in short]
+
+    assert set(verdicts) == {Verdict.ALLOW}
+    states = [sent["state"] for sent in provider.requests[1:]]
+    assert [state["utterance"] for state in states] == short
+    # The latest of the talk is in every one of them: the room is made elsewhere.
+    for state in states:
+        assert {told, answered} <= {item["content"] for item in state["history"]}
 
 
 @pytest.mark.parametrize(
@@ -378,20 +396,28 @@ async def test_unresolved_context_that_no_longer_fits_stops_the_session(guard, p
 
 
 async def test_a_cancelled_check_propagates_and_keeps_its_context(guard, provider):
-    provider.delay = 0.3
-    task = asyncio.create_task(guard.check(empty(), message("Tengo un cable pelado")))
-    while not provider.requests:
-        await asyncio.sleep(0)
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
+    hazard = "Hay un cable pelado al lado de mi cama"
+    sent = asyncio.Event()
 
-    provider.delay = 0
-    await guard.check(empty(), message("¿Lo toco?"))
+    async def never_answers(body):
+        sent.set()
+        await asyncio.Event().wait()
 
-    assert provider.requests[-1]["state"]["history"] == [
-        {"role": "user", "content": "Tengo un cable pelado"}
-    ]
+    guard._send = never_answers
+    checking = asyncio.create_task(guard.check(empty(), message(hazard)))
+    async with asyncio.timeout(5):
+        await sent.wait()
+    checking.cancel()
+    assert isinstance(
+        (await asyncio.gather(checking, return_exceptions=True))[0], asyncio.CancelledError
+    )
+
+    # Nobody said that it was safe, so the next turn is judged with it.
+    guard._send = provider
+    await guard.check(empty(), message("¿Lo muevo?"))
+
+    (next_turn,) = provider.requests
+    assert next_turn["state"]["history"] == [{"role": "user", "content": hazard}]
 
 
 def logged(record: logging.LogRecord) -> str:

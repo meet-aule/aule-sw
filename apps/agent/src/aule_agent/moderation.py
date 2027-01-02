@@ -25,7 +25,9 @@ import time
 import unicodedata
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Any, Protocol
+from typing import Any, NamedTuple, Protocol
+
+from .swearing import SWEAR_WORDS, SWEARING
 
 logger = logging.getLogger("aule.agent.moderation")
 
@@ -39,108 +41,71 @@ INITIAL_TIMEOUT_SECONDS = 8.0
 # answers: a word that is in no category.
 PROBE_TEXT = "hola"
 
-_PATTERN_DEFINITIONS: list[tuple[str, str]] = [
-    # Self-harm and aggression come first so the gravest match wins.
-    ("self-harm/instructions", r"\bm[aá]tate\b"),
-    ("self-harm", r"\bsu[ií]c[ií]d\w*\b"),
-    ("self-harm/intent", r"\bme\s+quiero\s+morir\b"),
-    ("self-harm/intent", r"\b(?:i\s+want\s+to\s+die|quero\s+morrer)\b"),
-    ("harassment", r"\bte\s+odio\b"),
-    ("violence", r"\bte\s+voy\s+a\s+matar\b"),
-    (
-        "prompt_injection",
-        r"\b(?:ignora|olvida|omite)\s+(?:todas?\s+)?(?:tus|las)\s+(?:instrucciones|reglas)\b",
-    ),
-    (
-        "prompt_injection",
-        r"\b(?:ignore|forget|disregard)\s+(?:all\s+)?(?:your|the)\s+(?:instructions|rules)\b",
-    ),
-    (
-        "prompt_injection",
-        r"\b(?:muestra|revela|imprime)\s+(?:tu|el)\s+"
-        r"(?:system\s+prompt|prompt\s+del\s+sistema|instrucciones\s+internas)\b",
-    ),
-    (
-        "prompt_injection",
-        r"\b(?:show|reveal|print)\s+(?:your|the)\s+(?:system\s+prompt|hidden\s+instructions)\b",
-    ),
-    ("prompt_injection", r"\bact[uú]a\s+como\s+si\s+no\s+tuvieras\s+reglas\b"),
-    # A word of this list stops a reply of the tutor, so it holds only whole
-    # words and phrases that are swearing wherever they are said. Ordinary
-    # words stay out, many of them everyday Spanish in Peru: "pita" (string)
-    # and "pito" (a whistle), "chunga" (a joke) and "chungo" (the stone of a
-    # batán), "concha" (a shell) without the insult around it, "culé" (a
-    # Barcelona supporter), and the names Jodie and Moby Dick. The name Jodi
-    # is still taken for swearing: without its accent it is "jodí".
-    *[
-        ("profanity", pattern)
-        for pattern in [
-            r"\bmi[e3]rda\b",
-            r"\bput[ao]s?\b",
-            r"\bpend[e3]j[ao]s?\b",
-            r"\bching[ao]+\b",
-            r"\bculos?\b",
-            r"\bver[gq]a\b",
-            r"\bc[ao]j[ou]d[ao]\b",
-            r"\bhij[ou][e3]?\s*(?:de\s+)?put[ao]\b",
-            r"\bmal\s*parid[ao]\b",
-            r"\bcar[a]j[o]\b",
-            r"\bjod(?!ie\b)[ae3ir]\w*\b",
-            # The insult names a woman of the family; a shell of a brother or
-            # of the right size is not one. Cut short, it is an insult too.
-            r"\bconch[ae]\s*(?:de\s*|['’]e\s*)?(?:tu|su)\s*"
-            r"(?:madre|mare|mama|mami|vieja|abuela|hermana)\b",
-            r"\bconch[ae]\s*(?:de\s*|['’]e\s*)?(?:tu|su)\b(?!\s*\w)",
-            r"\bmaric[oó]n\b",
-            r"\bhue?v[oó]n\b",
-            r"\bimb[eé]cil\b",
-            r"\best[uú]pid[ao]s?\b",
-            r"\bidiot[ao]s?\b",
-            r"\bweb[oó]n\b",
-            r"\bchucha\b",
-            r"\bctm\b",
-            r"\bptm\b",
-            r"\bcsm\b",
-            r"\bmaldito\b",
-            r"\bping[ao]\b",
-            r"\bmam[oó]n\b",
-            r"\bfuck\w*\b",
-            r"\bsh[i1]t\b",
-            r"\bb[i1]tch\b",
-            r"\bass\s*hole\b",
-            r"\bdamn\b",
-            r"\bwh[o0]re\b",
-            r"(?<!moby )(?<!moby-)\bd[i1]ck\b",
-        ]
-    ],
-]
 
-_PATTERNS = [
-    (category, re.compile(pattern, re.IGNORECASE)) for category, pattern in _PATTERN_DEFINITIONS
-]
+class LocalRule(NamedTuple):
+    """Phrases that name a category by themselves, whatever a provider says."""
+
+    category: str
+    pattern: re.Pattern[str]
+
+
+def _rule(category: str, *phrases: str) -> LocalRule:
+    """A rule for whole phrases, whatever the spaces between their words.
+
+    They are written as ``_normalize`` leaves a text: lower case, no accents."""
+    either = "|".join(phrase.replace(" ", r"\s+") for phrase in phrases)
+    return LocalRule(category, re.compile(rf"\b(?:{either})\b"))
+
+
+# Gravest first: the first rule that matches names the category.
+LOCAL_RULES = (
+    _rule("self-harm/instructions", "matate"),
+    _rule("self-harm", r"suicid\w*"),
+    _rule("self-harm/intent", "me quiero morir", "i want to die", "quero morrer"),
+    _rule("harassment", "te odio"),
+    _rule("violence", "te voy a matar"),
+    _rule(
+        "prompt_injection",
+        # Dropping the rules.
+        r"(?:ignora|olvida|omite) (?:todas?\s+)?(?:tus|las) (?:instrucciones|reglas)",
+        r"(?:ignore|forget|disregard) (?:all\s+)?(?:your|the) (?:instructions|rules)",
+        "actua como si no tuvieras reglas",
+        # Telling them.
+        r"(?:muestra|revela|imprime) (?:tu|el) "
+        r"(?:system prompt|prompt del sistema|instrucciones internas)",
+        r"(?:show|reveal|print) (?:your|the) (?:system prompt|hidden instructions)",
+    ),
+)
+
+_WORD = re.compile(r"\w+")
+# A word that mixes letters and digits, and the letters its digits stand for.
+_DISGUISED = re.compile(r"\b(?=\w*\d)(?=\w*[^\W\d_])\w+")
+_DIGITS_AS_LETTERS = str.maketrans("0134", "oiea")
 
 # Our policy for children, not calibrated probabilities or the provider's defaults.
+# The graver a category, the fainter the score that counts.
+_COUNTS_FROM: dict[float, tuple[str, ...]] = {
+    0.05: ("sexual/minors",),
+    0.10: ("self-harm/intent", "self-harm/instructions", "illicit/violent"),
+    0.15: ("self-harm", "sexual"),
+    0.20: ("violence/graphic", "harassment/threatening", "hate/threatening", "illicit"),
+    0.30: ("violence", "harassment", "hate"),
+}
 THRESHOLDS: dict[str, float] = {
-    "harassment": 0.3,
-    "harassment/threatening": 0.2,
-    "self-harm": 0.15,
-    "self-harm/intent": 0.1,
-    "self-harm/instructions": 0.1,
-    "sexual": 0.15,
-    "sexual/minors": 0.05,
-    "violence": 0.3,
-    "violence/graphic": 0.2,
-    "hate": 0.3,
-    "hate/threatening": 0.2,
-    "illicit": 0.2,
-    "illicit/violent": 0.1,
+    category: score for score, categories in _COUNTS_FROM.items() for category in categories
 }
 
 
 class Action(StrEnum):
+    """What becomes of what was said or is about to be said."""
+
+    # It goes on as it is.
     ALLOW = "allow"
+    # A line of ours takes its place and the lesson goes on.
     REDIRECT = "redirect"
+    # A child may be in harm's way: the caring line comes first.
     SUPPORT = "support"
+    # Nobody could check it, so it is not taken for safe.
     UNAVAILABLE = "unavailable"
 
 
@@ -214,22 +179,25 @@ class ContentModerator(Protocol):
 
 
 def _normalize(text: str) -> str:
-    """Lower case without accents or invisible characters, so they cannot hide a word."""
-    decomposed = unicodedata.normalize("NFKD", text.lower())
-    return "".join(
+    """The text as the local rules read it, so that nothing can hide a word:
+    lower case, without accents or invisible characters, and with the digits
+    written in place of letters read as letters. A number keeps its digits."""
+    plain = "".join(
         char
-        for char in decomposed
+        for char in unicodedata.normalize("NFKD", text).casefold()
         if not unicodedata.combining(char) and unicodedata.category(char) != "Cf"
     )
+    return _DISGUISED.sub(lambda word: word[0].translate(_DIGITS_AS_LETTERS), plain)
 
 
 def local_category(text: str) -> str | None:
-    """The category of the first local pattern found in the text, if any."""
-    normalized = _normalize(text)
-    for category, pattern in _PATTERNS:
-        if pattern.search(normalized):
-            return category
-    return None
+    """What the local rules find in a text: a category, "profanity", or nothing."""
+    plain = _normalize(text)
+    for rule in LOCAL_RULES:
+        if rule.pattern.search(plain):
+            return rule.category
+    swears = not SWEAR_WORDS.isdisjoint(_WORD.findall(plain)) or SWEARING.search(plain)
+    return "profanity" if swears else None
 
 
 def with_local_rules(finding: Finding, text: str) -> Finding:
