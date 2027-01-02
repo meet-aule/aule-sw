@@ -37,7 +37,7 @@ import re
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from itertools import chain, pairwise
+from itertools import chain, pairwise, permutations
 from typing import Literal
 
 from . import answers, bars, claims, expressions, greater, next_step, praise, visuals
@@ -300,6 +300,8 @@ class Review:
     missed: int = 0
     misses: bool = False
     wrongs: frozenset[str] = frozenset()
+    # Whether the turn at hand answers a problem that the tutor made up, with other numbers.
+    answers_another: bool = False
     # Whether the tutor has told them that it is right.
     praised: bool = False
     # Their turns after the mistake, and whether one said that it is wrong.
@@ -316,7 +318,7 @@ class Review:
     coded: bool = False
     before: "Review | None" = field(default=None, compare=False, repr=False)
     # Where the tutor left a question still open to go ahead by itself: it may come back. Not
-    # to one they asked to leave (``unwanted``), until they ask for it.
+    # one that they left (``unwanted``), until they ask for it.
     left: "Review | None" = field(default=None, compare=False, repr=False)
     unwanted: bool = False
 
@@ -405,6 +407,7 @@ class Review:
             option="",
             unsigned="",
             misses=False,
+            answers_another=False,
             fresh=False,
             doubts=False,
             elsewhere=0,
@@ -537,8 +540,10 @@ class Review:
             now = now.taken_up(since, language, drawn, proposed=agreed)
         if now._past:
             return now
-        if now.unwanted and now.left and _asks_back(words, now.left.asked, language):
-            now = replace(now, unwanted=False)
+        for one in now._left_behind:
+            if _asks_back(words, one.asked, language):
+                now = replace(now, left=one, unwanted=False)
+                break
         question = now.asked
         # What the tutor praised as it put this question was the answer before it.
         just_put = self.coded or self.news == "next" or now.at != self.at
@@ -567,12 +572,14 @@ class Review:
         given = not now.reached and _gives_it(words, question, language)
         if given and (not to_a_line or _works_on(words, question, language)):
             return replace(now, reached=True, news="reached")
-        if not (now.done or given) and _leaves_this_one(words, question, language):
+        if not (now.done or given) and now._asks_to_leave(words, since, language):
             # Not past the one they were just asked whether to go to.
             on_it = self.coded or now.at == self.again().taken_up(since, language, drawn).at
-            to_it = replace(now, news="next", put=language == "es")
+            to_it = replace(now, news="next", put=language == "es", unwanted=True)
             after = now._left(language) if on_it else to_it
-            return replace(after, unwanted=True, before=replace(self, before=None))
+            # As after the offer, unless it is what they were just asked.
+            owed = texts.LEFT if language == "es" and not self.leaving else ""
+            return replace(after, owed=owed, before=replace(self, before=None))
         if self.leaving and not to_a_line and self._takes_leave(words, language):
             return replace(now._left(), before=replace(self, before=None))
         if self.leaving and (_STAYS_ON_IT.match(said) or next_step.stays_with_it(words)):
@@ -614,8 +621,10 @@ class Review:
     def _counted(self, words: str, since: str, language: str) -> "Review":
         """With what of the question the turn gets wrong (``_misread``), counted among
         those in a row. Once they were offered to leave it, another answer than theirs
-        before is one more try, and does not count."""
-        now = self._misread(words, since, language)
+        before is one more try, and does not count. Nor does what answers a problem that the
+        tutor made up, unless it is the same as before."""
+        now, told = self._misread(words, since, language), _told_as_it_asked(since, language)
+        another = self._is_another(told, language)
         answer, lost = now.option or now.unsigned, False
         if now.read == "wrong":
             answer = answer or _another_value(words, self.asked, language)
@@ -625,14 +634,30 @@ class Review:
             kept = [one for one in clauses if not _AT_A_LOSS.fullmatch(_bare(one))]
             lost = kept != clauses
             rest = ", ".join(kept).strip(" ,") if lost else words
-            # To «¿cuántas tajadas hay?», the same «3/8» as before.
+            # To «¿cuántas tajadas hay?», the same «3/8» as before. Not what answers it: to
+            # «¿cuánto es 4 + 6?», the 10 they had got.
             said = self._misread(rest, "", language).option
+            value = "" if said else _another_value(rest, self.asked, language)
+            if (another or value) and _may_come_of(said or value, told):
+                said = value = ""
+            said = said or value
             answer = said if lost or said in self.wrongs else ""
             lost = lost and not (rest and answers.mentions_quantity(rest, language))
         again = not answer or answer in self.wrongs
         misses = bool(now.read or answer or lost) and (again or not self.offered)
         wrongs = self.wrongs | {answer} if answer else self.wrongs
+        now = replace(now, answers_another=another and not misses)
         return replace(now, misses=misses, missed=self.missed + misses, wrongs=wrongs)
+
+    def _is_another(self, told: frozenset[str], language: str) -> bool:
+        """Whether what the tutor asked last, with the numbers ``told``, is a problem of its
+        own: some are not of the question. «Vamos con otra parecida: 3 cajas con 2 lápices.
+        ¿Cuántos hay?». Not the question told again, with all that it gives, nor what they
+        had answered."""
+        question, gives = self.asked, _digits(self.asked.text, language)
+        known = question.numbers | self.derived | _digits(" ; ".join(self.wrongs), language)
+        again = not question.numbers or (gives and gives <= told)
+        return not again and not told <= known | {"1"}
 
     def _misread(self, words: str, since: str, language: str) -> "Review":
         """With the wrong answer the turn plainly gives, or that it says they
@@ -641,7 +666,8 @@ class Review:
         lost = answers.to_check(words, "", language).kind == "help"
         if lost or _AT_A_LOSS.fullmatch(_bare(words)):
             return replace(self, read="unknown")
-        step = _asks_a_step(since, question, language)
+        another = self._is_another(_told_as_it_asked(since, language), language)
+        step = another or _asks_a_step(since, question, language)
         if step:
             return self
         unsigned = _without_its_sign(words, question, language)
@@ -788,8 +814,9 @@ class Review:
     @property
     def going_nowhere(self) -> bool:
         """Whether they were wrong or at a loss more than once with no right step since: an
-        end that only the model wants then gives way to ``way_out``."""
-        return self.missed > 1 and not self.reached
+        end that only the model wants then gives way to ``way_out``. Not in a turn that
+        answers something else."""
+        return self.missed > 1 and not (self.reached or self.answers_another)
 
     def way_out(self) -> tuple["Review", str]:
         """The offer to leave the question, ahead of any other line, and what follows it
@@ -818,12 +845,32 @@ class Review:
             or bool(after and _asks_which(words, after[0].number, language))
         )
 
+    def _asks_to_leave(self, words: str, since: str, language: str) -> bool:
+        """Whether they ask to leave the question at hand, or for another when the tutor gave
+        them that choice in words of its own."""
+        if _leaves_this_one(words, self.asked, language):
+            return True
+        if self.step != "question" or self.reached or _has_the_key(words, self.asked, language):
+            return False
+        return next_step.chooses(words, since, language) == "other"
+
+    @property
+    def _left_behind(self) -> tuple["Review", ...]:
+        """The questions they left, the last one first: the tutor goes back to none."""
+        behind, at = list[Review](), self
+        while at.left is not None:
+            if at.unwanted:
+                behind.append(at.left)
+            at = at.left
+        return tuple(behind)
+
     def _left(self, language: str = "es") -> "Review":
         """Past the question at hand, left still open, with the next one for code to put, or
         what they want to do instead for it to ask. It is put in Spanish only, as the exam
         is: in English the model puts it."""
-        still_open = self.step == "question" and not self.reached
-        after = replace(self._next(), left=self if still_open else None)
+        after = self._next()
+        if self.step == "question" and not self.reached:
+            after = replace(after, left=self, unwanted=True)
         if after._past:
             return replace(after, none_left=WHAT_NOW[language])
         return replace(after, put=language == "es")
@@ -1083,13 +1130,12 @@ class Review:
         self, said: str, language: str, drawn: Mapping[str, object] | None = None
     ) -> bool:
         """Whether the tutor puts a later question, in words or drawn, in the turn that
-        answers the one at hand or with it still open, or goes back to one they asked to
-        leave."""
+        answers the one at hand or with it still open, or goes back to one they left."""
         over = self.reached and self.news != "reached" and not self._goes_on_in_code
         if self.done or self.news == "next" or over:
             return False
-        if self.unwanted and self.left is not None:
-            if _goes_back_to(said, self.left.asked, self.asked, language, next_one=False):
+        for one in self._left_behind:
+            if _goes_back_to(said, one.asked, self.asked, language, next_one=False):
                 return True
         return self.taken_up(said, language, drawn, proposed=True).at > self.at
 
@@ -1312,8 +1358,9 @@ class Review:
         return replace(self._at(self.at + 1), news="next")
 
     def _at(self, at: int) -> "Review":
-        """At a question as it begins."""
-        return Review(self.questions, at, closed=self.closed, rest=self.rest)
+        """At a question as it begins. Those they left are still behind."""
+        now = Review(self.questions, at, closed=self.closed, rest=self.rest)
+        return replace(now, left=self.left, unwanted=True) if self.unwanted else now
 
     def taken_up(
         self,
@@ -1346,15 +1393,16 @@ class Review:
                 )
                 or (_draws(drawn, question) and not _draws(drawn, now))
             ):
+                after = self._at(at)
                 still_open = self.step == "question" and not self.reached
-                return replace(self._at(at), left=self if still_open else None)
+                return replace(after, left=self, unwanted=False) if still_open else after
         return self
 
     @property
     def line(self) -> str:
         """What the model is told of it now, and only that. "" when nothing."""
         if not self.elsewhere:
-            return self._line
+            return self._line + ("" if self._past or self.news else self._not_wanted)
         had_it = self.elsewhere in self.rest.solved
         why = "they had right in the exam" if had_it else "is not one of this session's"
         then = "offer something else" if self.done else "come back to the one at hand"
@@ -1408,14 +1456,13 @@ class Review:
             f"The one at hand is {here}: if they speak of another problem, it does not answer "
             "this one, so come back to it in the same reply. Once they say its right answer, say "
             "so first, do not ask it again, and give one more like it before any other question."
-        ) + (self._not_wanted + self._hints_said)
+        ) + self._hints_said
 
     @property
     def _not_wanted(self) -> str:
-        if self.left is None or not self.unwanted:
-            return ""
-        number = self.left.asked.number
-        return f" They asked to leave question {number}: go back to it only if they ask."
+        numbers = sorted({one.asked.number for one in self._left_behind})
+        which = " and ".join(f"question {number}" for number in numbers)
+        return f" They left {which}: go back to it only if they ask." if numbers else ""
 
     @property
     def _hints_said(self) -> str:
@@ -2875,6 +2922,27 @@ _ASKED_AGAIN = frozenset(
 )
 
 
+def _told_as_it_asked(since: str, language: str) -> frozenset[str]:
+    """The numbers of what the tutor asked last, and of what it told just before it."""
+    sentences = SENTENCE.findall(since)
+    asked = [at for at, sentence in enumerate(sentences) if asks(sentence)]
+    if not asked:
+        return frozenset()
+    first = asked[-2] + 1 if len(asked) > 1 else 0
+    return _digits("".join(sentences[first : asked[-1] + 1]), language)
+
+
+def _may_come_of(value: str, numbers: frozenset[str]) -> bool:
+    """Whether ``value`` may answer a problem with these ``numbers``: it is of them, or what
+    two of them come to."""
+    said = re.findall(r"\d+", value)
+    if said and numbers.issuperset(said):
+        return True
+    pairs = permutations(map(int, numbers), 2)
+    results = {n for a, b in pairs for n in (a + b, a - b, a * b, a / b if b else 0)}
+    return len(said) == 1 and int(said[0]) in results
+
+
 def _asks_a_step(since: str, question: Question, language: str) -> bool | None:
     """Whether the last thing the tutor asked is how many of something that is
     not what the question asks: a number then answers that. None when it asked
@@ -3580,7 +3648,7 @@ _LEAVES_THIS_ONE = re.compile(
     r"|i (?:don t|dont|do not) (?:want|wanna)(?: to (?:do|answer))?"
     r" (?:this|that) (?:one|question|problem|exercise)(?: anymore)?"
     r")"
-    r"(?: (?:ya|mejor|por favor|porfa|aule|profe|miss|por ahora|please|now|for now"
+    r"(?: (?:ya|mejor|por favor|porfa|aule|profe|miss|por ahora|please|now|for now|j[aeij]+"
     r"|para (?:luego|despues|mas tarde|el final|otro (?:dia|momento))|(?:for )?later))*"
     r"(?: (?:(?:y|and) )?(?:pas[ae]\w*|vamos|ir|seguir|sigamos|hacer|hagamos|dame|ponme|quiero|go"
     r"|move|do|try|give)\b.*| (?:porque|es que|que|because|it s)\b.*)?"

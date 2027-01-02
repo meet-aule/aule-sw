@@ -27,7 +27,7 @@ from test_written import (  # noqa: F401
 )
 
 from aule_agent.farewell import speaks_of_stopping
-from aule_agent.next_step import LINES, chooses
+from aule_agent.next_step import LINES, WAYS_OUT, chooses
 from aule_agent.replies import REPLIES
 from aule_agent.review import SOLVED, Question, Review
 from aule_agent.tutor import (
@@ -291,10 +291,10 @@ LEAVES_NOTHING = [
 @pytest.mark.parametrize("said", ASKS_TO_LEAVE)
 async def test_who_asks_to_leave_the_question_leaves_it_in_that_turn(said):
     tutor, page, marked = over(GREATER, CAKE)
-    assert await hears(tutor, said) == NEXT_ONE
+    assert await hears(tutor, said) == f"{LEAVES} {NEXT_ONE}"
     assert page.drawn == [CAKE.show] and marked == []
 
-    # After the offer it is the same.
+    # And after the offer, which has just said the first words.
     tutor, page, _ = over(GREATER, CAKE)
     for _ in range(4):
         await hears(tutor, SAME, TRIES)
@@ -304,7 +304,7 @@ async def test_who_asks_to_leave_the_question_leaves_it_in_that_turn(said):
 
     # And with no other left they say what they want to do.
     tutor, page, _ = over(GREATER)
-    assert await hears(tutor, said) == WHAT_NOW["es"]
+    assert await hears(tutor, said) == f"{LEAVES} {WHAT_NOW['es']}"
     assert page.drawn == []
 
 
@@ -336,22 +336,126 @@ def test_who_agrees_to_go_on_by_leaving_it_goes_to_the_next_one_alone():
     assert now.at == 1 and now.put
 
 
-async def test_the_tutor_goes_back_to_it_only_if_they_ask():
+# Left because they asked to, or with a yes to the offer.
+@pytest.mark.parametrize("asks", [True, False])
+async def test_the_tutor_goes_back_to_it_only_if_they_ask(asks):
     back = f"Volvamos a la pregunta 4. {GREATER.text}"
     tutor, page, _ = over(GREATER, CAKE)
-    assert await hears(tutor, "¿Podemos dejar esta?") == NEXT_ONE
+    if asks:
+        assert await hears(tutor, "¿Podemos dejar esta?") == f"{LEAVES} {NEXT_ONE}"
+    else:
+        for _ in range(4):
+            await hears(tutor, SAME, TRIES)
+        assert [await hears(tutor, SAME) for _ in range(2)] == [IN_PARTS, OFFER]
+        assert await hears(tutor, "Sí.") == NEXT_ONE
 
     # The reply that goes back is asked again, and what it is told says why.
     assert await hears(tutor, "No sé.", back, TRIES) == TRIES
-    assert "They asked to leave question 4" in tutor._prompt().text
+    assert "They left question 4: go back to it only if they ask." in tutor._prompt().text
     assert tutor._review.skips_ahead(back, "es")
     # Nor is the right answer of that one taken as what they answer now.
     assert tutor._review.heard("3/4", back, "es").at == 1
 
     assert await hears(tutor, "¿Podemos volver a la que dejamos?", back) == back
-    assert "They asked to leave" not in tutor._prompt().text
+    assert "They left question" not in tutor._prompt().text
     now = tutor._review.heard("3/4", back, "es")
     assert (now.at, now.news) == (0, "reached")
+
+
+# Those left are behind for the rest of the session, and not for one question alone.
+def test_every_question_they_left_stays_behind():
+    now, since = Review((BOXES, CAKE, GREATER)), BOXES.text
+    for said in ("Dejemos esta.", "No quiero esta pregunta."):
+        now, since = now.heard(said, since, "es").follows(hurry=False)
+    assert now.at == 2 and "They left question 3 and question 5" in now.line
+    for question in (BOXES, CAKE):
+        assert now.skips_ahead(f"Volvamos a la pregunta {question.number}.", "es")
+    # The one they ask for is the one that may come back.
+    now = now.heard("¿Podemos volver a la de las cajas?", since, "es")
+    assert now.left.asked == BOXES and not now.skips_ahead("Volvamos a la pregunta 3.", "es")
+
+
+# The model words the choice itself, over a question still open.
+@pytest.mark.parametrize(("said", "at"), [("Con otra.", 1), ("Otra.", 1), ("Con esta.", 0)])
+def test_a_choice_in_the_models_words_leaves_the_question_too(said, at):
+    now = Review((GREATER, CAKE)).heard("No sé.", GREATER.text, "es")
+    now = now.heard(said, "¿Seguimos con esta, o vamos con otra?", "es")
+    assert (now.at, now.put) == (at, bool(at))
+
+
+# --- a problem that the tutor makes up ---------------------------------------------------
+
+LIKE_IT = "Vamos con otra parecida: 3 cajas con 2 lápices. ¿Cuántos hay en total?"
+COUNTS = "2, 4, 6… son 6"
+WELL_DONE = "¡Muy bien, son 6! ¿Y ahora la de tu examen?"
+NOT_YET = "Todavía no. Cuenta de 2 en 2. ¿Cuántos hay?"
+
+
+# Regression: the right answer to a problem of the tutor's own counted as one more wrong
+# answer to the exam's question, and «vamos por partes…» answered it.
+@pytest.mark.parametrize(
+    ("said", "reply"),
+    [(COUNTS, WELL_DONE), ("6", WELL_DONE), ("son 5", NOT_YET), ("8", NOT_YET)],
+)
+async def test_what_answers_a_problem_of_the_tutors_own_is_no_miss(said, reply):
+    tutor, page, marked = over(BOXES, CAKE)
+    for line in (TRIES, TRIES, TRIES, LIKE_IT):
+        assert await hears(tutor, "10", line) == line
+    assert await hears(tutor, said, reply) == reply
+    assert tutor._review.missed == 4 and page.drawn == [] and marked == []
+    if reply == NOT_YET:
+        # The same as before is one more.
+        assert await hears(tutor, "10") == IN_PARTS
+
+
+@pytest.mark.parametrize(
+    ("asked", "another"),
+    [
+        (LIKE_IT, True),
+        ("Otra: 4 cajas con 2 lápices. ¿Cuántos hay?", True),
+        ("Imagina 5 bolsas. En cada una hay 3 canicas. ¿Cuántas son?", True),
+        # The question told again, or with what they had answered.
+        ("Hay 4 cajas y en cada una 6 lápices. ¿Cuántos hay en total?", False),
+        ("No son 10: son 4 cajas con 6 lápices. ¿Cuántos hay?", False),
+        ("¿Cómo la pensaste?", False),
+    ],
+)
+def test_which_problem_is_of_the_tutors_own(asked, another):
+    now = Review((BOXES, CAKE)).heard("10", BOXES.text, "es")
+    now = now.heard("son 7", asked, "es")
+    assert now.answers_another is another and now.misses is (not another and "lápices" in asked)
+
+
+# An end that the model asks for in such a turn is no reason to offer to leave.
+async def test_no_way_out_is_offered_to_who_answers_the_tutors_own():
+    tutor, _, _ = over(BOXES, CAKE)
+    for reply in (TRIES, TRIES, LIKE_IT):
+        assert await hears(tutor, "10", reply) == reply
+    session = Session()
+    await spoken(tutor, session, COUNTS)
+    assert isinstance(await end_session(tutor, session), str) and session.said == []
+
+
+# Regression: the whole of it. They asked to leave, were not heard, answered the tutor's own
+# problem right, heard «vamos por partes…», and were taken back to the question.
+async def test_a_class_with_a_problem_of_the_tutors_own_goes_on_to_the_next_question():
+    tutor, page, marked = over(BOXES, CAKE)
+    for reply in (TRIES, TRIES, TRIES, LIKE_IT):
+        assert await hears(tutor, "10", reply) == reply
+    assert await hears(tutor, COUNTS, WELL_DONE) == WELL_DONE
+    for _ in range(4):
+        assert await hears(tutor, "10", TRIES) == TRIES
+
+    assert await hears(tutor, "No me sale, ¿podemos dejar esta?") == f"{LEAVES} {NEXT_ONE}"
+    assert page.drawn == [CAKE.show] and marked == []
+
+    like_it = "Otra parecida: una torta de 6 tajadas y se comen 2. ¿Qué parte se comió?"
+    assert await hears(tutor, "4/2", like_it) == like_it
+    assert await hears(tutor, "2/6", "¡Eso es, 2/6! ¿Y ahora?") == "¡Eso es, 2/6! ¿Y ahora?"
+    back = f"Volvamos a la pregunta 3. {BOXES.text}"
+    assert await hears(tutor, "No sé.", back, TRIES) == TRIES
+    assert "exam question 5" in tutor._prompt().text and tutor._review.at == 1
+    assert page.drawn == [CAKE.show]
 
 
 # Over the tutor's mistake, what is right is said first.
@@ -453,8 +557,8 @@ async def test_who_goes_on_after_being_asked_whether_to_stop_is_not_asked_it_aga
 async def test_a_right_answer_is_told_and_no_choice_is_given():
     checker = ScriptedChecker(judged="Correct. Say so.", closes=True, right=True)
     tutor = with_a_board(checker=checker)
-    for said in ("6", "8", "10"):
-        checker.exercise = OpenExercise(8, f"{said} × 1")
+    for said, exercise in (("28", "7 × 4"), ("10", "40 ÷ 4"), ("35", "5 × 7")):
+        checker.exercise = OpenExercise(int(said), exercise)
         heard = await only_ends(tutor, said)
         assert heard.startswith(SOLVED["es"]) and "dibujo" not in heard
 
@@ -549,6 +653,7 @@ OWN_CHOICE = {
     "en": "Shall we go on with this, or try another?",
 }
 STAY = "They chose to stay with the work they were on"
+OTHER_WORK = "They chose to do something else"
 
 
 @pytest.mark.parametrize(("language", "way"), IN_BOTH)
@@ -582,6 +687,42 @@ async def test_a_choice_in_the_models_words_is_answered_too(language):
         await after(tutor, OWN_CHOICE[language])
         await spoken(tutor, Session(), said)
         assert (said, STAY in tutor._prompt().text) == (said, True)
+
+
+# «Con otro» is an answer too, and so is either of them to «¿qué quieres hacer ahora?».
+@pytest.mark.parametrize(
+    ("language", "line", "said", "note"),
+    [
+        ("es", OWN_CHOICE["es"], "con otro", OTHER_WORK),
+        ("es", OWN_CHOICE["es"], "sigamos con esto, no entiendo", STAY),
+        ("es", OWN_CHOICE["es"], "con las fracciones, jaja", STAY),
+        ("es", OWN_CHOICE["es"], "Sí.", STAY),
+        ("es", "¿Quieres seguir con las sumas, o prefieres otra cosa?", "otra cosa", OTHER_WORK),
+        ("es", LINES["es"]["unsure"][1], "sigamos con esto, no entiendo", STAY),
+        ("es", LINES["es"]["unsure"][1], "otra cosa", OTHER_WORK),
+        ("en", OWN_CHOICE["en"], "another one", OTHER_WORK),
+        ("en", LINES["en"]["unsure"][1], "no, let's keep going with this", STAY),
+    ],
+)
+async def test_an_answer_to_any_choice_is_done(language, line, said, note):
+    tutor = with_a_board(language)
+    await after(tutor, line)
+    await spoken(tutor, Session(), said)
+    assert note in tutor._prompt().text
+
+
+# Regression: «¿seguimos con esto, o vamos con otro?» and «¿qué quieres hacer ahora?» by
+# turns, for some twenty turns, to who answered each time that they wanted to go on.
+@pytest.mark.parametrize("said", ["sigamos con esto, no entiendo", "con otro"])
+async def test_a_choice_already_answered_is_not_given_again_in_the_next_turn(said):
+    tutor = with_a_board()
+    await after(tutor, OWN_CHOICE["es"])
+    choices = (*WAYS_OUT["es"], OWN_CHOICE["es"])
+    heard = [OWN_CHOICE["es"], *[await only_ends(tutor, said) for _ in range(15)]]
+    given = [line.endswith(choices) for line in heard]
+    answered = [at for at, one in enumerate(given[:-2]) if one]
+    assert [at for at in answered if given[at + 1] or given[at + 2]] == []
+    assert [line for line, then in itertools.pairwise(heard) if line == then] == []
 
 
 async def test_with_no_board_they_stay_with_it_too():

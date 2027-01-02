@@ -331,13 +331,13 @@ CHOSEN = {
         "gives its answer away. Then ask one short question about the drawing."
     ),
     "other": (
-        "They chose to do something else. Leave the work they were on, and give them now one "
-        "short exercise of another kind. Do not end the session."
+        "They chose to do something else. Leave the exercise they were on, and give them now "
+        "another short one, of the kind they ask for. Do not end the session."
     ),
     "stay": (
-        "They chose to stay with the work they were on. In this one reply explain or draw that "
-        "same work in another way, and end with one short question about it. Do not offer other "
-        "work nor end the session."
+        "They chose to stay with the work they were on, or with the one they name. In this one "
+        "reply explain or draw it in another way, and end with one short question about it. Do "
+        "not offer other work nor end the session."
     ),
 }
 # What the model reads when its reply to an answer that code found right does
@@ -480,11 +480,11 @@ class _Turn:
     refused: int = 0
     refused_before: int = 0
     way_out: bool = False
-    # What they chose, when the turn before ended with one (``after_a_way_out``), and whether
-    # in that one they chose to stay with what they were on: no choice is given them again.
+    # What they chose, when the turn before gave them a choice (``after_a_way_out``), and
+    # whether they chose in that one: no choice is given them again.
     chose: next_step.Choice = ""
     after_a_way_out: bool = False
-    after_staying: bool = False
+    after_choosing: bool = False
     # Whether they went on with the work when they were asked whether to stop.
     went_on: bool = False
     # And whether it ends with the fixed question whether they want to stop.
@@ -544,14 +544,13 @@ class _Turn:
     @property
     def refused_in_a_row(self) -> int:
         """How many turns in a row had an end refused, for the next one: a right answer and
-        a choice start them again, and so does who chose to stay with it."""
-        again = self.way_out or self.answered_right or self.chose == "stay"
-        return 0 if again else self.refused
+        a choice, given or answered, start them again."""
+        return 0 if self.way_out or self.answered_right or self.chose else self.refused
 
     @property
-    def stays_with_it(self) -> bool:
-        """Whether they chose to stay with the work, in it or in the turn before."""
-        return self.chose == "stay" or self.after_staying
+    def has_chosen(self) -> bool:
+        """Whether they answered a choice, in it or in the turn before."""
+        return bool(self.chose) or self.after_choosing
 
 
 @dataclass(frozen=True, eq=False)
@@ -2302,7 +2301,7 @@ class Tutor(Agent):
             turn.end_asked = True
             self._in_background(self._says(self._way_out(turn)))
             return ToolResult(SESSION_GOES_ON, reply_required=False)
-        insists = again and turn.stays_with_it
+        insists = again and turn.has_chosen
         if stays and not (turn.answered_right or insists):
             return note
         if turn.held_to_it or insists:
@@ -2342,11 +2341,9 @@ class Tutor(Agent):
 
     def _may_choose(self, turn: _Turn) -> bool:
         """Whether a choice answers the turn: not one that code found right or that asks
-        whether it is, nor one that already says what they want to do, or the next one of
-        who stays with the same."""
+        whether it is, nor one that already says what they want to do, or the next one."""
         told = turn.answered_right or turn.asks_if_right
-        decided = turn.chose or turn.stays_with_it
-        return not (told or turn.wants_more or turn.one_more or decided)
+        return not (told or turn.wants_more or turn.one_more or turn.has_chosen)
 
     def _ends_with_a_choice(self, turn: _Turn) -> bool:
         """Whether the reply to the turn gives them a choice where it would only say goodbye
@@ -2360,7 +2357,8 @@ class Tutor(Agent):
         between a drawing and other work, in other words than the last one. With no board,
         whether to go on with something else; and what, once they chose that."""
         if turn.chose == "other":
-            return WHAT_NOW[self._language]
+            asks = (WHAT_NOW[self._language], next_step.LINES[self._language]["unsure"][1])
+            return next(way for way in asks if not self._last_line().endswith(way))
         draws = self._show is not None and turn.board_help == "explain"
         lines, last = next_step.LINES[self._language], self._last_line()
         ways = next_step.WAYS_OUT[self._language] if draws else lines["over"]
@@ -2376,7 +2374,7 @@ class Tutor(Agent):
         it is right, only when code knows, and what to do now, in other words than the
         line just said."""
         lines, last = next_step.LINES[self._language], self._last_line()
-        unsure = lines["open"] if turn.stays_with_it else lines["unsure"]
+        unsure = lines["open"] if turn.has_chosen else lines["unsure"]
         ways = lines["over"] if turn.answered_right else unsure
         turn.then = next(way for way in ways if not last.endswith(way))
         return f"{self._due_of_the_exam(turn)} {turn.then}".strip()
@@ -2388,7 +2386,7 @@ class Tutor(Agent):
             return self._way_out(turn)
         if line := self._goes_on_in_the_exam(turn):
             return line
-        goes_on = turn.goes_on or turn.refused or turn.stays_with_it
+        goes_on = turn.goes_on or turn.refused or turn.has_chosen
         return self._goes_on_line(turn) if goes_on else reply("declined", self._language)
 
     def _goes_on_in_the_exam(self, turn: _Turn) -> str:
@@ -2586,6 +2584,9 @@ class Tutor(Agent):
             turn.chose = next_step.chooses(
                 text, self._last_line(), self._language, way_out=turn.after_a_way_out
             )
+        if turn.chose == "other" and self._review is not None and self._review.still_due:
+            # It is the exam's question that they leave (``Review.heard``).
+            turn.chose = ""
         if turn.chose:
             turn.wants_more, another = turn.chose == "other", "yes"
         stays = self._stays and not (turn.leaving or turn.may_stop or another == "no")
@@ -2886,7 +2887,7 @@ class Tutor(Agent):
             right_before=self._turn.answered_right,
             refused_before=self._turn.refused_in_a_row,
             after_a_way_out=self._turn.way_out,
-            after_staying=self._turn.chose == "stay",
+            after_choosing=bool(self._turn.chose),
         )
         _ANSWERING.set((self, self._turn))
         return self._turn
