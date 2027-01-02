@@ -2359,7 +2359,29 @@ class Tutor(Agent):
         one that goes on from their answer, or a choice after the second in a row."""
         if self._ends_with_a_choice(turn):
             return self._way_out(turn)
-        return self._goes_on_line(turn) if turn.goes_on else reply("declined", self._language)
+        if line := self._goes_on_in_the_exam(turn):
+            return line
+        goes_on = turn.goes_on or turn.refused
+        return self._goes_on_line(turn) if goes_on else reply("declined", self._language)
+
+    def _goes_on_in_the_exam(self, turn: _Turn) -> str:
+        """The same over the exam, while something of it is due: what is right, after only
+        the mistake was said, or the line that goes on with the question. What answers
+        «¿En qué te ayudo?» is not read as an answer to it (``Review.heard``), so a model
+        that only said goodbye kept them there, and the same was said without end."""
+        review = turn.review
+        if review is None or turn.leaving or turn.may_stop or self._closing(self.chat_ctx):
+            return ""
+        if review.owes:
+            turn.follows = review.ended_too_soon()
+            return review.owes_and_goes_on
+        after = review.comes_next("", self._language) if review.still_due else None
+        if after is None:
+            return ""
+        at, number = after
+        before = self._last_line()
+        turn.then = next_step.line("", turn.heard, at, self._language, before=before, number=number)
+        return turn.then
 
     def _answers_the_work(self, turn: _Turn) -> bool:
         """Whether the turn answers the work, with a number or in the words of any

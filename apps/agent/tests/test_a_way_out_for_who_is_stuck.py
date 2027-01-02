@@ -16,7 +16,15 @@ from test_depiction import choices_of
 from test_end_session import LEAVING, end_session
 from test_review import CAKE, replying, reviewing
 from test_tutor import ALLOW, ScriptedChecker, ScriptedGates, Session
-from test_written import NEXT_ONE, hears, no_wait  # noqa: F401
+from test_written import (  # noqa: F401
+    CRATES,
+    FIRST,
+    NEXT_ONE,
+    SECOND,
+    TRUTH,
+    hears,
+    no_wait,
+)
 
 from aule_agent.next_step import LINES
 from aule_agent.replies import REPLIES
@@ -135,7 +143,7 @@ async def test_a_hint_they_have_not_heard_comes_first():
 
 # It answers the exam's question all the same when the tutor asked how many.
 async def test_the_same_answer_to_a_step_counts():
-    step = "¿Cuántas tajadas hay en la torta de octavos?"
+    step = "¿Qué número va abajo en tres cuartos?"
     tutor, _, _ = over(GREATER, CAKE)
     for _ in range(4):
         assert await hears(tutor, SAME, step) == step
@@ -178,14 +186,18 @@ async def test_who_is_right_at_each_step_is_never_offered_to_leave():
 
 
 # After the offer: a no is taken, and another answer of theirs is no more of the same.
-@pytest.mark.parametrize("said", ["No, quiero seguir con esta.", "No.", "No, dame una pista."])
-async def test_who_says_no_to_the_offer_stays_as_long_as_before(said):
+# To ask for a hint is to say that they do not know.
+@pytest.mark.parametrize(
+    ("said", "turns"),
+    [("No, quiero seguir con esta.", 4), ("No.", 4), ("No, dame una pista.", 3)],
+)
+async def test_who_says_no_to_the_offer_stays_as_long_as_before(said, turns):
     tutor, page, _ = over(GREATER, CAKE)
     for _ in range(4):
         await hears(tutor, SAME, TRIES)
     assert [await hears(tutor, SAME) for _ in range(2)] == [IN_PARTS, OFFER]
     assert await hears(tutor, said, TRIES) == TRIES
-    for _ in range(4):
+    for _ in range(turns):
         assert await hears(tutor, SAME, TRIES) == TRIES
     assert page.drawn == [] and tutor._review.at == 0
 
@@ -214,6 +226,25 @@ async def test_a_goodbye_while_they_are_stuck_gives_way_to_the_offer():
     assert await hears(tutor, SAME, TRIES) == TRIES
     assert await hears(tutor, SAME, GOODBYE["es"]) == OFFER
     assert await hears(tutor, "Sí.") == NEXT_ONE
+
+
+# Regression: «¿En qué te ayudo?» took the place of a goodbye, and what answered it was
+# read as no answer to the question: they were kept there, and heard it without end.
+async def test_with_nothing_left_of_a_reply_the_question_goes_on():
+    tutor, _, _ = over(GREATER, CAKE)
+    gone = [GOODBYE["es"]] * 2
+    assert await hears(tutor, SAME, *gone) == LINES["es"]["open"][0]
+    assert await hears(tutor, "la torta", *gone) == LINES["es"]["open"][1]
+    assert await hears(tutor, "No sé.", GOODBYE["es"]) == OFFER
+
+
+async def test_with_only_the_mistake_said_what_is_right_takes_the_place_of_a_goodbye():
+    tutor, page, _ = over(CRATES, CAKE)
+    assert await hears(tutor, "24") == FIRST
+    assert await hears(tutor, "15") == SECOND
+    assert await hears(tutor, "Mmm.", *[GOODBYE["es"]] * 2) == TRUTH
+    assert await hears(tutor, "Sí.") == NEXT_ONE
+    assert page.drawn[-1] == CAKE.show
 
 
 async def test_after_a_first_wrong_answer_the_model_goes_on_as_before():
