@@ -33,7 +33,7 @@ use crate::livekit::{NewRoom, RoomToken, room_token};
 use crate::plans::Admission;
 use crate::state::AppState;
 use crate::supervisor::{self, Brief, ChildContext, Opening, PlanInputs, StoredBrief, Turn};
-use crate::{ahead, engine, events, jobs, learning, llm, memory, practice, primary_pace};
+use crate::{ahead, engine, events, jobs, learning, llm, memory, practice, primary_pace, trying};
 
 pub const AUDIENCES: [&str; 2] = ["child", "operator"];
 
@@ -1259,6 +1259,10 @@ pub struct TurnsInput {
     /// How many breaks the session has taken so far, as the agent counts them.
     #[serde(default)]
     breaks_taken: Option<i32>,
+    /// The last turn when the student had heard the warning that they are not
+    /// working, in every report from then on.
+    #[serde(default)]
+    warned_after: Option<i32>,
 }
 
 /// A break that is offered and not taken within this long was declined.
@@ -1330,6 +1334,7 @@ async fn store_turns(
     }
     let txn = db.begin().await?;
     let mut child_spoke = false;
+    let mut child_works = false;
     let mut tutor_said = Vec::new();
     for turn in turns {
         if !["child", "tutor"].contains(&turn.role.as_str()) || turn.seq < 0 {
@@ -1340,6 +1345,7 @@ async fn store_turns(
         if content.is_empty() {
             continue;
         }
+        let works = turn.role == "child" && (verified.is_some() || trying::works(&content));
         // The same turn sent twice is stored once, and read by the supervisor once.
         let stored = session_turn::Entity::insert(session_turn::ActiveModel {
             session_id: Set(session_id),
@@ -1358,11 +1364,15 @@ async fn store_turns(
         .await?
             > 0;
         child_spoke |= stored && turn.role == "child";
+        child_works |= stored && works;
         if stored && turn.role == "tutor" {
             tutor_said.push(content);
         }
     }
     crate::practice::note_answer_said(&txn, session_id, language, &tutor_said).await?;
+    if child_works {
+        works_again(&txn, session_id).await?;
+    }
     txn.commit().await?;
     Ok(child_spoke)
 }
@@ -1386,6 +1396,14 @@ pub async fn agent_turns(
     // math protocol counts turns in /said. Stop and safety reporting still run.
     let child_spoke = (!session.first_session || session.keep_transcript)
         && store_turns(&state.db, session.id, &session.language, &body.turns).await?;
+    if let Some(seq) = body.warned_after.filter(|seq| *seq >= 0) {
+        session_row::Entity::update_many()
+            .col_expr(session_row::Column::WarnedAfter, Expr::value(seq))
+            .filter(session_row::Column::Id.eq(session.id))
+            .filter(session_row::Column::WarnedAfter.is_null())
+            .exec(&state.db)
+            .await?;
+    }
 
     // A session the engine runs is not read while it goes on: the engine
     // decides what the tutor does next, so advice would pull against it, and
@@ -1518,7 +1536,7 @@ async fn watch(state: &AppState, session: &Session) -> ApiResult<()> {
         .scope(session.id, reading)
         .await
         .map_err(|error| ApiError::Internal(error.to_string()))?;
-    count_not_trying(state, session, guidance.signals.not_trying).await?;
+    count_not_trying(state, session, &turns, guidance.signals.not_trying).await?;
     if guidance.signals.tired {
         state
             .db
@@ -1572,39 +1590,73 @@ pub const END_REASONS: [&str; 9] = [
 const WARN_AFTER: i32 = 2;
 const STOP_AFTER: i32 = 4;
 
-/// Counts the turn the supervisor just read and decides whether to warn or
-/// close. The decision is the platform's, by count: the model only says
-/// whether this one turn was fooling around.
-async fn count_not_trying(state: &AppState, session: &Session, not_trying: bool) -> Result<(), DbErr> {
+/// The student works on what they were asked, in a turn or in an answer the
+/// tutor had checked: the count starts over, and a warning not said yet is
+/// taken back. A close that was asked for stands.
+pub async fn works_again(db: &impl ConnectionTrait, session_id: Uuid) -> Result<(), DbErr> {
+    db.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "update sessions set not_trying_streak = 0, stop_step = null
+         where id = $1 and not_trying_streak > 0 and stop_step is distinct from 'end'",
+        [session_id.into()],
+    ))
+    .await?;
+    Ok(())
+}
+
+/// Counts the turn the supervisor just read, the student's last of `turns`, and
+/// decides whether to warn or close. The decision is the platform's, by count:
+/// the model only says whether this one turn was fooling around, and not of a
+/// turn that works (`trying`). The warning is asked for until it is heard, and
+/// only fooling around after that closes the session and tells the family.
+async fn count_not_trying(
+    state: &AppState,
+    session: &Session,
+    turns: &[Turn],
+    not_trying: bool,
+) -> Result<(), DbErr> {
+    let Some(read) = turns.iter().rev().find(|turn| turn.role == "child") else { return Ok(()) };
     let txn = state.db.begin().await?;
-    let step = txn
+    let row = txn
         .query_one_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
-            "update sessions set not_trying_streak = case when $2 then not_trying_streak + 1 else 0 end
-             where id = $1 and status <> 'ended' returning not_trying_streak, stop_step",
-            [session.id.into(), not_trying.into()],
+            "select not_trying_streak, stop_step, warned_after from sessions
+             where id = $1 and status <> 'ended' for no key update",
+            [session.id.into()],
         ))
         .await?;
-    let Some(step) = step else { return Ok(()) };
-    let streak: i32 = step.try_get("", "not_trying_streak")?;
-    let before: Option<String> = step.try_get("", "stop_step")?;
+    let Some(row) = row else { return Ok(()) };
+    let before: Option<String> = row.try_get("", "stop_step")?;
+    let warned_after: Option<i32> = row.try_get("", "warned_after")?;
+    // With what they said while the model read: it may be the answer.
+    let works = session_turn::Entity::find()
+        .filter(session_turn::Column::SessionId.eq(session.id))
+        .filter(session_turn::Column::Role.eq("child"))
+        .filter(session_turn::Column::Seq.gte(read.seq))
+        .all(&txn)
+        .await?
+        .iter()
+        .any(|turn| turn.verified.is_some() || trying::works(&turn.content));
+    let streak = if not_trying && !works { row.try_get::<i32>("", "not_trying_streak")? + 1 } else { 0 };
+    let went_on = warned_after.is_some_and(|heard| read.seq > heard);
     // Once the close is asked for it stands, whatever is said afterwards.
     let now = match (before.as_deref(), streak) {
         (Some("end"), _) => Some("end"),
-        (_, streak) if streak >= STOP_AFTER => Some("end"),
+        (_, streak) if streak >= STOP_AFTER && went_on => Some("end"),
         (_, streak) if streak >= WARN_AFTER => Some("warn"),
         _ => None,
     };
-    if now != before.as_deref() {
-        session_row::Entity::update_many()
-            .col_expr(session_row::Column::StopStep, Expr::value(now))
-            .filter(session_row::Column::Id.eq(session.id))
-            .exec(&txn)
-            .await?;
-        if let (Some("end"), Some(child_id)) = (now, session.child_id) {
-            let data = json!({ "session_id": session.id, "child_id": child_id, "reason": "not_working" });
-            events::publish(&txn, events::SESSION_STOPPED, session.id, data).await?;
-        }
+    session_row::Entity::update_many()
+        .col_expr(session_row::Column::NotTryingStreak, Expr::value(streak))
+        .col_expr(session_row::Column::StopStep, Expr::value(now))
+        .filter(session_row::Column::Id.eq(session.id))
+        .exec(&txn)
+        .await?;
+    if now != before.as_deref()
+        && let (Some("end"), Some(child_id)) = (now, session.child_id)
+    {
+        let data = json!({ "session_id": session.id, "child_id": child_id, "reason": "not_working" });
+        events::publish(&txn, events::SESSION_STOPPED, session.id, data).await?;
     }
     txn.commit().await
 }

@@ -950,16 +950,22 @@ async def entrypoint(ctx: JobContext) -> None:
                     event.item.role, event.item.text_content, tutor.facts_of(event.item.id)
                 )
 
-        async def stop(kind: str) -> None:
+        warning_cut = False
+
+        async def stop(kind: str) -> bool:
             # A student who keeps fooling around is warned once, kindly; if it
             # goes on, the session closes and the family is told by the platform.
+            nonlocal warning_cut
             if kind == "warn":
-                await session.say(
+                # What they say may cut it, and a turn also drops the lines that
+                # wait behind the tutor's: then it is said again, and heard.
+                line = await session.say(
                     reply("not_working_warn", language),
-                    allow_interruptions=True,
+                    allow_interruptions=not warning_cut,
                     add_to_chat_ctx=True,
                 )
-                return
+                warning_cut = line.interrupted
+                return not warning_cut
             platform.end_reason = "not_working"
             pace.closes()
             # The reply to the turn that ended it is not said first: the
@@ -973,6 +979,7 @@ async def entrypoint(ctx: JobContext) -> None:
                 )
             finally:
                 session.shutdown()
+            return True
 
         async def gone() -> None:
             # The platform ended the session, or stopped knowing it: the tutor

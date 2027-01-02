@@ -110,11 +110,12 @@ impl Llm for ScriptedLlm {
                 "remember": ["Likes football."]
             }),
             "guidance" => {
-                // A student who says "jajaja" is the one fooling around.
+                // A student who laughs is taken for one who is fooling around.
                 let asked: Value = serde_json::from_str(request.user).unwrap();
                 let last = asked["latest_turns"].as_array().and_then(|turns| turns.last());
                 let said = last.map_or("", |turn| turn["said"].as_str().unwrap_or_default());
-                let not_trying = said.contains("jajaja");
+                let laughing = said.to_lowercase();
+                let not_trying = laughing.contains("jajaja") || laughing.contains("jeje");
                 json!({
                     "text": "Give a smaller hint and wait.",
                     "signals": {
@@ -1281,7 +1282,7 @@ async fn a_session_is_planned_watched_and_reviewed(pool: PgPool) {
         app.count("select count(*) from session_briefs").await == 2
     })
     .await;
-    let (_, start) = app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+    let (_, start) = app.call(Method::GET, "/v1/agent/session", Some(token.as_str()), None).await;
     let instructions = start["instructions"].as_str().unwrap();
     assert!(instructions.contains("Review adding fractions with football examples."), "{instructions}");
     assert_eq!(briefs_asked(&app), 2);
@@ -1327,7 +1328,7 @@ async fn the_tutor_gets_what_the_teacher_guides_say_of_each_planned_skill(pool: 
     .await;
 
     // The plan works on fractions.add: its explanation follows it, as guidance.
-    let (status, start) = app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+    let (status, start) = app.call(Method::GET, "/v1/agent/session", Some(token.as_str()), None).await;
     assert_eq!(status, StatusCode::OK, "{start}");
     let instructions = start["instructions"].as_str().unwrap();
     let expected = format!(
@@ -1375,7 +1376,7 @@ async fn a_planned_skill_whose_diagnosis_went_wrong_starts_with_the_same_questio
     // The plan works on fractions.add: it starts with the diagnosis, not the supervisor's question.
     let expected = "- Work on fractions.add: Started last week. Start with: exactly these questions to find \
 their level, one at a time: 1/2 + 1/4; 3/4 - 1/2";
-    let (status, start) = app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+    let (status, start) = app.call(Method::GET, "/v1/agent/session", Some(token.as_str()), None).await;
     assert_eq!(status, StatusCode::OK, "{start}");
     let instructions = start["instructions"].as_str().unwrap();
     assert!(instructions.contains(expected), "{instructions}");
@@ -1841,39 +1842,81 @@ async fn a_plan_written_ahead_goes_with_the_memories_it_was_written_from(pool: P
     assert_eq!(briefs_asked(&app), 7);
 }
 
+/// A session whose student's turns go one at a time, each read by the
+/// supervisor, which takes a laugh for fooling around, before the next.
+struct Watched<'a> {
+    app: &'a App,
+    token: String,
+    seq: i32,
+    /// The last turn when the warning had been heard, as the agent reports it.
+    warned_after: Option<i32>,
+}
+
+impl<'a> Watched<'a> {
+    async fn start(app: &'a App) -> Self {
+        let child = app.child().await;
+        app.consent(&child, "voice", true).await;
+        let (_, token) = app.session(&child).await;
+        app.call(Method::GET, "/v1/agent/session", Some(token.as_str()), None).await;
+        Self { app, token, seq: 0, warned_after: None }
+    }
+
+    async fn report(&self, turns: Value) -> Value {
+        let mut body = json!({ "turns": turns });
+        if let Some(seq) = self.warned_after {
+            body["warned_after"] = json!(seq);
+        }
+        let (status, answer) = self
+            .app
+            .call(Method::POST, "/v1/agent/session/turns", Some(self.token.as_str()), Some(body))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let watching = || async { self.app.state.watching.lock().unwrap().is_empty() };
+        eventually("guidance settled", watching).await;
+        answer
+    }
+
+    /// What the platform asks of the tutor once the student said `content`.
+    async fn say(&mut self, content: &str) -> Value {
+        self.report(json!([{ "seq": self.seq, "role": "child", "content": content }])).await;
+        self.seq += 1;
+        self.report(json!([])).await["stop"].clone()
+    }
+
+    /// The tutor said the warning, and the student heard it.
+    fn hears_the_warning(&mut self) {
+        self.warned_after = Some(self.seq - 1);
+    }
+
+    async fn families_told(&self) -> i64 {
+        self.app.count("select count(*) from outbox where type = 'session.stopped.v1'").await
+    }
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_student_who_keeps_fooling_around_is_warned_and_then_the_session_closes(pool: PgPool) {
     aule_platform::migrate(&pool).await.unwrap();
     let app = app(pool);
-    let child = app.child().await;
-    app.consent(&child, "voice", true).await;
-    let (_, token) = app.session(&child).await;
-    let agent = Some(token.as_str());
-    app.call(Method::GET, "/v1/agent/session", agent, None).await;
+    let mut student = Watched::start(&app).await;
 
-    // One child turn at a time, each read by the supervisor before the next.
-    let mut seq = 0;
-    let mut say = async |content: &str| {
-        let turns = json!({ "turns": [{ "seq": seq, "role": "child", "content": content }] });
-        seq += 1;
-        app.call(Method::POST, "/v1/agent/session/turns", agent, Some(turns)).await;
-        eventually("guidance settled", || async { app.state.watching.lock().unwrap().is_empty() }).await;
-        let (_, answer) =
-            app.call(Method::POST, "/v1/agent/session/turns", agent, Some(json!({ "turns": [] }))).await;
-        answer["stop"].clone()
-    };
-    assert_eq!(say("jajaja pedo").await, Value::Null, "once is not a pattern");
-    assert_eq!(say("jajaja caca").await, "warn");
-    assert_eq!(say("Ya, son tres cuartos.").await, Value::Null, "working again starts the count over");
-    assert_eq!(say("jajaja").await, Value::Null);
-    assert_eq!(say("jajaja no quiero").await, "warn");
-    assert_eq!(say("jajaja").await, "warn");
-    assert_eq!(app.count("select count(*) from outbox where type = 'session.stopped.v1'").await, 0);
-    assert_eq!(say("jajaja").await, "end");
-    assert_eq!(say("Ya, perdón.").await, "end", "once asked for, the close stands");
+    assert_eq!(student.say("jajaja pedo").await, Value::Null, "once is not a pattern");
+    assert_eq!(student.say("jajaja caca").await, "warn");
+    assert_eq!(
+        student.say("Ya, son tres cuartos.").await,
+        Value::Null,
+        "working again starts the count over"
+    );
+    assert_eq!(student.say("jajaja").await, Value::Null);
+    assert_eq!(student.say("jajaja no quiero").await, "warn");
+    student.hears_the_warning();
+    assert_eq!(student.say("jajaja").await, "warn");
+    assert_eq!(student.families_told().await, 0);
+    assert_eq!(student.say("jajaja").await, "end");
+    assert_eq!(student.say("Ya, perdón.").await, "end", "once asked for, the close stands");
+    assert_eq!(student.say("Son 7.").await, "end");
 
     // The family is told when the close is asked for, once.
-    assert_eq!(app.count("select count(*) from outbox where type = 'session.stopped.v1'").await, 1);
+    assert_eq!(student.families_told().await, 1);
     app.deliver_events().await;
     assert_eq!(app.count("select count(*) from notices where kind = 'session_stopped'").await, 1);
     let body: String = sqlx::query_scalar("select body from notices where kind = 'session_stopped'")
@@ -1882,10 +1925,103 @@ async fn a_student_who_keeps_fooling_around_is_warned_and_then_the_session_close
         .unwrap();
     assert!(body.contains("Mateo") && !body.contains("jajaja"), "{body}");
 
-    let (status, _) = app
-        .call(Method::POST, "/v1/agent/session/end", agent, Some(json!({ "end_reason": "not_working" })))
-        .await;
+    let end = Some(json!({ "end_reason": "not_working" }));
+    let (status, _) =
+        app.call(Method::POST, "/v1/agent/session/end", Some(student.token.as_str()), end).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
+// Regression: a student gave the same wrong answer five times with a laugh. Each was taken for
+// fooling around, and the session closed. What they say here is invented.
+#[sqlx::test(migrations = false)]
+async fn a_student_who_is_stuck_is_not_taken_for_one_who_is_fooling_around(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    let mut student = Watched::start(&app).await;
+    // Not even one who was warned before.
+    assert_eq!(student.say("Hola.").await, Value::Null);
+    student.hears_the_warning();
+    // The same words every time, as often as it takes to close a session, and then others.
+    for _ in 0..6 {
+        assert_eq!(student.say("Me sale 7 otra vez, jeje.").await, Value::Null);
+    }
+    for said in [
+        "Me sale 7, jajaja.",
+        "Jajaja, otra vez siete.",
+        "Es 7, jajaja, ya te dije.",
+        "Sale siete y siete, jajaja.",
+        "¡7! Jajaja.",
+        "No sé, jajaja.",
+        "Jajaja, no me sale.",
+        "¿Me ayudas? Jajaja.",
+        "Jajaja, pasemos a la siguiente.",
+        "I got seven again, jajaja.",
+        "I don't know, jajaja.",
+        "Can we skip it? Jajaja.",
+    ] {
+        assert_eq!(student.say(said).await, Value::Null, "{said}");
+    }
+    assert_eq!(app.count("select not_trying_streak::bigint from sessions").await, 0);
+
+    // One of them takes back the turns before it, also when the model never read it: it reads
+    // one turn at a time, and here it is at another.
+    assert_eq!(student.say("jajaja").await, Value::Null);
+    assert_eq!(student.say("jajaja").await, "warn");
+    let session: uuid::Uuid =
+        sqlx::query_scalar("select id from sessions").fetch_one(&app.state.pool).await.unwrap();
+    app.state.watching.lock().unwrap().insert(session);
+    let turn = json!({ "turns": [{ "seq": student.seq, "role": "child", "content": "Son 7." }] });
+    let (_, answer) =
+        app.call(Method::POST, "/v1/agent/session/turns", Some(student.token.as_str()), Some(turn)).await;
+    assert_eq!(answer["stop"], Value::Null, "the warning is taken back at once");
+    app.state.watching.lock().unwrap().remove(&session);
+    student.seq += 1;
+
+    // And so does an answer that the tutor had checked.
+    assert_eq!(student.say("jajaja").await, Value::Null);
+    assert_eq!(student.say("jajaja").await, "warn");
+    for (path, body) in [("exercises", json!({ "expression": "2 + 2" })), ("answers", json!({ "said": "7" }))]
+    {
+        let path = format!("/v1/agent/session/{path}");
+        app.call(Method::POST, &path, Some(student.token.as_str()), Some(body)).await;
+    }
+    assert_eq!(student.report(json!([])).await["stop"], Value::Null);
+    assert_eq!(student.families_told().await, 0);
+}
+
+// The opposite of the one who is stuck: no attempt in any turn. «Un» is no number here.
+#[sqlx::test(migrations = false)]
+async fn a_student_who_only_says_silly_things_is_warned_and_then_the_session_closes(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    let mut student = Watched::start(&app).await;
+    assert_eq!(student.say("Banana, banana, jajaja.").await, Value::Null);
+    assert_eq!(student.say("Soy un dinosaurio, jajaja.").await, "warn");
+    student.hears_the_warning();
+    assert_eq!(student.say("Banana banana jajaja").await, "warn");
+    assert_eq!(student.families_told().await, 0);
+    assert_eq!(student.say("Jeje, soy un dinosaurio.").await, "end");
+    assert_eq!(student.families_told().await, 1);
+}
+
+// Regression: the same session closed with no warning heard: it was asked for, and cut.
+#[sqlx::test(migrations = false)]
+async fn no_session_closes_before_its_warning_is_heard(pool: PgPool) {
+    aule_platform::migrate(&pool).await.unwrap();
+    let app = app(pool);
+    let mut student = Watched::start(&app).await;
+    assert_eq!(student.say("jajaja").await, Value::Null);
+    for _ in 0..6 {
+        assert_eq!(student.say("jajaja").await, "warn", "asked for until it is heard");
+    }
+    assert_eq!(student.families_told().await, 0);
+
+    // What they said before they heard it closes nothing either.
+    student.hears_the_warning();
+    assert_eq!(student.report(json!([])).await["stop"], "warn");
+    assert_eq!(student.families_told().await, 0);
+    assert_eq!(student.say("jajaja").await, "end");
+    assert_eq!(student.families_told().await, 1);
 }
 
 #[sqlx::test(migrations = false)]
@@ -1966,7 +2102,7 @@ async fn a_family_says_what_to_reinforce_and_what_a_session_is_for(pool: PgPool)
 
     // The tutor is told what the family wants reinforced.
     let (_, token) = app.session(&child).await;
-    let (_, begun) = app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+    let (_, begun) = app.call(Method::GET, "/v1/agent/session", Some(token.as_str()), None).await;
     assert!(begun["instructions"].as_str().unwrap().contains("reinforce: matematica, ciencia"), "{begun}");
     assert_eq!(begun["student_name"], "Mateo");
     assert_eq!(begun["session_number"], 0, "no session of this student had started before");
@@ -2136,7 +2272,7 @@ async fn a_kept_transcript_expires_and_an_abandoned_session_is_closed(pool: PgPo
     assert_eq!(app.count("select count(*) from sessions where status <> 'ended'").await, 0);
     assert_eq!(app.count("select count(*) from jobs where done_at is null").await, 1);
     assert_eq!(
-        app.call(Method::GET, "/v1/agent/session", Some(&token), None).await.0,
+        app.call(Method::GET, "/v1/agent/session", Some(token.as_str()), None).await.0,
         StatusCode::UNAUTHORIZED,
         "the token expired with it"
     );
@@ -8652,7 +8788,7 @@ async fn edits_apply_to_new_primary_rooms_and_never_move_an_open_rooms_deadline(
     assert_eq!(first["expiresInSeconds"], 18 * 60);
     assert_eq!(first["optionalSeconds"], 4 * 60);
 
-    app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+    app.call(Method::GET, "/v1/agent/session", Some(token.as_str()), None).await;
     assert_eq!(app.admin(Method::PUT, path, change(9, 0)).await.0, StatusCode::OK);
     let state = app.admin(Method::GET, &status_path, None).await.1;
     assert!(state["can_resume"].as_bool().unwrap());
@@ -9018,7 +9154,7 @@ async fn in_an_engine_session_the_tutor_is_told_about_the_student_and_given_no_p
 
     // The engine decides what is worked on: of the supervisor's plan the tutor
     // reads what it knows about the student, and no activity, goal or approach.
-    let (status, start) = app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+    let (status, start) = app.call(Method::GET, "/v1/agent/session", Some(token.as_str()), None).await;
     assert_eq!(status, StatusCode::OK, "{start}");
     let instructions = start["instructions"].as_str().unwrap();
     assert!(instructions.contains("The student's name is Mateo."), "{instructions}");
@@ -9242,7 +9378,7 @@ async fn the_session_engine_runs_a_session_from_the_greeting_to_the_family_repor
         assert_eq!(status, StatusCode::CREATED, "{why}: {session}");
         assert_eq!(session["engine"], false, "{why}");
         let token = agent_token(&app, &session);
-        let (status, start) = app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+        let (status, start) = app.call(Method::GET, "/v1/agent/session", Some(token.as_str()), None).await;
         assert_eq!(status, StatusCode::OK);
         assert!(start.get("script").is_none(), "{why}: {start}");
         let said = json!({ "said": "hola" });
@@ -9576,7 +9712,7 @@ async fn what_a_student_said_to_the_engine_is_kept_and_deleted_like_the_transcri
 
     // Erasing the child erases them.
     let (_, token) = engine_session(&app, &child, fractions("explore")).await;
-    let (_, start) = app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+    let (_, start) = app.call(Method::GET, "/v1/agent/session", Some(token.as_str()), None).await;
     assert!(said_in(&start["script"]).contains("aprender algo nuevo de Fracciones"), "{start}");
     assert_eq!(app.count(inputs).await, 1);
     let (status, _) = app.admin(Method::DELETE, &format!("/v1/children/{child}"), None).await;
@@ -9606,7 +9742,7 @@ async fn an_engine_sessions_row_counts_its_break_and_all_the_student_sent(pool: 
     .await
     .unwrap();
     let pupil = Pupil { app: &app, session: id.clone(), token: token.clone(), contract: visual_contract() };
-    app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+    app.call(Method::GET, "/v1/agent/session", Some(token.as_str()), None).await;
     let counted = || async {
         sqlx::query_as::<_, (i32, Option<i32>, Option<i32>, Option<i32>)>(
             "select breaks, child_turns, child_chars, tutor_turns from sessions where id = $1::uuid",
@@ -9796,7 +9932,7 @@ async fn an_engine_session_leaves_the_level_and_its_evidence_and_the_next_one_st
         token: token.clone(),
         contract: visual_contract(),
     };
-    app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+    app.call(Method::GET, "/v1/agent/session", Some(token.as_str()), None).await;
     first.says(json!({ "said": "sí" })).await;
     for right in [true, true, false, false, false] {
         first.answers(right).await;
@@ -10040,7 +10176,7 @@ async fn an_operators_session_can_start_the_engine_at_a_level_and_a_childs_canno
         token: token.clone(),
         contract: visual_contract(),
     };
-    app.call(Method::GET, "/v1/agent/session", Some(&token), None).await;
+    app.call(Method::GET, "/v1/agent/session", Some(token.as_str()), None).await;
     let started = pupil.says(json!({ "said": "sí" })).await;
     let said = said_in(&started);
     assert!(!said.contains("Pregunta 1 de 5") && !said.contains("calentamiento"), "{said}");

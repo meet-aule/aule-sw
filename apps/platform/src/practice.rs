@@ -21,7 +21,7 @@ use uuid::Uuid;
 use crate::auth::{Agent, Input, Session};
 use crate::entity::{session, session_exercise as exercise_row, skill};
 use crate::error::{ApiError, ApiResult};
-use crate::exercise::{Form, notation};
+use crate::exercise::{Form, Verdict, notation};
 use crate::learning::{self, NewAttempt};
 use crate::state::AppState;
 
@@ -370,6 +370,9 @@ pub async fn answer(
             )),
         };
         learning::record(&txn, child_id, Some(session.id), "tutor", &[attempt], crate::when::now()).await?;
+    }
+    if reading.verdict != Verdict::Unreadable {
+        crate::sessions::works_again(&txn, session.id).await?;
     }
     txn.commit().await?;
 
