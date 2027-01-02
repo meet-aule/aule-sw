@@ -300,6 +300,8 @@ UNCHECKED = (
     "Not verifiable: nothing could check this, so it is no verdict. Never tell them it is "
     'wrong or "not yet" unless you have worked it through with them step by step.'
 )
+# Where the board is when the drawing of the exam's question at hand is to go up again.
+NOT_UP = (-1, "question")
 RIGHT_IN_THE_EXAM = "Right: that is the answer of the exam question."
 RIGHT_OF_ONE_LIKE_IT = "Right: that is the answer of the one more like the exam question."
 # What the model reads of its end_session, kept in the conversation with no
@@ -2856,6 +2858,9 @@ class Tutor(Agent):
         if words:
             self._drop_early_reply()
             turn.exam_reply, turn.follows = words, now
+            if review.hears and review.show is not None and self._drawn != review.show:
+                # They may not have it in sight: its drawing goes up again with it.
+                self._board_at = NOT_UP
             # The step only: never what was said.
             logger.info("written words follow in the exam", extra={"step": now.step})
         elif now is not review:
@@ -7830,20 +7835,23 @@ class Tutor(Agent):
         """What is said in place of the model's reply over the exam, from what
         is written for the question at hand; "" for the reply itself. One that
         has an answer the student has not said gives way to the hint, or is
-        asked again once, and then to a fixed line. One that says they had the
+        asked again once, and then to a fixed line: to who was not wrong nor at
+        a loss, the question itself, and no hint to who only asked to hear it
+        again. One that says they had the
         right answer, which code did not read, gives way to what comes next."""
         review = turn.review
         if review is None:
             return ""
         if review.gives_away(said, self._language):
-            follows, hint = review.hinted()
+            follows, hint = review.hinted() if not review.hears else (review, "")
             # That it happened only: never the answer nor what the reply said.
             logger.info("a reply gave an answer of the exam away", extra={"hint": bool(hint)})
             if hint:
                 turn.follows = follows
                 return hint
             if turn.asked_again:
-                turn.follows, words = review.stuck()
+                stuck = review.struggles and not review.hears
+                turn.follows, words = review.stuck() if stuck else review.puts_it_again()
                 return words
             turn.asked_again = True
             raise AskAgain(review.keep_it)

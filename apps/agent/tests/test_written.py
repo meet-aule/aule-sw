@@ -35,6 +35,7 @@ from aule_agent.replies import REPLIES
 from aule_agent.review import SETTLED, SOLVED, Question, Rest, Review, questions_from
 from aule_agent.tutor import SESSION_CLOSING, SHOWN, OpenExercise, Tutor
 from aule_agent.written import (
+    AGAIN,
     ANOTHER,
     CLEAR,
     DOUBT,
@@ -987,7 +988,8 @@ async def test_a_reply_with_the_answer_gives_way_to_the_hint_and_then_is_asked_a
 
     assert await hears(tutor, "a ver", gives) == GENERAL
     assert await hears(tutor, "a ver", gives, fine) == fine
-    assert await hears(tutor, "a ver", gives, gives) == IN_PARTS
+    # Who was not wrong is not stuck: it is the question again.
+    assert await hears(tutor, "a ver", gives, gives) == AGAIN[0].format(CRATES.text)
     # Once they have said it, the tutor may.
     await hears(tutor, "Que 24 no creo.", "¿Por qué no 24?")
 
