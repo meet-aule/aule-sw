@@ -85,6 +85,11 @@ async def test_the_whole_exercise_said_there_is_its_answer(language, said):
     assert len(asked) == 1 and told == "Correct." and in_code == ["Correct."]
 
 
+async def test_a_wrong_result_they_give_for_the_whole_there_is_told_wrong():
+    told, _, asked = await checked("no, 58 más 27 es 75", TENS["es"], passed="75")
+    assert told == WRONG and asked == ["75"]
+
+
 async def test_a_right_sum_short_of_what_they_carry_does_not_answer_it():
     told, in_code, asked = await checked("5 + 2 = 7", TENS["es"])
     assert "Right: 5 + 2 = 7. Only the sum was checked" in told and in_code == [told]

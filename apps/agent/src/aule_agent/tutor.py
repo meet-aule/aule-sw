@@ -5570,7 +5570,11 @@ class Tutor(Agent):
             # That it happened only: never the exercise nor the answer.
             logger.info("answer to another exercise than the one open")
             return False
-        if turn.step is not None and not self._is_the_whole(turn, said, exercise):
+        if turn.step is not None and not any(
+            # Of «espera, 24 entre 8 es 4» the model may pass the 4 alone.
+            self._is_the_whole(turn, words, exercise)
+            for words in (said, turn.words)
+        ):
             logger.info("answer to a step of the exercise open")
             return False
         facts = turn.verified.facts

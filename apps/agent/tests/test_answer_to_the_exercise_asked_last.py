@@ -243,6 +243,13 @@ async def test_so_is_a_result_they_give_for_it_after_another_was_asked():
     assert told == WRONG and asked == [("answer", "4")]
 
 
+async def test_and_a_right_one_is_told_right():
+    told, _, asked = await checked(
+        "espera, 24 entre 8 es 3", ASKED["es"], "no sé", SQUARE["es"], passed="3", judged="Correct."
+    )
+    assert told == "Correct." and asked == [("answer", "3")]
+
+
 async def test_and_so_is_the_exercise_posed_again():
     checker = Marks(posed="Same exercise as before: carry on with it.")
     tutor = await tutor_with(ASKED["es"], "4", SQUARE["es"], "24", checker=checker)
