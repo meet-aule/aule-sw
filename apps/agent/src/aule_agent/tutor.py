@@ -2712,6 +2712,19 @@ class Tutor(Agent):
         _ANSWERING.set((self, self._turn))
         return self._turn
 
+    def _starts_a_turn_with_no_words(self) -> _Turn:
+        """A turn of the student's that a button begins: with no words to check, it is
+        never stopped. So the session over the exam is at once as that turn finds it, and
+        what code says in reply moves it (``_moves_the_review``), as of a spoken one."""
+        turn = self._starts_a_turn(passed=True)
+        if self._review is not None:
+            self._review = turn.review = self._review.pressed(
+                self._said_since_the_student(),
+                self._language,
+                posed=self._posed_since_the_student(),
+            )
+        return turn
+
     def _turn_answered(self) -> _Turn:
         """The student's turn that the reply running now answers: the one it
         was asked for, though newer turns may have begun since. A reply asked
@@ -5827,14 +5840,7 @@ class Tutor(Agent):
             self.on_heard()
         self._meanwhile_due = self._hold_on_due = True
         self._drew = False
-        # A turn of its own, with no words to check: a button is never stopped.
-        turn = self._starts_a_turn(passed=True)
-        if self._review is not None:
-            turn.review = self._review.pressed(
-                self._said_since_the_student(),
-                self._language,
-                posed=self._posed_since_the_student(),
-            )
+        turn = self._starts_a_turn_with_no_words()
         await self._interrupt(wait=UNCUT_WAIT_SECONDS)
         # Made before the check, so it goes before it in the conversation.
         message = llm.ChatMessage(role="user", content=[board_answers.SENT[self._language]])
@@ -5955,8 +5961,7 @@ class Tutor(Agent):
         new_turn()
         self._meanwhile_due = self._hold_on_due = True
         self._drew = False
-        # A turn of its own, with no words to check: a button is never stopped.
-        self._starts_a_turn(passed=True)
+        self._starts_a_turn_with_no_words()
         # The page is waiting for this answer: a long line that cannot be cut is
         # not waited for to its end, and the reply is said after it instead.
         await self._interrupt(wait=UNCUT_WAIT_SECONDS)
