@@ -37,7 +37,7 @@ async function listens(page: Page) {
     const played: number[] = [];
     Object.assign(window, { played });
     const start = AudioBufferSourceNode.prototype.start;
-    AudioBufferSourceNode.prototype.start = function (this: AudioBufferSourceNode, ...when: number[]) {
+    AudioBufferSourceNode.prototype.start = function (this: AudioBufferSourceNode, ...when: Parameters<typeof start>) {
       played.push(this.buffer?.duration ?? 0);
       return start.apply(this, when);
     };

@@ -313,7 +313,7 @@ const tutorGone = new TutorGone<RecoveryResponse>({
   },
 });
 // Nobody is left in silence: a turn after which Aule is not heard (reply-watch.ts).
-const replies = new ReplyWatch({ silent: (times) => (times === 1 ? askAgain() : tutorSilent()) });
+const replies = new ReplyWatch({ silent: (times) => (times === 1 ? askToRepeat() : tutorSilent()) });
 // Aule's recorded lines for it, fetched as the session starts: by then there may be no network.
 let sessionClips: Record<SessionClip, Promise<ArrayBuffer | null>> | null = null;
 
@@ -330,7 +330,7 @@ function sayRecorded(key: SessionClip) {
 }
 
 /** Aule was not heard after the student's turn: its recorded voice asks for it again, and it is their turn. */
-function askAgain() {
+function askToRepeat() {
   if (!room || handoff.active || connectionLost) return;
   report("no reply after a turn; asked again");
   sayRecorded("again");
