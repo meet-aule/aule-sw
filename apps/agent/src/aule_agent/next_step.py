@@ -618,7 +618,13 @@ _STAYS = re.compile(
     r" (?!(?:(?:la|el|lo|the) )?(?:otr|algo|siguiente|proxim|next|other|another|something))\w"
     r"|^(?:(?:si|ok|mejor|pues|yo|quiero|prefiero|primero|yes|i want|i d rather) )*"
     r"(?:(?:con|with) )?(?:est[aoe]s?|lo mismo|la misma|el mismo|this(?: one)?|the same(?: one)?)"
-    r"(?: (?:por favor|porfa|mismo|primero|please|first))*$"
+    r"(?: (?:por favor|porfa|mismo|primero|please|first|no entiendo|j[aeij]+))*$"
+    r"|^con (?:las?|los|el) (?!otr|siguiente|proxim)\w+$"
+)
+# What the fixed line «¿qué quieres hacer ahora?» asks, in any words.
+_WHAT_NOW = re.compile(
+    r"\bque (?:quieres|prefieres|te gustaria) (?:hacer|practicar|ver) ahora\b"
+    r"|\bwhat (?:do you want|would you like) to (?:do|practi[cs]e|work on) (?:now|next)\b"
 )
 # A choice in the model's own words, with what they were on in it: «¿Seguimos con esto, o
 # vamos con otro?». Not «¿hacemos otro, o cambiamos de tema?», once it is done.
@@ -637,14 +643,17 @@ def stays_with_it(heard: str) -> bool:
 
 
 def chooses(heard: str, before: str, language: str, *, way_out: bool = False) -> Choice:
-    """What they choose when the tutor's line ``before`` gave them a choice (``WAYS_OUT``).
-    A yes, or that they do not know, takes the first. "" when it is neither, as another
-    answer to the work, or nothing was given to choose. To one in the model's own words, or
-    with no drawing in it (``way_out``), only that they stay with the same: what else they
-    say is read as after any other line."""
-    ours = any(before.rstrip().endswith(way) for way in WAYS_OUT[language])
+    """What they choose when the tutor's line ``before`` gave them a choice: one of these
+    lines (``WAYS_OUT``, "unsure" of ``LINES``), one in the model's own words, or any given
+    as such (``way_out``). A yes takes the first, and so does who does not know, when it is a
+    drawing. "" when it is neither, as another answer to the work, or nothing was given to
+    choose."""
     asked = _bare(_asked_last(before))
-    if not (ours or way_out or all(re.search(part, asked) for part in _A_CHOICE)):
+    parts = [re.search(part, asked) for part in _A_CHOICE]
+    in_order = parts[1] and parts[2] and parts[1].start() < parts[2].start()
+    fixed = (*WAYS_OUT[language], *LINES[language]["unsure"])
+    ours = way_out or any(before.rstrip().endswith(way) for way in fixed)
+    if not (ours or all(parts) or _WHAT_NOW.search(asked)):
         return ""
     if farewell.speaks_of_stopping(heard) or farewell.mentions_leaving(heard):
         return ""
@@ -655,16 +664,17 @@ def chooses(heard: str, before: str, language: str, *, way_out: bool = False) ->
         return refused, not refused and re.search(rf"\b{what}", said) is not None
 
     (no_drawing, a_drawing), (no_other, other) = wants(_A_DRAWING), wants(_OTHER_WORK)
+    draws = re.search(rf"\b{_A_DRAWING}", asked) is not None
     if stays_with_it(heard) and not (a_drawing or other):
         return "" if known else "stay"
-    if not ours:
-        return ""
-    if no_other or a_drawing:
+    if draws and (no_other or a_drawing):
         return "drawing"
-    if no_drawing or other:
+    if other or (draws and no_drawing):
         return "other"
     if known:
         return ""
+    if not draws:
+        return "stay" if all(parts) and in_order and agrees(heard) else ""
     lost = answers.to_check(heard, "", language).kind == "help"
     return "drawing" if lost or agrees(heard) or _SHOW_ME.search(said) else ""
 

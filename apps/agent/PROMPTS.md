@@ -475,16 +475,18 @@ A model that only asks for the end keeps nobody where they are. Who was wrong or
 more than once at the exam's question, with no right step since, hears at once the offer to
 leave it, in place of an end called or said (`review.Review.way_out`); and after
 `review.STUCK_AFTER` such turns in a row, whatever the model does, they hear a hint they
-have not heard, to go by parts, that offer, and then the next question. Who plainly asks to
-leave the question leaves it in that turn, offered or not: while the next one is open, one
-sentence of the exam's note says which they left and to go back to it only if they ask
-(`review.Review.unwanted`), and a reply that goes back is asked again. Outside the exam,
+have not heard, to go by parts, that offer, and then the next question. What answers a
+problem that the tutor made up, with other numbers, is no such turn
+(`review.Review.answers_another`). Who plainly asks to leave the question leaves it in that
+turn, offered or not. From then on, and after a yes to the offer, one sentence of the exam's
+note says which ones they left and to go back only if they ask (`review.Review.unwanted`),
+and a reply that goes back is asked again. Outside the exam,
 the second turn in a row with an end refused ends with a choice between a drawing and other
 work (`next_step.WAYS_OUT`), in place of the goodbye. What they choose is done: `show` is
 chosen for the first step, or one note of that turn asks for other work, or for more of the
-same when they stay with it (`tutor.CHOSEN`). A model that still ends gives way to what they
-want to practice, or to a line that goes on with the same work, and who stayed is not given
-the choice again in the next turn.
+same when they stay with it (`tutor.CHOSEN`), whoever worded the choice, a fixed line or the
+model. A model that still ends gives way to what they want to practice, or to a line that
+goes on with the same work, and who has chosen is not given the choice again in the next turn.
 
 The engine's [platform adapter](../platform/src/engine/mod.rs) separates its
 state/statement as JSON data from its English rules. Its fixed spoken lines are
