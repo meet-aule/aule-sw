@@ -108,16 +108,23 @@ async def test_no_break_line_says_how_long_the_work_has_gone_on(language: str) -
         assert re.search(r"buen rato|llevamos|good while|been working", line, re.I) is None
 
 
-class _Ends(Answers):
-    """The platform of a session it ends at the next report."""
+class _Stops(Answers):
+    """The platform of a session it ends, or warns, at each report."""
+
+    def __init__(self, events: list[Any], start: dict[str, Any], stop: str) -> None:
+        super().__init__(events, start)
+        self.stop = stop
 
     async def __call__(self, method: str, path: str, body: Any, timeout: float) -> Any:
         answer = await super().__call__(method, path, body, timeout)
-        return {"stop": "end"} if path == TURNS else answer
+        return {"stop": self.stop} if path == TURNS else answer
 
 
 async def _worker_session(
-    monkeypatch: pytest.MonkeyPatch, start: dict[str, Any], happened: list[Any]
+    monkeypatch: pytest.MonkeyPatch,
+    start: dict[str, Any],
+    happened: list[Any],
+    stop: str = "end",
 ) -> tuple[Any, Platform, list[Any]]:
     """Runs the worker's entrypoint with a platform session and stand-ins for
     LiveKit and the providers, as test_worker does."""
@@ -130,7 +137,7 @@ async def _worker_session(
         monkeypatch.setenv(name, value)
 
     def linked_platform(linked: Any, **options: Any) -> Platform:
-        platforms.append(Platform(linked, _Ends(events, start), **options))
+        platforms.append(Platform(linked, _Stops(events, start, stop), **options))
         return platforms[-1]
 
     async def admit(
@@ -249,6 +256,42 @@ async def test_a_session_ended_during_a_line_that_may_not_be_cut_closes_after_it
             ("say", reply("not_working_end", "es")),
             "shutdown",
         ]
+    finally:
+        for cleanup in shutdown:
+            await cleanup()
+
+
+# Regression: a session closed on a student who never heard the warning. What they said cut it
+# before its first word, and it was not said again.
+async def test_a_warning_that_is_cut_is_said_again_and_not_cut(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    happened: list[Any] = []
+    _, platform, shutdown = await _worker_session(
+        monkeypatch, {"instructions": ""}, happened, stop="warn"
+    )
+    said: list[tuple[str, bool]] = []
+
+    class Line:
+        def __init__(self, interrupted: bool) -> None:
+            self.interrupted = interrupted
+
+        def __await__(self) -> Any:
+            yield from asyncio.sleep(0).__await__()
+            return self
+
+    def say(_: Any, text: str, *, allow_interruptions: bool, add_to_chat_ctx: bool) -> Line:
+        said.append((text, allow_interruptions))
+        return Line(interrupted=allow_interruptions)
+
+    monkeypatch.setattr(worker.AgentSession, "say", say)
+    try:
+        for _ in range(4):
+            platform.wake()
+            await asyncio.sleep(0.02)
+        warning = reply("not_working_warn", "es")
+        assert said == [(warning, True), (warning, False)]
+        assert "shutdown" not in happened
     finally:
         for cleanup in shutdown:
             await cleanup()

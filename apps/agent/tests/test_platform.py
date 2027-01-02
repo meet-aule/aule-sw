@@ -996,6 +996,7 @@ async def test_a_warning_and_then_the_end_are_each_asked_of_the_tutor_once():
 
     async def stop(kind):
         asked.append(kind)
+        return True
 
     worker = asyncio.create_task(platform.run(advise, None, stop))
     for turn in range(5):
@@ -1006,6 +1007,38 @@ async def test_a_warning_and_then_the_end_are_each_asked_of_the_tutor_once():
 
     # The end stands even when the platform stops repeating it.
     assert asked == ["warn", "end"]
+
+
+# Regression: a session closed on a student who never heard the warning. It was cut before
+# its first word, and counted as said.
+async def test_a_warning_that_was_not_heard_is_said_again_and_only_then_reported():
+    warn = {"stop": "warn"}
+    send = Recorder(warn, warn, {"stop": None}, warn, warn, warn)
+    platform = Platform(SESSION, send)
+    asked: list[str] = []
+    heard = [False, False, True]
+
+    async def advise(_):
+        pass
+
+    async def stop(kind):
+        asked.append(kind)
+        return heard.pop(0)
+
+    worker = asyncio.create_task(platform.run(advise, None, stop))
+    said = []
+    for turn in range(6):
+        platform.heard("user", f"jaja {turn}")
+        await asyncio.sleep(0.01)
+        said.append(len(asked))
+    worker.cancel()
+    await asyncio.gather(worker, return_exceptions=True)
+
+    # Once for each time the platform asks, not while it does not, and no more once heard.
+    assert said == [1, 2, 2, 3, 3, 3]
+    # The number of the last turn when it had been heard, from then on.
+    reported = [body.get("warned_after") for _, _, body in send.calls]
+    assert reported == [None, None, None, None, 3, 3]
 
 
 async def test_a_session_stopped_for_not_working_ends_saying_so():
