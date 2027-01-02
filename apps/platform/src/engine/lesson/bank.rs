@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path};
 
 use aule_core::texto::normalizar;
+use math_check::Heard;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -211,11 +212,28 @@ impl Task {
         }
     }
 
+    /// The part the unit names, if it does: 8 for "octavos".
+    fn part(&self) -> Option<String> {
+        let unit = self.unidad.as_ref().filter(|_| self.opciones.is_empty())?;
+        let key = self.canonical();
+        match math_check::hear_result(&format!("{key} {unit}"), crate::exercise::notation("es")) {
+            Heard::Number { text, .. } if !key.contains('/') => Some(text.split_once('/')?.1.to_owned()),
+            _ => None,
+        }
+    }
+
+    /// How many of those parts a number heard is: three for "3/8". Its value
+    /// says nothing of them, as "8 cuartos" are not the 2 of a key in "cuartos".
+    fn parts<'t>(&self, heard: &'t str) -> Option<&'t str> {
+        let (count, part) = heard.split_once('/')?;
+        (count.bytes().all(|b| b.is_ascii_digit()) && self.part()? == part).then_some(count)
+    }
+
     fn words<'t>(&self, text: &'t str) -> &'t str {
         let mut words = text.trim();
         if self.opciones.is_empty() {
             words = words.strip_prefix("S/").unwrap_or(words).trim();
-            if let Some(unit) = &self.unidad {
+            if let Some(unit) = self.unidad.as_ref().filter(|_| self.part().is_none()) {
                 words = without_unit(words, unit);
             }
         }
@@ -234,15 +252,14 @@ impl Task {
             || (!self.opciones.is_empty()
                 && (self.lecturas.iter().flatten().any(|form| normalizar(form) == normalized)
                     || (1..=4).any(|n| program.matches(&format!("posicion_{n}"), &normalized))));
-        if whole {
-            return answer.grade(words, &program.lectores);
-        }
         // During a conversation a number can be the source of confusion.
         // Require a result before accepting evidence.
         let said = answer.said(words, &program.lectores);
-        if !said.clear {
+        if !whole && !said.clear {
             None
-        } else if self.opciones.is_empty() {
+        } else if let Some(count) = said.result.as_deref().and_then(|heard| self.parts(heard)) {
+            answer.right(count)
+        } else if whole || self.opciones.is_empty() {
             answer.grade(words, &program.lectores)
         } else {
             answer.right(&said.result?)
@@ -256,7 +273,7 @@ impl Task {
 
     /// Whether an answer `said` names is right.
     pub fn right(&self, named: &str) -> Option<bool> {
-        self.answer().right(named)
+        self.answer().right(self.parts(named).unwrap_or(named))
     }
 
     /// An answer `said` names, for the voice. It gets every line as written,

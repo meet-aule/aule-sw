@@ -5860,7 +5860,8 @@ class Tutor(Agent):
         self._script_over = opening.over
         self._asked_by_the_engine(opening)
         if opening.lines:
-            await self._say(opening.lines)
+            hello = (Line(say=await self._greeting(offer=True)),) if opening.greets else ()
+            await self._say((*hello, *opening.lines))
             if opening.closed:
                 self.session.shutdown()
                 return
@@ -5871,33 +5872,7 @@ class Tutor(Agent):
                 self._experiment.opening, add_to_chat_ctx=True, allow_interruptions=True
             )
             return
-        # A written greeting, said at once. It is judged like anything else
-        # that is spoken, with a stand-in where the name is (``Gates.for_student``):
-        # the platform read the name before it was kept. The one without the
-        # name is said if that does not pass.
-        named = written_greeting(
-            self._language,
-            self._tutor_name,
-            self._student_name,
-            self._session_number,
-            self._session_zero,
-            self._reviewed,
-        )
-        allowed = self._student_name is None or (await self._gates.spoken(named)).allowed
-        text = (
-            named
-            if allowed
-            else written_greeting(
-                self._language,
-                self._tutor_name,
-                None,
-                self._session_number,
-                self._session_zero,
-                self._reviewed,
-            )
-        )
-        if not allowed:
-            await self._forget_the_name()
+        text = await self._greeting()
         if self._reviewed is not None and self._reviewed.show is not None:
             # The question goes up with the line that asks about it.
             drawn = self._reviewed.show
@@ -5908,6 +5883,29 @@ class Tutor(Agent):
                 self._asked_their_day = text
             await self.session.say(text, add_to_chat_ctx=True, allow_interruptions=True)
         self._voice_the_lines_ahead()
+
+    async def _greeting(self, *, offer: bool = False) -> str:
+        """A written greeting, said at once. It is judged like anything else
+        that is spoken, with a stand-in where the name is (``Gates.for_student``):
+        the platform read the name before it was kept. The one without the
+        name is said if that does not pass."""
+
+        def greet(name: str | None) -> str:
+            return written_greeting(
+                self._language,
+                self._tutor_name,
+                name,
+                self._session_number,
+                self._session_zero,
+                self._reviewed,
+                offer=offer,
+            )
+
+        named = greet(self._student_name)
+        if self._student_name is None or (await self._gates.spoken(named)).allowed:
+            return named
+        await self._forget_the_name()
+        return greet(None)
 
     async def _forget_the_name(self) -> None:
         """A name the gate stopped in the greeting is not said later either:

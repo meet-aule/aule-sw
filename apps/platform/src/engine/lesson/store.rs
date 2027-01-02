@@ -265,7 +265,13 @@ pub(crate) async fn step(state: &AppState, room: &Session) -> ApiResult<Value> {
     if row.status == "ended" || row.learning_erased {
         return Err(ApiError::Conflict("practice is not active"));
     }
-    let runner = restore(state, row.engine_start)?;
+    let mut runner = restore(state, row.engine_start)?;
+    // The screen draws them again, and under a clue they answer nothing.
+    let options = if runner.progress.clue_asked {
+        None
+    } else {
+        runner.opening().turn.lines.pop().and_then(|line| line.choices)
+    };
     let p = &runner.progress;
     let card=(p.phase==Phase::Question).then(|| {
         let task=runner.task();
@@ -275,7 +281,7 @@ pub(crate) async fn step(state: &AppState, room: &Session) -> ApiResult<Value> {
     let now = when::now();
     let mut step = json!({"stage":p.phase,"route":[],"progress":null,"card":card,
         "elapsed_seconds":(now-row.started_at.unwrap_or(now)).whole_seconds().max(0),"closed":p.phase==Phase::Stopped});
-    if let Some(options) = runner.opening().turn.lines.last().and_then(|l| l.choices.as_ref()) {
+    if let Some(options) = options {
         step["choices"] = json!(options);
     }
     Ok(step)

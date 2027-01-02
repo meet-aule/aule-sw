@@ -79,6 +79,9 @@ class Reply:
     # the lines only ask it again.
     again: bool = False
     guidance: Guidance | None = None
+    # Set only by the practice client: these lines open a class nobody has
+    # spoken in, so the tutor says hello, and that it is an AI, before them.
+    greets: bool = False
 
 
 class Engine(Protocol):

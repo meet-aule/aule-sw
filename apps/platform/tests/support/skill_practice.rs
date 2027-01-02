@@ -349,7 +349,7 @@ async fn a_spoken_answer_is_chosen_among_those_said_and_counts_once_it_is_sure(p
     app.state.practice_bank =
         Arc::new(fixture(|_, p, _| p["lineas"]["confirm"] = json!("Is it {answer}?")).unwrap());
     app.router = http::router(app.state.clone());
-    let (_, token) = engine_session(&app, &child, ask()).await;
+    let (room, token) = engine_session(&app, &child, ask()).await;
     join(&app, &token).await;
     for (i, text) in ["yes", "go"].iter().enumerate() {
         post(&app, &token, json!({"said":text,"revision":i})).await;
@@ -361,7 +361,7 @@ async fn a_spoken_answer_is_chosen_among_those_said_and_counts_once_it_is_sure(p
 
     let asked = post(&app, &token, json!({"said":"¿Es 31?","revision":2})).await;
     assert_eq!(said_in(&asked), "Is it 31?");
-    assert_eq!(asked["lines"][0]["choices"]["options"], json!(["yes", "no"]));
+    assert_eq!(asked["lines"][0]["choices"]["options"], json!(["Sí", "No"]));
     assert!(asked["check_in"].is_null());
     assert_lines(&visual_contract(), &asked["lines"]);
     assert_eq!(join(&app, &token).await, asked);
@@ -385,6 +385,25 @@ async fn a_spoken_answer_is_chosen_among_those_said_and_counts_once_it_is_sure(p
     assert_eq!(options(&seen.try_recv().unwrap()), ["11", "13", "no_final_answer"]);
     assert_eq!(app.count("select count(*) from attempts where not correct and credit=0.5").await, 1);
     assert_eq!(app.count("select count(*) from attempts").await, 1);
+
+    // Under a clue, the screen does not draw the options of the question again.
+    let step = format!("/v1/sessions/{}/step", room["session_id"].as_str().unwrap());
+    let (_, shown) = app.admin(Method::GET, &step, None).await;
+    assert_eq!(shown["choices"]["options"], json!(["14", "13"]), "{shown}");
+    let clue = post(&app, &token, json!({"said":"14","revision":5})).await;
+    assert_eq!(said_in(&clue), "Retry | A");
+    assert!(clue["lines"][1]["choices"].is_null(), "{clue}");
+    let (_, shown) = app.admin(Method::GET, &step, None).await;
+    assert!(shown["card"].is_object() && shown["choices"].is_null(), "{shown}");
+
+    // With none named it chooses among those on the screen, all told the same way.
+    let solved = post(&app, &token, json!({"said":"la que es menor","revision":6})).await;
+    assert_eq!(solved["right"], true, "{solved}");
+    let sent = seen.try_recv().unwrap();
+    let criteria = &sent["questions"]["answer"]["criteria"];
+    assert_eq!(criteria.as_object().unwrap().len(), 3, "{criteria}");
+    assert_eq!(criteria["14"].as_str().unwrap().replace("14", "13"), criteria["13"]);
+    assert_eq!(app.count("select count(*) from attempts where not correct and credit=0.5").await, 2);
     server.abort();
 }
 

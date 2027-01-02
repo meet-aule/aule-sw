@@ -1602,7 +1602,10 @@ async def test_short_practice_follows_the_shown_revision_and_only_releases_expli
     await platform.start()
     assert platform.scripted and platform.practicing and not platform.first_session
     assert platform.opening().lines[0].say == "Alpha?"
-    assert (await platform.said("start")).lines[0].say == "Beta?"
+    # Nobody has spoken: the tutor says hello first, and only then.
+    assert platform.opening().greets
+    second = await platform.said("start")
+    assert second.lines[0].say == "Beta?" and not second.greets
     assert (await platform.said("x")).lines
     assert (await platform.said("retry")).lines[0].say == "Gamma?"
     assert not (await platform.said("old")).resume
@@ -1618,6 +1621,8 @@ async def test_short_practice_never_turns_homework_into_a_scored_answer():
     )
     platform = Platform(SESSION, send)
     await platform.start()
+    # Joined again midway: the student has heard who the tutor is.
+    assert platform.opening().lines and not platform.opening().greets
     assert await platform.leave_practice()
     assert send.calls[-1][2] == {"said": "", "revision": 4, "handoff": True}
     assert not await platform.leave_practice()
@@ -1636,5 +1641,7 @@ async def test_practice_handoff_cannot_release_a_guided_interview():
     platform = Platform(SESSION, send)
     await platform.start()
     assert not platform.practicing and not await platform.leave_practice()
+    # A first meeting's own opening says what the tutor is.
+    assert not platform.opening().greets
     assert (await platform.said("other")).closed
     assert platform.first_session and platform.scripted

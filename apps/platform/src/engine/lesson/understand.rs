@@ -1,6 +1,7 @@
 //! One bounded reading of an unresolved, gated turn. Only the phase, the
-//! utterance and the answers named in it leave the platform. No card, key,
-//! profile or transcript, and nothing that tells which answer is right.
+//! utterance and the answers named in it leave the platform, or the options
+//! on the screen when it names none. No card, key, profile or transcript,
+//! and nothing that tells which answer is right.
 use super::super::{Intents, intent};
 use super::{Phase, Runner};
 use aule_core::texto::normalizar;
@@ -41,6 +42,9 @@ fn question() -> Value {
 
 // Evidence is stored from it, so it takes as much as leaving does.
 const SURE: f64 = 0.90;
+/// The probability that is enough when the turn names one answer and asks for
+/// nothing else: which one is known, and the doubt is only whether it is final.
+const ALONE: f64 = 0.70;
 /// The result comes last in a sum told aloud.
 const MAX_NAMED: usize = 6;
 const NO_ANSWER: &str = "no_final_answer";
@@ -61,21 +65,25 @@ pub(super) enum Given {
 pub(super) struct Reading {
     pub want: Want,
     pub given: Given,
+    /// The probability of `given`, for the log. 0 when it was not read.
+    pub p: f64,
 }
 
-fn which(named: &[String]) -> Value {
-    let mut criteria: serde_json::Map<String, Value> = named
+/// `listed` when the answers are the options on the screen and not ones named.
+fn which(answers: &[String], listed: bool) -> Value {
+    let also = if listed { ", in part or in other words" } else { "" };
+    let mut criteria: serde_json::Map<String, Value> = answers
         .iter()
         .map(|answer| {
-            (
-                answer.clone(),
-                json!(format!("They settle on {answer}, even if unsure or asking whether it is right.")),
-            )
+            let settles =
+                format!("They settle on {answer}{also}, even if unsure or asking whether it is right.");
+            (answer.clone(), json!(settles))
         })
         .collect();
+    let none = if listed { " Or their answer is none of these." } else { "" };
     criteria.insert(
         NO_ANSWER.into(),
-        json!("Still working, tells a step on the way, asks about a number, rejects it, or hesitates between several."),
+        json!(format!("Still working, tells a step on the way, asks about a number, rejects it, or hesitates between several.{none}")),
     );
     json!({
         "type": "choice",
@@ -84,8 +92,9 @@ fn which(named: &[String]) -> Value {
     })
 }
 
-/// The likeliest option of a well-formed answer to the question `name`, and how sure it is.
-fn choice<'a>(result: &'a Value, questions: &Value, name: &str) -> Option<(&'a str, f64)> {
+/// The likeliest option of a well-formed answer to the question `name`, its
+/// probability, and the lower of that and the confidence.
+fn choice<'a>(result: &'a Value, questions: &Value, name: &str) -> Option<(&'a str, f64, f64)> {
     let answer = &result["answers"][name];
     if result["model"] != intent::MODEL || answer["type"] != "choice" {
         return None;
@@ -113,11 +122,11 @@ fn choice<'a>(result: &'a Value, questions: &Value, name: &str) -> Option<(&'a s
     {
         return None;
     }
-    Some((key, p.min(confidence)))
+    Some((key, p, p.min(confidence)))
 }
 
 fn read(result: &Value, questions: &Value) -> Reading {
-    let want = choice(result, questions, "want").and_then(|(key, sure)| {
+    let want = choice(result, questions, "want").and_then(|(key, _, sure)| {
         let want: Want = serde_json::from_value(json!(key)).ok()?;
         let min = match want {
             Want::Ready | Want::Leave => 0.90,
@@ -126,13 +135,16 @@ fn read(result: &Value, questions: &Value) -> Reading {
         };
         (sure >= min).then_some(want)
     });
-    let given = match choice(result, questions, "answer") {
-        None => Given::Unread,
-        Some((NO_ANSWER, _)) => Given::Nothing,
-        Some((answer, sure)) if sure >= SURE => Given::Sure(answer.into()),
-        Some((answer, _)) => Given::Maybe(answer.into()),
+    let want = want.unwrap_or_default();
+    let alone = want == Want::Other
+        && questions["answer"]["criteria"].as_object().is_some_and(|answers| answers.len() == 2);
+    let (given, p) = match choice(result, questions, "answer") {
+        None => (Given::Unread, 0.0),
+        Some((NO_ANSWER, p, _)) => (Given::Nothing, p),
+        Some((answer, p, sure)) if sure >= SURE || (alone && p >= ALONE) => (Given::Sure(answer.into()), p),
+        Some((answer, p, _)) => (Given::Maybe(answer.into()), p),
     };
-    Reading { want: want.unwrap_or_default(), given }
+    Reading { want, given, p }
 }
 
 impl Runner<'_> {
@@ -151,10 +163,14 @@ impl Runner<'_> {
 
     pub(super) async fn understand(&self, intents: &Intents, raw: &str) -> Reading {
         let Some(jev) = &intents.jev else { return Reading::default() };
-        let (stage, mut named) = match self.progress.phase {
-            Phase::Offer => ("offer", vec![]),
-            Phase::Example => ("example", vec![]),
-            Phase::Question => ("practice", self.task().said(raw, self.program).named),
+        let (stage, mut named, mut listed) = match self.progress.phase {
+            Phase::Offer => ("offer", vec![], false),
+            Phase::Example => ("example", vec![], false),
+            Phase::Question => {
+                let said = self.task().said(raw, self.program);
+                let listed = said.part || said.named.is_empty();
+                ("practice", said.named, listed)
+            }
             _ => return Reading::default(),
         };
         let mut state = json!({"stage":stage, "utterance":raw});
@@ -162,24 +178,35 @@ impl Runner<'_> {
             state["tutor_asked"] = json!(format!("Is your answer {pending}?"));
             named.retain(|answer| answer != pending);
             named.push(pending.clone());
+            listed = false;
+        }
+        if listed && !self.task().opciones.is_empty() {
+            named = self.task().opciones.clone();
         }
         named.drain(..named.len().saturating_sub(MAX_NAMED));
         let mut questions = json!({"want":question()});
         if !named.is_empty() {
-            questions["answer"] = which(&named);
+            questions["answer"] = which(&named, listed);
         }
         let request = json!({"model":intent::MODEL, "state":state, "questions":questions});
         let start = Instant::now();
         let result = jev.ask(&request).await;
         let reading = result.map(|answer| read(&answer, &questions)).unwrap_or_default();
-        // How it was read, never the words or the answer.
+        // How it was read and among how many, never the words or the answer.
         let given = match reading.given {
             Given::Unread => "unread",
             Given::Nothing => "nothing",
             Given::Maybe(_) => "maybe",
             Given::Sure(_) => "sure",
         };
-        tracing::info!(want = ?reading.want, given, ms = start.elapsed().as_millis() as u64, "practice intent");
+        tracing::info!(
+            want = ?reading.want,
+            given,
+            p = reading.p,
+            among = named.len(),
+            ms = start.elapsed().as_millis() as u64,
+            "practice intent"
+        );
         reading
     }
 }
@@ -225,11 +252,12 @@ mod tests {
     #[test]
     fn an_answer_is_only_one_of_those_named_and_a_doubtful_one_is_not_sure() {
         let named = ["48".to_owned(), "84".to_owned()];
-        let q = json!({"want":question(), "answer":which(&named)});
-        let given = |answer: Value| {
-            let want = chosen(&q["want"], "other", 1.0);
-            read(&json!({"model":intent::MODEL,"answers":{"want":want,"answer":answer}}), &q).given
+        let q = json!({"want":question(), "answer":which(&named, false)});
+        let read = |q: &Value, want: &str, answer: Value| {
+            let want = chosen(&q["want"], want, 1.0);
+            read(&json!({"model":intent::MODEL,"answers":{"want":want,"answer":answer}}), q)
         };
+        let given = |answer: Value| read(&q, "other", answer).given;
         assert_eq!(given(chosen(&q["answer"], "84", 0.97)), Given::Sure("84".into()));
         assert_eq!(given(chosen(&q["answer"], "84", 0.7)), Given::Maybe("84".into()));
         assert_eq!(given(chosen(&q["answer"], NO_ANSWER, 0.7)), Given::Nothing);
@@ -237,5 +265,17 @@ mod tests {
         invented["choice"] = json!("94");
         assert_eq!(given(invented), Given::Unread);
         assert_eq!(given(Value::Null), Given::Unread);
+        // The only one named takes less, unless the turn also asks for something.
+        let q = json!({"want":question(), "answer":which(&named[1..], false)});
+        let alone = |want: &str, p: f64| {
+            let reading = read(&q, want, chosen(&q["answer"], "84", p));
+            assert_eq!(reading.p, p);
+            reading.given
+        };
+        assert_eq!(alone("other", 0.7), Given::Sure("84".into()));
+        assert_eq!(alone("other", 0.69), Given::Maybe("84".into()));
+        for want in ["help", "listen", "ask"] {
+            assert_eq!(alone(want, 0.89), Given::Maybe("84".into()), "{want}");
+        }
     }
 }

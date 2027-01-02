@@ -235,6 +235,8 @@ fn a_number_is_graded_as_a_child_says_it_and_only_when_it_is_the_result() {
         ("Me sale 84. ¿Está bien?", true),
         ("mmm, ochenta y cuatro", true),
         ("48, no, 84", true),
+        ("creo que es 84, no?", true),
+        ("me sale 48, está bien?", false),
         ("Es 84 porque sumé 50 más 34", true),
         ("Creo que es 48, ¿no?", false),
         ("Me sale 840", false),
@@ -247,6 +249,7 @@ fn a_number_is_graded_as_a_child_says_it_and_only_when_it_is_the_result() {
     for (text, named, result) in [
         (sum, vec!["14", "1", "8", "84"], Some("84")),
         ("¿Es 84?", vec!["84"], Some("84")),
+        ("es 84?", vec!["84"], Some("84")),
         ("¿Por qué 84?", vec!["84"], Some("84")),
         ("84, no, espera, 48", vec!["84", "48"], Some("48")),
         ("48 no espera 84", vec!["48", "84"], None),
@@ -314,6 +317,76 @@ fn an_option_is_read_inside_a_sentence_and_never_guessed_between_two() {
 }
 
 #[test]
+fn a_clause_names_its_option_and_looser_words_only_suggest_one() {
+    let program = spanish();
+    let left = task(
+        "Falta 1. Son 7 y queda 2",
+        &["Falta 1. Son 7 y queda 2", "Alcanza. Son 9 y queda 0", "Falta 1. Son 6 y queda 3"],
+        &[],
+    );
+    for (text, right) in [
+        ("son siete y queda dos", true),
+        ("Creo que son 7 y queda 2, ¿no?", true),
+        ("Falta uno, son 7 y queda 2", true),
+        ("Son 6 y queda 3.", false),
+    ] {
+        assert_eq!(left.grade(text, &program), Some(right), "{text}");
+    }
+    let more = task("El rojo tiene más", &["El rojo tiene más", "El azul tiene más"], &[]);
+    let row = task("2, 4, 6", &["2, 4, 6", "3, 5, 7"], &[]);
+    for (t, text, part, result) in [
+        // Two options begin so, and another may fit what follows the clause.
+        (&left, "falta uno", false, None),
+        (&left, "son 7 y queda 2 libres", true, Some("Falta 1. Son 7 y queda 2")),
+        (&left, "son 8 y queda 1", false, None),
+        (&more, "pues el rojo", false, Some("El rojo tiene más")),
+        (&more, "uno tiene más", false, None),
+        (&more, "el rojo y el azul", false, None),
+        (&row, "sale 4", false, None),
+    ] {
+        let said = t.said(text, &program);
+        assert_eq!(t.grade(text, &program), None, "{text}");
+        assert_eq!((said.part, said.result.as_deref()), (part, result), "{text}");
+    }
+    // A whole option comes before the same words in a longer one.
+    let longer = task("Falta 1", &["Falta 1. Son 7", "Falta 1"], &[]);
+    assert_eq!(longer.grade("falta uno", &program), Some(true));
+}
+
+#[test]
+fn a_part_named_by_the_unit_is_heard_with_its_number() {
+    let program = spanish();
+    let counting = |key: &str, unit: &str| -> Task {
+        serde_json::from_value(json!({
+            "id":"mock.id/1","habilidad":"mock.id","enunciado":"How many?","respuesta":key,
+            "pistas":["A","B"],"unidad":unit
+        }))
+        .unwrap()
+    };
+    let (eighths, quarters) = (counting("3", "octavos"), counting("2", "cuartos"));
+    for (t, text, right) in [
+        (&eighths, "3", true),
+        (&eighths, "3 octavos", true),
+        (&eighths, "creo que son tres octavos", true),
+        (&eighths, "3/8", true),
+        (&eighths, "5 octavos", false),
+        (&eighths, "3 cuartos", false),
+        // Two in all, and eight of them.
+        (&quarters, "8 cuartos", false),
+        (&quarters, "2 cuartos", true),
+        (&quarters, "1/2", false),
+    ] {
+        assert_eq!(t.grade(text, &program), Some(right), "{text}");
+    }
+    for t in [&eighths, &task("3/8", &[], &[])] {
+        assert_eq!(t.grade("No sé, 3 octavos", &program), None);
+        let said = t.said("No sé, 3 octavos", &program).result.unwrap();
+        assert_eq!((said.as_str(), t.aloud(&said).as_str()), ("3/8", "tres octavos"));
+        assert_eq!(t.right(&said), Some(true));
+    }
+}
+
+#[test]
 fn a_doubtful_answer_is_said_back_and_counts_only_after_a_yes() {
     let (program, route) = lesson();
     let doubt = |text: &str| {
@@ -327,9 +400,14 @@ fn a_doubtful_answer_is_said_back_and_counts_only_after_a_yes() {
     };
     let (mut r, asked) = doubt("¿Es 13?");
     assert_eq!(asked, "Is it 13?");
-    assert_eq!(r.opening().turn.lines[0].choices.as_ref().unwrap().options, ["yes", "no"]);
+    // Its buttons are no acceptance of the practice, and tapping one is read.
+    assert_eq!(r.opening().turn.lines[0].choices.as_ref().unwrap().options, CONFIRM);
     let solved = r.answer("yes, why?", false);
     assert!(solved.turn.right && solved.evidence.unwrap().correct);
+    let (mut r, _) = doubt("¿Es 13?");
+    assert!(!r.needs_reading(CONFIRM[0]) && r.answer(CONFIRM[0], false).turn.right);
+    let (mut r, _) = doubt("¿Es 13?");
+    assert_eq!(says(&r.answer(CONFIRM[1], false)), ["Code?"]);
     // A yes to a wrong one is a wrong answer.
     for (wrong, aloud) in [("31", "31"), ("130", "130"), ("1.3", "uno coma tres")] {
         let (mut r, asked) = doubt(&format!("¿Es {wrong}?"));
@@ -399,12 +477,12 @@ fn the_model_points_at_an_answer_and_code_grades_it() {
     assert_eq!(heard(given(Given::Sure("11".into()))), (false, true, None, None));
     assert_eq!(heard(given(Given::Nothing)), (false, false, None, None));
     // Thinking aloud up to a likely result is asked back. A request for help is helped.
-    let both = |want| Reading { want, given: Given::Maybe("13".into()) };
+    let both = |want| Reading { want, ..given(Given::Maybe("13".into())) };
     assert_eq!(heard(both(Want::Listen)), (false, false, Some("13".into()), None));
     assert_eq!(heard(both(Want::Help)), (false, false, None, Some("practice_clue".into())));
     // A wish to leave is honored even with an answer beside it.
     let mut r = asking(&program, &route, 0);
-    let leaving = Reading { want: Want::Leave, given: Given::Sure("13".into()) };
+    let leaving = Reading { want: Want::Leave, ..given(Given::Sure("13".into())) };
     assert!(r.respond("11 más 2, 13, quiero parar", false, leaving).evidence.is_none());
     assert_eq!(r.progress.phase, Phase::Released);
 }
@@ -422,13 +500,16 @@ fn what_is_not_understood_moves_an_accepted_practice_on_and_never_ends_it() {
     let out = r.answer("noise", false);
     assert!(says(&out).is_empty() && out.wire(&r.progress)["resume"] == json!(true));
     assert!(r.progress.phase == Phase::Released && !r.progress.declined);
-    let mut r = offer();
-    r.answer("yes", false);
-    for _ in 0..UNCLEAR {
-        assert_eq!(r.progress.phase, Phase::Example);
-        assert!(r.answer("noise", false).evidence.is_none());
+    // Whatever they say of the example, unless they ask for something.
+    for (text, wanted) in
+        [("noise", Want::Other), ("Dame uno a mí", Want::Ready), ("13", Want::Other), ("same", Want::Listen)]
+    {
+        let mut r = offer();
+        r.answer("yes", false);
+        assert_eq!(says(&r.respond(text, false, want(wanted))), ["Code?"], "{text}");
+        assert_eq!((r.progress.phase, r.progress.index), (Phase::Question, 0));
     }
-    assert_eq!((r.progress.phase, r.progress.index), (Phase::Question, 0));
+    let mut r = asking(&program, &route, 0);
     assert_eq!(says(&r.answer("noise", false)), ["Again?"]);
     assert_eq!(says(&r.answer("noise", false)), ["Again?", "Code?"]);
     let told = r.answer("noise", false);
@@ -442,6 +523,8 @@ fn what_is_not_understood_moves_an_accepted_practice_on_and_never_ends_it() {
     // A wrong try before it stays on record as unsolved.
     let mut r = asking(&program, &route, 0);
     r.answer("31", false);
+    // The first words after a clue may answer what it asks.
+    assert_eq!(says(&r.answer("noise", false)), ["Code?"]);
     for _ in 1..UNCLEAR {
         assert!(r.answer("noise", false).evidence.is_none());
     }
@@ -457,6 +540,29 @@ fn what_is_not_understood_moves_an_accepted_practice_on_and_never_ends_it() {
         assert_eq!(says(&out), ["Worked", "Later"]);
         assert!(out.evidence.is_none() && r.progress.phase == Phase::Released);
     }
+}
+
+#[test]
+fn what_a_clue_asks_has_no_options_and_its_answer_is_not_one_of_them() {
+    let (program, mut route) = lesson();
+    route.tasks[0] = task("28 fichas", &["28 fichas", "20 fichas"], &[]);
+    let clue = || {
+        let mut r = asking(&program, &route, 0);
+        let out = r.answer("20 fichas", false);
+        assert_eq!(says(&out), ["Retry", "A"]);
+        assert!(out.turn.lines[1].choices.is_none() && r.progress.clue_asked);
+        r
+    };
+    for reading in [Given::Unread, Given::Nothing, Given::Maybe("28 fichas".into())] {
+        let mut r = clue();
+        let back = r.respond("24, porque 4 por 6", false, given(reading));
+        assert_eq!(says(&back), ["Which?"]);
+        assert!(back.turn.lines[0].choices.is_some() && back.evidence.is_none());
+        assert_eq!((r.progress.hints, r.progress.unknown, r.progress.clue_asked), (1, 0, false));
+    }
+    // One they are sure of is an answer to the question.
+    let sure = given(Given::Sure("28 fichas".into()));
+    assert!(clue().respond("la que tiene más", false, sure).turn.right);
 }
 
 #[test]
