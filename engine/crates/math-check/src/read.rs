@@ -1261,6 +1261,44 @@ pub fn hear_result(said: &str, notation: Notation) -> Heard {
     }
 }
 
+/// Every number in what a student says that could be their result, in the
+/// order said and each value once, for a caller that asks which one is meant
+/// when `hear_result` does not tell. One with two readings gives both. Left
+/// out are the parts of a calculation ("5 más 7") and a number that is not
+/// quite the one said ("casi 32").
+pub fn results(said: &str, notation: Notation) -> Vec<String> {
+    if said.len() > MAX_SAID {
+        return Vec::new();
+    }
+    let raw = scan(said);
+    let reader = Reader {
+        raw: &raw,
+        notation,
+        languages: [Language::spanish(), Language::english()],
+    };
+    let toks = reader.tokens();
+    let mut found: Vec<String> = Vec::new();
+    for (at, tok) in toks.iter().enumerate() {
+        let Tok::Num { text, other } = tok else {
+            continue;
+        };
+        if (at > 0 && toks[at - 1] == Tok::Op)
+            || matches!(toks.get(at + 1), Some(Tok::Op | Tok::Loose))
+        {
+            continue;
+        }
+        for text in std::iter::once(text).chain(other) {
+            if !found
+                .iter()
+                .any(|seen| number::value(seen) == number::value(text))
+            {
+                found.push(text.clone());
+            }
+        }
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1565,6 +1603,26 @@ mod tests {
                 other: Some("1.250".into()),
             }
         );
+    }
+
+    #[test]
+    fn every_number_that_could_be_a_result_is_found_once() {
+        for (said, found) in [
+            ("Creo que 48, ¿no?", vec!["48"]),
+            ("48, no, espera, 84", vec!["48", "84"]),
+            (
+                "9 más 5 son 14, llevo 1, 2 más 3 más 1 son 6, sale 64",
+                vec!["14", "1", "6", "64"],
+            ),
+            ("4/16, o sea un cuarto", vec!["4/16"]),
+            ("dos coma cinco o cincuenta por ciento", vec!["2.5", "50%"]),
+            ("Me sale 1.250", vec!["1250", "1.250"]),
+            ("9 más 5", vec![]),
+            ("casi 48", vec![]),
+            ("no sé", vec![]),
+        ] {
+            assert_eq!(results(said, Notation::SPANISH_SPEECH), found, "{said}");
+        }
     }
 
     #[test]

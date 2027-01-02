@@ -92,7 +92,8 @@ fn lesson() -> (Program, Route) {
     let program = serde_json::from_value(json!({
         "formato":1,"idioma":"es-PE",
         "lineas":{"ready":"Ready?","retry":"Retry","unsure":"Again?","help":"Help",
-            "decline":"Done","right":"Yes","assisted":"Together","check":"Check","finish":"Done"},
+            "decline":"Done","right":"Yes","assisted":"Together","check":"Check","finish":"Done",
+            "revisit":"Later","confirm":"Is it {answer}?"},
         "lectores":{"yes":["yes"],"no":["no"],"next":["go"],"help":["help"],"skip":["skip"],"repeat":["again"],
             "stop":["stop"],"change":["switch"],"posicion_1":["first"],"posicion_2":["second"],
             "posicion_3":["third"],"posicion_4":["fourth"]}
@@ -110,12 +111,33 @@ fn lesson() -> (Program, Route) {
     (program, route)
 }
 
+fn want(want: Want) -> Reading {
+    Reading { want, ..Reading::default() }
+}
+
+fn given(given: Given) -> Reading {
+    Reading { given, ..Reading::default() }
+}
+
+fn asking<'a>(program: &'a Program, route: &'a Route, index: usize) -> Runner<'a> {
+    let mut progress = Progress::new("sample", route, &[]);
+    (progress.phase, progress.index) = (Phase::Question, index);
+    Runner { program, route, progress }
+}
+
+fn says(reply: &Reply) -> Vec<&str> {
+    reply.turn.lines.iter().map(|line| line.say.as_str()).collect()
+}
+
 #[test]
 fn only_a_result_is_an_answer_and_a_second_explanation_invites_their_perspective() {
     let (program, route) = lesson();
     let mut r = Runner { program: &program, route: &route, progress: Progress::new("sample", &route, &[]) };
     r.answer("yes", false);
-    assert_eq!(r.respond("I'm lost", false, Want::Help).turn.converse.as_deref(), Some("practice_example"));
+    assert_eq!(
+        r.respond("I'm lost", false, want(Want::Help)).turn.converse.as_deref(),
+        Some("practice_example")
+    );
     assert_eq!(r.answer("help", false).turn.converse.as_deref(), Some("practice_locate"));
     r.answer("go", false);
     for text in
@@ -127,13 +149,14 @@ fn only_a_result_is_an_answer_and_a_second_explanation_invites_their_perspective
         assert!(!r.needs_reading(text), "{text}");
     }
     for hint in ["A", "B"] {
-        let out = r.respond("No entiendo el 13", false, Want::Help);
+        let out = r.respond("No entiendo el 13", false, want(Want::Help));
         assert_eq!(out.focus.unwrap(), format!("Code?\n{hint}"));
         assert!(out.evidence.is_none());
     }
-    let out = r.respond("todavía no entiendo", false, Want::Help);
-    assert_eq!(r.progress.phase, Phase::Released);
-    assert!(out.turn.lines.is_empty() && out.evidence.is_none());
+    // With no clue left, the solution is told and the next question asked.
+    let out = r.respond("todavía no entiendo", false, want(Want::Help));
+    assert_eq!(says(&out), ["Worked", "Code?"]);
+    assert!(r.progress.active() && r.progress.index == 1 && out.evidence.is_none());
 }
 
 #[test]
@@ -147,31 +170,33 @@ fn four_turn_paths_preserve_the_check_and_assisted_credit() {
         ("may I", Want::Ask),
         ("noise", Want::Other),
         ("", Want::Other),
-        ("hmm", Want::Clarify),
         ("done", Want::Leave),
         ("yes", Want::Ready),
     ];
-    // All 10^4 paths both in practice and at the independent check.
+    // All 9^4 paths both in practice and at the independent check.
     for index in [0, 2] {
         for mut code in 0..inputs.len().pow(4) {
-            let mut r =
-                Runner { program: &program, route: &route, progress: Progress::new("sample", &route, &[]) };
-            r.progress.phase = Phase::Question;
-            r.progress.index = index;
+            let mut r = asking(&program, &route, index);
+            let mut said = vec![];
             for _ in 0..4 {
-                let (text, want) = inputs[code % inputs.len()];
+                let (text, wanted) = inputs[code % inputs.len()];
                 code /= inputs.len();
-                let out = r.respond(text, false, want);
+                said.push(text);
+                let out = r.respond(text, false, want(wanted));
                 assert!(out.evidence.is_none() && !out.turn.right && !out.turn.closed);
-                assert_eq!(r.progress.index, index);
                 if index == 2 {
                     assert!(out.focus.is_none());
                     assert_eq!(r.progress.hints, 0);
                 }
             }
+            // Only a wish to leave, silence or the end of the route gives the class back.
+            let left = said.contains(&"done") || said.windows(2).any(|pair| pair == ["", ""]);
+            let unclear = said.iter().filter(|text| ["noise", "yes"].contains(text)).count();
+            let ended = index == 2 && (said.contains(&"lost") || unclear >= usize::from(UNCLEAR));
+            assert_eq!(r.progress.active(), !left && !ended, "{said:?}");
             let active = r.progress.active();
             let hints = r.progress.hints;
-            let out = r.respond("13", false, Want::Leave);
+            let out = r.respond("13", false, want(Want::Leave));
             if active {
                 let attempt = out.evidence.unwrap();
                 assert_eq!(attempt.correct, hints == 0);
@@ -186,13 +211,222 @@ fn four_turn_paths_preserve_the_check_and_assisted_credit() {
     }
 }
 
+fn task(answer: &str, options: &[&str], readings: &[&[&str]]) -> Task {
+    serde_json::from_value(json!({
+        "id":"mock.id/1","habilidad":"mock.id","enunciado":"Which?","respuesta":answer,
+        "opciones":options,"lecturas":readings,"pistas":["A","B"]
+    }))
+    .unwrap()
+}
+
+fn spanish() -> Program {
+    serde_json::from_value(json!({"formato":1,"idioma":"es-PE","lineas":{},"lectores":{
+        "posicion_1":["la primera"],"posicion_2":["la segunda"],"posicion_3":["la tercera"],
+        "posicion_4":["la cuarta"],"opcion":["opción"],"excluye":["no","menos"]
+    }}))
+    .unwrap()
+}
+
+#[test]
+fn a_number_is_graded_as_a_child_says_it_and_only_when_it_is_the_result() {
+    let (program, t) = (spanish(), task("84", &[], &[]));
+    for (text, right) in [
+        ("Creo que es 84, ¿no?", true),
+        ("Me sale 84. ¿Está bien?", true),
+        ("mmm, ochenta y cuatro", true),
+        ("48, no, 84", true),
+        ("Es 84 porque sumé 50 más 34", true),
+        ("Creo que es 48, ¿no?", false),
+        ("Me sale 840", false),
+        ("Me sale 8,4", false),
+        ("84, no, 48", false),
+    ] {
+        assert_eq!(t.grade(text, &program), Some(right), "{text}");
+    }
+    let sum = "9 más 5 son 14, llevo 1, 2 más 5 más 1 son 8, sale 84";
+    for (text, named, result) in [
+        (sum, vec!["14", "1", "8", "84"], Some("84")),
+        ("¿Es 84?", vec!["84"], Some("84")),
+        ("¿Por qué 84?", vec!["84"], Some("84")),
+        ("84, no, espera, 48", vec!["84", "48"], Some("48")),
+        ("48 no espera 84", vec!["48", "84"], None),
+        ("No creo que sea 84", vec!["84"], None),
+        ("84 o 48", vec!["84", "48"], None),
+        ("casi 84", vec![], None),
+        ("uso 50 más 34", vec![], None),
+    ] {
+        let said = t.said(text, &program);
+        assert_eq!(t.grade(text, &program), None, "{text}");
+        assert_eq!(
+            (said.named, said.result.as_deref()),
+            (named.into_iter().map(String::from).collect(), result),
+            "{text}"
+        );
+    }
+    for (answer, named, right) in
+        [("3/4", "0.75", true), ("3/4", "4/3", false), ("1,25", "1.25", true), ("1250", "1.250", false)]
+    {
+        assert_eq!(task(answer, &[], &[]).right(named), Some(right), "{answer} {named}");
+    }
+}
+
+#[test]
+fn an_option_is_read_inside_a_sentence_and_never_guessed_between_two() {
+    let program = spanish();
+    let colours = task("rojo", &["rojo", "azul", "rojo oscuro"], &[]);
+    for (text, right) in [
+        ("Creo que es el rojo, ¿no?", true),
+        ("El rojo, porque hay más", true),
+        ("Yo digo que es el azul", false),
+        ("Creo que es el rojo oscuro", false),
+    ] {
+        assert_eq!(colours.grade(text, &program), Some(right), "{text}");
+    }
+    let sizes = task("3 bolsas", &["3 bolsas", "33 bolsas"], &[&["tres bolsas"], &["treinta y tres bolsas"]]);
+    let numbers = task("3", &["3", "33"], &[&["tres"], &["treinta y tres"]]);
+    let whether = task("Sí", &["Sí", "No"], &[]);
+    for (t, text, named, result) in [
+        (&colours, "No es el azul, es el rojo", vec!["azul", "rojo"], None),
+        (&colours, "El rojo tiene más que el azul", vec!["rojo", "azul"], None),
+        (&colours, "El rojo es más bonito", vec!["rojo"], Some("rojo")),
+        (&colours, "¿Por qué el rojo?", vec!["rojo"], Some("rojo")),
+        (&colours, "Me quedo con la segunda", vec!["azul"], Some("azul")),
+        (&colours, "Está rojizo", vec![], None),
+        (&whether, "Creo que sí", vec!["Sí"], Some("Sí")),
+        (&sizes, "Son ciento tres bolsas", vec![], None),
+    ] {
+        let said = t.said(text, &program);
+        assert_eq!(t.grade(text, &program), None, "{text}");
+        assert_eq!(
+            (said.named, said.result.as_deref()),
+            (named.into_iter().map(String::from).collect(), result),
+            "{text}"
+        );
+    }
+    for (t, text, right) in [
+        (&sizes, "Creo que son tres bolsas", true),
+        (&sizes, "Creo que son treinta y tres bolsas", false),
+        (&numbers, "Creo que son tres", true),
+        (&numbers, "Creo que son treinta y tres", false),
+    ] {
+        assert_eq!(t.grade(text, &program), Some(right), "{text}");
+    }
+}
+
+#[test]
+fn a_doubtful_answer_is_said_back_and_counts_only_after_a_yes() {
+    let (program, route) = lesson();
+    let doubt = |text: &str| {
+        let mut r = asking(&program, &route, 0);
+        let out = r.answer(text, false);
+        assert!(out.evidence.is_none() && !out.turn.right && !r.progress.tried);
+        // A reconnection asks the same, and offers no clue over it.
+        assert_eq!(says(&r.opening()), says(&out));
+        assert!(out.wire(&r.progress)["check_in"].is_null());
+        (r, says(&out).join(" "))
+    };
+    let (mut r, asked) = doubt("¿Es 13?");
+    assert_eq!(asked, "Is it 13?");
+    assert_eq!(r.opening().turn.lines[0].choices.as_ref().unwrap().options, ["yes", "no"]);
+    let solved = r.answer("yes, why?", false);
+    assert!(solved.turn.right && solved.evidence.unwrap().correct);
+    // A yes to a wrong one is a wrong answer.
+    for wrong in ["31", "130", "1.3"] {
+        let (mut r, asked) = doubt(&format!("¿Es {wrong}?"));
+        assert_eq!(asked, format!("Is it {}?", wrong.replace('.', ",")));
+        let out = r.answer("yes", false);
+        assert!(!out.turn.right && r.progress.tried && r.progress.hints == 1);
+    }
+    let (mut r, _) = doubt("¿Es 31?");
+    assert_eq!(says(&r.answer("no", false)), ["Code?"]);
+    assert!(r.progress.pending.is_none() && !r.progress.tried);
+    // Another answer takes its place, graded when it is clear.
+    let (mut r, _) = doubt("¿Es 31?");
+    assert!(r.answer("no, 13", false).turn.right);
+    let (mut r, _) = doubt("¿Es 31?");
+    assert_eq!(says(&r.answer("yes, 13", false)), ["Is it 13?"]);
+    // With no line to say it back, it asks again and a yes confirms nothing.
+    let (mut program, route) = lesson();
+    program.lineas.remove("confirm");
+    let mut r = asking(&program, &route, 0);
+    assert_eq!(says(&r.answer("¿Es 13?", false)), ["Again?"]);
+    assert!(r.answer("yes", false).evidence.is_none());
+}
+
+#[test]
+fn a_progress_saved_before_answers_were_said_back_still_loads() {
+    let (_, route) = lesson();
+    let mut saved = serde_json::to_value(Progress::new("sample", &route, &[])).unwrap();
+    saved.as_object_mut().unwrap().remove("pending").unwrap();
+    assert!(serde_json::from_value::<Progress>(saved).unwrap().pending.is_none());
+}
+
+#[test]
+fn the_model_points_at_an_answer_and_code_grades_it() {
+    let (program, route) = lesson();
+    let sum = "9 más 2 son 11, más 2, 13";
+    let heard = |reading: Reading| {
+        let mut r = asking(&program, &route, 0);
+        let out = r.respond(sum, false, reading);
+        (out.turn.right, r.progress.tried, r.progress.pending, out.turn.converse)
+    };
+    assert_eq!(heard(given(Given::Sure("13".into()))), (true, false, None, None));
+    assert_eq!(heard(given(Given::Sure("11".into()))), (false, true, None, None));
+    assert_eq!(heard(given(Given::Nothing)), (false, false, None, None));
+    // Thinking aloud up to a likely result is asked back. A request for help is helped.
+    let both = |want| Reading { want, given: Given::Maybe("13".into()) };
+    assert_eq!(heard(both(Want::Listen)), (false, false, Some("13".into()), None));
+    assert_eq!(heard(both(Want::Help)), (false, false, None, Some("practice_clue".into())));
+}
+
+#[test]
+fn what_is_not_understood_moves_the_practice_on_and_never_ends_it() {
+    let (program, route) = lesson();
+    let mut r = Runner { program: &program, route: &route, progress: Progress::new("sample", &route, &[]) };
+    for phase in [Phase::Offer, Phase::Example] {
+        assert_eq!(r.progress.phase, phase);
+        for _ in 0..UNCLEAR {
+            assert!(r.answer("noise", false).evidence.is_none());
+        }
+    }
+    assert_eq!((r.progress.phase, r.progress.index), (Phase::Question, 0));
+    assert_eq!(says(&r.answer("noise", false)), ["Again?"]);
+    assert_eq!(says(&r.answer("noise", false)), ["Again?", "Code?"]);
+    let told = r.answer("noise", false);
+    assert_eq!(says(&told), ["Worked", "Code?"]);
+    assert!(told.evidence.is_none() && r.progress.index == 1);
+    // An answer heard on the last of them is still said back, once.
+    r.answer("noise", false);
+    r.answer("noise", false);
+    assert_eq!(says(&r.answer("¿Es 13?", false)), ["Is it 13?"]);
+    assert_eq!(says(&r.answer("¿Es 13?", false)), ["Worked", "Check", "Code?"]);
+    // A wrong try before it stays on record as unsolved.
+    let mut r = asking(&program, &route, 0);
+    r.answer("31", false);
+    for _ in 1..UNCLEAR {
+        assert!(r.answer("noise", false).evidence.is_none());
+    }
+    let unsolved = r.answer("noise", false).evidence.unwrap();
+    assert!(!unsolved.correct && unsolved.credit == Some(0.0));
+    // The check ends with its solution, by help or by three unclear turns.
+    for (turns, wanted) in [(1, Want::Help), (UNCLEAR, Want::Other)] {
+        let mut r = asking(&program, &route, 2);
+        for _ in 1..turns {
+            r.respond("noise", false, want(wanted));
+        }
+        let out = r.respond("noise", false, want(wanted));
+        assert_eq!(says(&out), ["Worked", "Later"]);
+        assert!(out.evidence.is_none() && r.progress.phase == Phase::Released);
+    }
+}
+
 #[test]
 fn a_number_in_response_to_a_clue_can_be_an_intermediate_result() {
     let (program, route) = lesson();
     let mut r = Runner { program: &program, route: &route, progress: Progress::new("sample", &route, &[]) };
     r.progress.phase = Phase::Question;
     for hints in 1..=2 {
-        let hint = r.respond("stuck", false, Want::Help);
+        let hint = r.respond("stuck", false, want(Want::Help));
         assert_eq!(hint.turn.converse.as_deref(), Some("practice_clue"));
         let intermediate = r.answer("10", false);
         assert_eq!(intermediate.turn.lines[0].say, "Code?");

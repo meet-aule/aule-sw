@@ -69,6 +69,11 @@ fn validates_every_declared_task_and_simulates_real_replies() {
     assert!(fixture(|m, _, _| m["path"] = json!("../items")).is_err());
     assert!(fixture(|m, _, _| m["grades"] = json!(["P4", "P4"])).is_err());
     assert!(fixture(|_, p, _| p["lectores"]["yes"] = json!(["no"])).is_err());
+    // The line that says an answer back is optional, and useless without its answer.
+    assert!(fixture(|_, p, _| p["lineas"]["confirm"] = json!("Is it {answer}?")).is_ok());
+    for line in ["Is it?", "Is it {answer} or {other}?"] {
+        assert!(fixture(|_, p, _| p["lineas"]["confirm"] = json!(line)).is_err());
+    }
     assert!(fixture(|_, _, f| f["tareas"][2]["id"] = json!("mock.item/2")).is_err());
     assert!(fixture(|_, _, f| f["tareas"][1]["respuesta"] = json!("15")).is_err());
     assert!(fixture(|_, _, f| f["tareas"][3]["en_casa"] = json!(true)).is_err());
@@ -177,6 +182,7 @@ async fn three_items_reconnect_retry_assistance_and_a_real_handoff(pool: PgPool)
     }
     let help = post(&app, &next_token, json!({"said":"help","revision":4})).await;
     assert_eq!(help["resume"], true);
+    assert_eq!(said_in(&help), "Worked | Later");
     assert_eq!(app.count("select count(*) from attempts").await, 3);
 }
 
@@ -297,6 +303,88 @@ async fn reads_only_unresolved_turns_and_never_sends_a_key_or_scores_a_request(p
     let care = post(&app, &token, json!({"said":"never send","revision":8,"cared":true})).await;
     assert_eq!(care["closed"], true);
     assert!(seen.try_recv().is_err());
+    server.abort();
+}
+
+// Regression after #705. A right answer said with doubt or while working it out
+// was never graded, and the second one handed the class back.
+#[sqlx::test(migrations = false)]
+async fn a_spoken_answer_is_chosen_among_those_said_and_counts_once_it_is_sure(pool: PgPool) {
+    use aule_platform::{engine::Intents, jev::Jev};
+    use axum::{Json, Router, routing};
+    use std::time::Duration;
+
+    let (mut app, child) = setup(pool, true).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (send, mut seen) = tokio::sync::mpsc::unbounded_channel();
+    let endpoint = format!("http://{}/", listener.local_addr().unwrap());
+    let service = Router::new().route(
+        "/",
+        routing::post(move |Json(body): Json<Value>| async move {
+            send.send(body.clone()).unwrap();
+            let (label, p) = match body["state"]["utterance"].as_str().unwrap() {
+                "¿Es 31?" => ("31", 0.8),
+                "así es" => ("31", 1.0),
+                _ => ("13", 1.0),
+            };
+            let pick = |name: &str, label: &str, p: f64| {
+                let mut found = body["questions"][name]["criteria"].clone();
+                for (key, value) in found.as_object_mut().unwrap() {
+                    *value = json!(if key == label {
+                        p
+                    } else if key.starts_with("no_") {
+                        1.0 - p
+                    } else {
+                        0.0
+                    });
+                }
+                json!({"type":"choice","choice":label,"probabilities":found,"confidence":p})
+            };
+            let answers = json!({"want":pick("want", "listen", 1.0),"answer":pick("answer", label, p)});
+            Json(json!({"model":body["model"],"answers":answers}))
+        }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
+    app.state.intents = Intents::with(Jev::at(endpoint, "fake".into(), Duration::from_secs(2)));
+    app.state.practice_bank =
+        Arc::new(fixture(|_, p, _| p["lineas"]["confirm"] = json!("Is it {answer}?")).unwrap());
+    app.router = http::router(app.state.clone());
+    let (_, token) = engine_session(&app, &child, ask()).await;
+    join(&app, &token).await;
+    for (i, text) in ["yes", "go"].iter().enumerate() {
+        post(&app, &token, json!({"said":text,"revision":i})).await;
+    }
+    let options = |body: &Value| {
+        let criteria = body["questions"]["answer"]["criteria"].as_object().unwrap();
+        criteria.keys().cloned().collect::<Vec<_>>()
+    };
+
+    let asked = post(&app, &token, json!({"said":"¿Es 31?","revision":2})).await;
+    assert_eq!(said_in(&asked), "Is it 31?");
+    assert_eq!(asked["lines"][0]["choices"]["options"], json!(["yes", "no"]));
+    assert!(asked["check_in"].is_null());
+    assert_lines(&visual_contract(), &asked["lines"]);
+    assert_eq!(join(&app, &token).await, asked);
+    // Only what was said and the answers in it: never the key.
+    let sent = seen.try_recv().unwrap();
+    assert_eq!(sent["state"], json!({"stage":"practice","utterance":"¿Es 31?"}));
+    assert_eq!(options(&sent), ["31", "no_final_answer"]);
+    assert!(!sent.to_string().contains("13"));
+    assert_eq!(app.count("select count(*) from attempts").await, 0);
+
+    // Agreeing in other words confirms it, and a wrong answer stays wrong.
+    let wrong = post(&app, &token, json!({"said":"así es","revision":3})).await;
+    assert_eq!(said_in(&wrong), "Retry | A");
+    let sent = seen.try_recv().unwrap();
+    assert_eq!(sent["state"]["tutor_asked"], "Is your answer 31?");
+    assert_eq!(options(&sent), ["31", "no_final_answer"]);
+
+    let sum = "7 más 4 son 11, entonces 13";
+    let solved = post(&app, &token, json!({"said":sum,"revision":4})).await;
+    assert_eq!(solved["right"], true, "{solved}");
+    assert_eq!(options(&seen.try_recv().unwrap()), ["11", "13", "no_final_answer"]);
+    assert_eq!(app.count("select count(*) from attempts where not correct and credit=0.5").await, 1);
+    assert_eq!(app.count("select count(*) from attempts").await, 1);
     server.abort();
 }
 

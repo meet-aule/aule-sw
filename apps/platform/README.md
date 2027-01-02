@@ -498,20 +498,32 @@ versions. Keep the package in place until rooms using it have drained.
   items can each give two hints. A separate check uses the first response.
   Correct after help earns the same partial credit as assisted tutor work.
   Skips, silence and unreadable answers supply no evidence. A care response
-  stops the script. A request to work on a photo, a decline or a change of
-  subject returns control to the ordinary tutor in the same room.
+  stops the script. A request to work on a photo, a decline, a change of
+  subject or silence returns control to the ordinary tutor in the same room.
+  Not being understood never does.
 
 A short pause during an exercise can prompt one offer of help after 25
 seconds. Explicit thinking time suppresses the offer, including on reconnect.
-After two clues, a further request for help returns the turn to the regular
-tutor without disclosing the key or scoring a request. A request for help
-during the independent check ends that check without credit.
+After two clues, a further request for help tells the solution and goes on to
+the next question. A wrong try before it is stored as unsolved. The request
+itself is never scored. During the independent check it tells the solution and
+ends the practice without credit.
 
-Answers and explicit commands use the local readers. When configured, Jev
-can interpret other gated speech from the stage and the utterance. A reading
-cannot supply evidence. The platform rechecks care and the current revision
-before using it. The agent accepts a teaching aside only for the next revision,
-using the approved example or a single released clue. No new setting is needed.
+Answers and explicit commands use the local readers. A sentence is graded when
+it gives one result, in doubt or not ("creo que es 12, ¿no?"). When it names
+several, or asks about one, Jev chooses which of them is the final answer, from
+the stage, the utterance and the answers named in it. It never sees the right
+one, and the platform does the grading. An answer that is still uncertain, or
+any while Jev is unavailable, is said back with the optional line `confirm`
+(`{answer}` is its place) and counts only after a yes. A program without that
+line asks again with `unsure`. After three unclear turns the practice goes on:
+a question has its solution told, and the offer and the example lead to the
+next step.
+
+When configured, Jev also reads what other gated speech asks for, in the same
+request. The platform rechecks care and the current revision before using a
+reading. The agent accepts a teaching aside only for the next revision, using
+the approved example or a single released clue. No new setting is needed.
 
 The manifest may declare `tasks.path` and `tasks.grades`. Each listed grade
 requires a corresponding lowercase JSON file in that directory, with
@@ -524,7 +536,7 @@ requires two distinct practice items and two alternate exit items (`reto`).
 An item supplies an exact numerical key or tappable alternatives, two hints
 and a solution. A numeric answer may include the complete unit in `unidad`,
 even when that unit contains several words. The loader checks both variants.
-The evaluator records `practice-v2` for this reader. Home activities and
+The evaluator records `practice-v3` for this reader. Home activities and
 open tasks cannot be scored or selected.
 See the [synthetic contract tests](tests/support/skill_practice.rs).
 
@@ -533,8 +545,9 @@ marked `skill_practice` includes a revision. Each answer must carry the
 revision of the prompt the agent showed. A stale request replays the current
 prompt. An explicit `resume` hands the room back to the tutor. Only the
 platform can authorize this transition. The progress record holds task IDs,
-phase and counters. Checked evidence and progress commit in the same
-transaction. The usual transcript and memory consents still apply.
+phase, counters and, until the next turn, the answer waiting for a yes. Checked
+evidence and progress commit in the same transaction. The usual transcript and
+memory consents still apply.
 
 ### Guided first meeting
 

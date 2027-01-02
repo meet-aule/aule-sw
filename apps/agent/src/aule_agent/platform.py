@@ -452,7 +452,6 @@ class Platform:
                 "practice_wait",
                 "practice_ask",
                 "practice_locate",
-                "practice_choose",
             ):
                 written = Reply(lines=(Line(say=reply(written.converse, "es")),))
             else:
