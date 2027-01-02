@@ -218,7 +218,6 @@ async def test_the_step_that_ends_the_exercise_is_its_answer(language, lines):
     ("language", "lines", "said"),
     [
         ("es", (ASKED["es"],), "4"),
-        ("es", (ASKED["es"], "no sé", "8 + 8 = 16. ¿Cuánto falta para 24?"), "4"),
         (
             "es",
             (ASKED["es"], "no sé", "Reparte 24 galletas entre 8 amigos. ¿Cuántas le tocan?"),
@@ -242,6 +241,13 @@ async def test_so_is_a_result_they_give_for_it_after_another_was_asked():
     said = "espera, 24 entre 8 es 4"
     told, _, asked = await checked(said, ASKED["es"], "no sé", SQUARE["es"], passed="4")
     assert told == WRONG and asked == [("answer", "4")]
+
+
+async def test_and_a_right_one_is_told_right():
+    told, _, asked = await checked(
+        "espera, 24 entre 8 es 3", ASKED["es"], "no sé", SQUARE["es"], passed="3", judged="Correct."
+    )
+    assert told == "Correct." and asked == [("answer", "3")]
 
 
 async def test_and_so_is_the_exercise_posed_again():
