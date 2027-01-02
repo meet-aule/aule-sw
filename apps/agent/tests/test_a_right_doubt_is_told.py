@@ -54,7 +54,7 @@ async def asked(tutor, asks):
     return tutor
 
 
-# Regression: #PRNUM. A right result said as a doubt was never told right.
+# Regression: #1070. A right result said as a doubt was never told right.
 @pytest.mark.parametrize("reached", [False, True])
 @pytest.mark.parametrize(
     "said",

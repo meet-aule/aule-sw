@@ -663,7 +663,7 @@ async def test_nor_does_one_come_back_that_the_step_has_to_take_off(monkeypatch)
 
 
 # A right answer is told right once: in a session over the exam by the review's own line,
-# or by the tutor when it answers a doubt first, and never by the line of any other session.
+# or in the reply to a doubt, by the tutor or by the line of any other session before it.
 @pytest.mark.parametrize("said", ["24", "4 por 6 son 24."])
 async def test_a_right_answer_of_the_exam_is_told_by_its_own_line_alone(said):
     tutor, _, marked = reviewing(CRATES, CAKE, checker=ScriptedChecker())
@@ -672,16 +672,16 @@ async def test_a_right_answer_of_the_exam_is_told_by_its_own_line_alone(said):
 
 
 @pytest.mark.parametrize(
-    ("reply", "then"),
+    ("reply", "first"),
     [
-        ("¡Eso es, son 24! Cada caja trae 6.", f"{ANOTHER[0]} {ALIKE.text}"),
-        # It is not asked again for not saying so: the line that comes next says it.
-        ("Porque cada caja trae 6 lápices.", FIRST),
+        ("¡Eso es, son 24! Cada caja trae 6.", ""),
+        # It is not asked again for not saying so: the line goes before it.
+        ("Porque cada caja trae 6 lápices.", f"{SOLVED['es']} "),
     ],
 )
-async def test_after_a_doubt_a_right_answer_of_the_exam_is_told_once(reply, then):
+async def test_after_a_doubt_a_right_answer_of_the_exam_is_told_once(reply, first):
     tutor, _, marked = reviewing(CRATES, CAKE, checker=ScriptedChecker())
-    assert (await hears(tutor, "4 por 6 son 24, ¿por qué?", reply)).startswith(reply)
-    assert len(marked) == 1
-    assert await hears(tutor, "ah, ya") == then
+    heard = await hears(tutor, "4 por 6 son 24, ¿por qué?", reply)
+    assert heard.startswith(f"{first}{reply}") and len(marked) == 1
+    assert await hears(tutor, "ah, ya") == f"{ANOTHER[0]} {ALIKE.text}"
     assert len(marked) == 1
