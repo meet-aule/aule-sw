@@ -368,10 +368,10 @@ SAY_IT_WHOLE = (
     "screen does not show, and the rest points at it. Write it again in one or two short "
     "sentences, name what it speaks of, and end with what they are to do now."
 )
-# And when they said yes to one more exercise and it closes, or asks them what to work on.
+# And when they want one more exercise and it closes, or asks them what to work on.
 ANOTHER_ONE = (
-    "Not yet: they have just said yes to another exercise. Give it to them now, in one or two "
-    "short sentences: one like the last, with other numbers. Do not close, nor ask for a topic."
+    "Not yet: they have just said that they want another exercise. Give it to them now, in one or "
+    "two short sentences, with other numbers than any before. Do not close, nor ask for a topic."
 )
 # What the model reads when its reply to an answer that code found right does
 # not say so (``Tutor._says_it_is_right``).
@@ -2425,12 +2425,22 @@ class Tutor(Agent):
     def _back_to_work(self, turn: _Turn) -> str:
         """The fixed line for a reply with nothing left to say: after a refused end, the
         one that goes on from their answer, or a choice after the second in a row."""
+        left_one = self._left_one(turn)
+        if left_one and turn.chose == "other":
+            return self._takes_up_what_they_want(turn)
         if self._ends_with_a_choice(turn):
             return self._way_out(turn)
         if line := self._goes_on_in_the_exam(turn):
             return line
         goes_on = turn.goes_on or turn.refused or turn.has_chosen or self._due_of_the_exam(turn)
+        if not goes_on and left_one:
+            return self._takes_up_what_they_want(turn)
         return self._goes_on_line(turn) if goes_on else reply("declined", self._language)
+
+    def _left_one(self, turn: _Turn) -> bool:
+        """Whether they left a question of the exam, with nothing of it still to come: what
+        they want to practice goes on then (``_takes_up_what_they_want``)."""
+        return turn.review is not None and turn.review.done and turn.review.unwanted
 
     def _goes_on_in_the_exam(self, turn: _Turn) -> str:
         """The same over the exam, while something of it is due: what is right, after only
@@ -2755,7 +2765,7 @@ class Tutor(Agent):
         # That it happened only: never the question nor what was said.
         logger.info("the tutor skipped ahead in the exam", extra={"drawn": drawn is not None})
         behind = review.goes_to_one_left(said, self._language)
-        if behind and review.reached and review.news != "reached":
+        if behind and (review.done or (review.reached and review.news != "reached")):
             return NOT_THAT_ONE
         return review.go_on
 
@@ -7510,9 +7520,11 @@ class Tutor(Agent):
                 "unbacked sentences left out of a reply",
                 extra={"chars": len(written) - len(said), "all": not said},
             )
-        said = self._what_stands(turn, offered, said)
         if said and (instead := self._written_instead(turn, said)):
             return instead
+        if said and turn.review is not None and turn.review.done:
+            if turn.review.goes_to_one_left(said, self._language):
+                return self._goes_with_what_they_want(turn)
         # What the model asks after drawing something else is about that.
         if said and turn.review is not None and not self._drew:
             review = turn.review.confirmed_by(said, self._language)
@@ -7528,6 +7540,11 @@ class Tutor(Agent):
             if not turn.asked_again and (held := self._skips_ahead(turn, said)):
                 turn.asked_again = True
                 raise AskAgain(held)
+            if turn.asked_again and turn.review.goes_to_one_left(said, self._language):
+                # The question at hand goes on in its place.
+                return self._says_it_is_right(turn, self._back_to_work(turn))
+        # What the exam has to say of the reply comes first.
+        said = self._what_stands(turn, offered, said)
         if not said and leaving and (asks := self._asks_to_stop_instead(turn)):
             return asks
         if not said and backing.only_grants(written, state):
@@ -7572,7 +7589,7 @@ class Tutor(Agent):
 
     def _owes_another(self, turn: _Turn) -> bool:
         """Whether they have just said yes to one more exercise (``next_step.takes_another``),
-        with nothing else due: no question of the exam, nor a drill."""
+        or asked for it, with nothing else due: no question of the exam, nor a drill."""
         return not (
             turn.leaving
             or turn.may_stop
@@ -7589,7 +7606,8 @@ class Tutor(Agent):
         just said yes to one more exercise, which is what they get."""
         alone, another = standing.alone(written, said), self._owes_another(turn)
         hangs = alone != said
-        turn.goes_on = turn.goes_on or another or (hangs and not (turn.leaving or turn.may_stop))
+        if (another or hangs) and not (turn.leaving or turn.may_stop or self._left_one(turn)):
+            turn.goes_on = True
         asks = another and next_step.asks_what_to_do(said)
         again = (hangs or asks) and not turn.asked_again
         if hangs or again:
@@ -7599,6 +7617,27 @@ class Tutor(Agent):
             turn.asked_again = True
             raise AskAgain(ANOTHER_ONE if another else SAY_IT_WHOLE)
         return alone
+
+    def _goes_with_what_they_want(self, turn: _Turn) -> str:
+        """What is said in place of a reply that goes back to a question they left, or offers
+        to, with nothing of the exam still to come: it is asked again, unless the reply
+        before it in this turn was, for whatever it was."""
+        again = not turn.asked_again
+        # That it happened only: never the question nor what was said.
+        logger.info("a reply went back to a question they left", extra={"again": again})
+        if again:
+            turn.asked_again = True
+            raise AskAgain(NOT_THAT_ONE)
+        if self._drew:
+            return reply("look_at_screen", self._language)
+        return self._takes_up_what_they_want(turn)
+
+    def _takes_up_what_they_want(self, turn: _Turn) -> str:
+        """The fixed line for who left a question, with nothing of the exam still to come:
+        never that question, nor what was said just before."""
+        ways, last = next_step.LINES[self._language]["theirs"], self._last_line()
+        turn.then = next(way for way in ways if not last.endswith(way))
+        return f"{self._due_of_the_exam(turn)} {turn.then}".strip()
 
     def _brings(self, turn: _Turn) -> str:
         """What the reply to who is stuck at the exam's question, and wants to stay with it,
@@ -7636,7 +7675,8 @@ class Tutor(Agent):
         alone = standing.alone(said, kept)
         if alone != kept:
             # What is left points at what they have heard already: it is not said either.
-            turn.goes_on = turn.goes_on or not (turn.leaving or turn.may_stop)
+            if not (turn.leaving or turn.may_stop or self._left_one(turn)):
+                turn.goes_on = True
             kept, nothing = alone, True
         turn.left_out, again = said, nothing and not turn.asked_again
         # Counts only: what was left out is never logged.

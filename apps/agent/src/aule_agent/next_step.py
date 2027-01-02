@@ -31,8 +31,8 @@ from .written import GO_ON
 
 # Where the session is: a question or an exercise still to answer, one more like the
 # question due, another question of the exam next, something that code knows is over
-# with nothing after it, or nothing that code knows of.
-At = Literal["open", "alike", "next", "over", "unsure"]
+# with nothing after it, nothing that code knows of, or what they said they want to do.
+At = Literal["open", "alike", "next", "over", "unsure", "theirs"]
 
 # In turn: the first one that the tutor did not end on just before. None gives the
 # question a number, but for the exam's own line: it was read as another exercise. Nor
@@ -44,6 +44,10 @@ LINES: dict[str, dict[At, tuple[str, ...]]] = {
         "next": (GO_ON,),
         "over": ("¿Vamos con otro?", "¿Hacemos otro, o cambiamos de tema?"),
         "unsure": ("¿Seguimos con esto, o vamos con otro?", "¿Qué quieres hacer ahora?"),
+        "theirs": (
+            "Vamos con lo que quieres practicar. ¿Empezamos?",
+            "¿Empezamos con lo que quieres practicar?",
+        ),
     },
     "en": {
         # Not «What would you do next?», which after «it is 6 × 7» asks how much that
@@ -53,6 +57,10 @@ LINES: dict[str, dict[At, tuple[str, ...]]] = {
         "next": ("Shall we go to question {}?",),
         "over": ("Ready for another?", "Another one, or a new topic?"),
         "unsure": ("Shall we go on with this, or try another?", "Shall we try something else?"),
+        "theirs": (
+            "Let's go with what you want to practice. Shall we start?",
+            "Shall we start on the topic you want?",
+        ),
     },
 }
 
@@ -593,15 +601,17 @@ _WHAT_TO_DO = re.compile(
 
 def takes_another(heard: str, before: str) -> bool:
     """Whether they say yes to one more, which the tutor's line ``before`` has just offered
-    them: «dale», or «otro», to «¿Vamos con otro?». Not to a choice, «¿hacemos otro, o
-    cambiamos de tema?», nor to other things."""
+    them: «dale», or «otro», to «¿Vamos con otro?». Or «otro», to «¿Qué quieres practicar
+    ahora?». Not to a choice, «¿hacemos otro, o cambiamos de tema?», nor to other things."""
     asked, said = _bare(_asked_last(before)), _bare(heard)
-    if "?" not in asked or not _ONE_MORE.search(asked) or _MORE_THAN_THAT.search(asked):
+    if "?" not in asked or farewell.offers_to_stop(before):
         return False
-    if farewell.offers_to_stop(before) or not _asks_to_go_on(before):
+    names_it = len(said.split()) <= 4 and _ONE_MORE.search(said) is not None and wants_more(heard)
+    if names_it and _WHAT_NOW.search(asked):
+        return True
+    if not _ONE_MORE.search(asked) or _MORE_THAN_THAT.search(asked):
         return False
-    names_it = len(said.split()) <= 4 and _ONE_MORE.search(said) and wants_more(heard)
-    return agrees(heard) or bool(names_it)
+    return (agrees(heard) or names_it) and _asks_to_go_on(before)
 
 
 def asks_what_to_do(reply: str) -> bool:

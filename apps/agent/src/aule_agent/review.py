@@ -204,9 +204,11 @@ THEY_SAID_YES = (
 )
 # A reply that goes back by itself to a question they left is asked again with this.
 NOT_THAT_ONE = (
-    "Not that one: they left it, and it comes back only if they ask. Go on with what you were "
-    "doing, and say nothing of it."
+    "Not that one: they left it, and it comes back only if they ask. Go on with what they asked "
+    "for, or with what you were doing, and say nothing of it."
 )
+# And of the one they left, with nothing of the exam still to come.
+LEFT_TOO = " Nor offer the one they left: give them what they want to practice."
 MADE_UP = (
     "Not drawn: it says it is a question of the exam, and it is none that you have. Never make one "
     "up. {}"
@@ -574,12 +576,12 @@ class Review:
         now = self.again()
         if not self.coded:
             now = now.taken_up(since, language, drawn, proposed=agreed)
-        if now._past:
-            return now
         for one in now._left_behind:
             if _asks_back(words, one.asked, language):
                 now = replace(now, left=one, unwanted=False)
                 break
+        if now._past:
+            return now
         question = now.asked
         # What the tutor praised as it put this question was the answer before it.
         just_put = self.coded or self.news == "next" or now.at != self.at
@@ -1291,11 +1293,15 @@ class Review:
         return self.taken_up(said, language, drawn, proposed=True).at > self.at
 
     def goes_to_one_left(self, said: str, language: str) -> bool:
-        """Whether the tutor goes back to a question they left: also once the one at hand was
-        answered, with others of its own after it."""
-        return not self._past and any(
-            _goes_back_to(said, one.asked, self.asked, language, next_one=False)
-            for one in self._left_behind
+        """Whether the tutor goes back to a question they left, or offers to: also once the one
+        at hand was answered, with others of its own after it, and past the last one."""
+        now, behind = Question(0, "", "") if self.done else self.asked, self._left_behind
+        if not behind:
+            return False
+        last = behind[0].at + 1 == len(self.questions) and _THE_LAST_ONE.search(plain(said))
+        return bool(last or _THE_ONE_LEFT.search(plain(said))) or any(
+            _goes_back_to(said, one.asked, now, language, next_one=False, left=True)
+            for one in behind
         )
 
     def put_again(self, drawn: Mapping[str, object], words: str, language: str) -> str:
@@ -1562,7 +1568,7 @@ class Review:
         """What the model is told of it now, and only that. "" when nothing."""
         if not self.elsewhere:
             first = THEY_SAID_YES if self.takes_offer and self._line else ""
-            return self._line + first + ("" if self._past or self.news else self._not_wanted)
+            return self._line + first + ("" if self.news and not self._past else self._not_wanted)
         had_it = self.elsewhere in self.rest.solved
         why = "they had right in the exam" if had_it else "is not one of this session's"
         then = "offer something else" if self.done else "come back to the one at hand"
@@ -1576,7 +1582,9 @@ class Review:
         if self.owed:
             first = f'First say this, word for word: "{self.owed}" '
         if self._past:
-            return first + (ALL_OVER if self._no_other else OVER)
+            back = self.left is not None and not self.unwanted
+            only = f" Only question {self.left.asked.number} may come back." if back else ""
+            return first + (ALL_OVER if self._no_other else OVER) + only
         if self.news == "greeting":
             return GREETED
         here = self._here
@@ -1621,6 +1629,8 @@ class Review:
     @property
     def _not_wanted(self) -> str:
         numbers = sorted({one.asked.number for one in self._left_behind})
+        if numbers and self.done:
+            return LEFT_TOO
         which = " and ".join(f"question {number}" for number in numbers)
         return f" They left {which}: go back to it only if they ask." if numbers else ""
 
@@ -3473,11 +3483,32 @@ _OFFERS_IT = re.compile(
 )
 
 
+# «La que dejaste», "the one you skipped": with one left behind, it is that one.
+_THE_ONE_LEFT = re.compile(
+    r"\bla (?:pregunta )?que (?:nos |te )?(?:dejamos|dejaste|saltamos|saltaste"
+    r"|qued[oa] (?:pendiente|abierta))\b"
+    r"|\bthe (?:one|question) (?:that )?(?:we|you) (?:left|skipped)\b"
+)
+# And when it is the last one: «¿cerramos la última del examen?».
+_THE_LAST_ONE = re.compile(
+    r"\bultima (?:pregunta|del? (?:tu )?examen)\b[^.!?]*(?:\?|\b(?:pendiente|abierta)\b)"
+    r"|\blast (?:question|one (?:of|in|on) (?:the|your) exam)\b[^.!?]*\?"
+)
+
+
 def _goes_back_to(
-    said: str, question: Question, past: Question, language: str, *, next_one: bool
+    said: str,
+    question: Question,
+    past: Question,
+    language: str,
+    *,
+    next_one: bool,
+    left: bool = False,
 ) -> bool:
     """Whether a reply goes on with ``question``, with ``past`` on the board. The last of
-    the two it speaks of counts: «la primera eran 24. Ahora sí, la de la torta»."""
+    the two it speaks of counts: «la primera eran 24. Ahora sí, la de la torta». To one they
+    ``left``, an offer counts too. With nothing else at hand, what they asked for may be much
+    like it: it is that one with its name or its numbers, and not for «vamos con cajas»."""
 
     def stems(text: str) -> set[str]:
         return {answers.stem(word) for word in _of_its_own(_tokens(text, language))}
@@ -3488,6 +3519,8 @@ def _goes_back_to(
     def by_its_number(found: re.Match[str]) -> str:
         parts = found.groupdict()
         if "about" in parts and answers.stem(parts["about"]) not in own - other:
+            return found[0]
+        if left and "about" in parts and (parts.get("goes") or "").startswith("vamos"):
             return found[0]
         if not _digits(parts.get("many") or "", language) <= _digits(question.text, language):
             return found[0]
@@ -3501,20 +3534,24 @@ def _goes_back_to(
         sentence, tokens = sentences[at], _tokens(sentences[at], language)
         words = {answers.stem(word) for word in _of_its_own(tokens)} - _OF_A_REPLY
         rest = "".join(sentences[at:])
-        if "?" in sentence and _OFFERS_IT.search(sentence.rsplit("¿", 1)[-1]):
+        offers = "?" in sentence and _OFFERS_IT.search(sentence.rsplit("¿", 1)[-1]) is not None
+        if offers and not left:
             return False
         if _names(tokens, question.number, next_one=next_one):
             last = max(at for at, token in enumerate(tokens) if token in _QUESTION)
             if any(answers.stem(token) in other - own for token in tokens[last:]):
                 # «La 5 es de una torta, pero en la primera, ¿cuántas cajas hay?»
                 return False
-            if _ON_THE_SCREEN.search(sentence):
+            if _ON_THE_SCREEN.search(sentence) or (left and "?" in sentence):
                 return True
             goes = _goes_to(rest, question, past, language, next_one=next_one, proposed=False)
             return goes and not _NOT_YET.search(sentence)
         if past.number and (_names(tokens, past.number, next_one=False) or words & (other - own)):
             return False
         numbers = _digits(sentence, language)
+        told = past.number or _digits(question.text, language) <= _digits(text, language)
+        if left and (offers or not told):
+            continue
         if "?" in sentence and words & (own - other):
             # «¿Qué parte de la torta se comió?», in its words and with no other number.
             return len(words & own) / len(words) > 0.6 and numbers <= question.numbers | {"1"}

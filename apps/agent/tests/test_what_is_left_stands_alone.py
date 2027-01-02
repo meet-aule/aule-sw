@@ -6,6 +6,15 @@ one. Every reply here is invented."""
 
 import pytest
 from test_a_reply_goes_on import after, talking
+from test_a_way_out_for_who_is_stuck import (
+    AGAIN,
+    BAGS,
+    GIVES_IT,
+    NOTHING_LEFT,
+    OFFERS_IT,
+    WHAT_NOW,
+    with_nothing_left,
+)
 from test_backing import Model, conversation, step, words
 from test_checks import spoken
 from test_closing import Engine, Gates, script
@@ -16,6 +25,7 @@ from test_written import no_wait  # noqa: F401
 
 from aule_agent import closing, standing
 from aule_agent.next_step import LINES, asks_what_to_do, takes_another
+from aule_agent.review import NOT_THAT_ONE
 from aule_agent.tutor import ANOTHER_ONE, SAY_IT_ANEW, SAY_IT_WHOLE, Tutor
 
 ES, EN = LINES["es"], LINES["en"]
@@ -168,6 +178,65 @@ async def test_in_a_session_the_engine_runs_its_line_takes_its_place():
     assert said == "Aquí hay 5 partes iguales y 3 están pintadas."
 
 
+# --- with a question of the exam left, and nothing of it to come -------------------------
+
+NOTES = (NOT_THAT_ONE, SAY_IT_ANEW, SAY_IT_WHOLE, ANOTHER_ONE)
+# With a board up, what it names is none that a board shows.
+LAME = f"Hoy trabajaste las sumas y las divisiones. La próxima sesión seguimos. {WHICH['es']}"
+TO_WHAT = "¡Vamos! ¿Qué tema quieres ver?"
+
+
+def notes_in(asked):
+    return [note for note in NOTES if note in asked]
+
+
+# One retry in the turn for all four notes, and one line once it is spent: what they want.
+@pytest.mark.parametrize(
+    ("said", "replies", "note"),
+    [
+        (BAGS, (LAME, OFFERS_IT), SAY_IT_WHOLE),
+        (BAGS, (OFFERS_IT, LAME), NOT_THAT_ONE),
+        ("otro", (LAME, OFFERS_IT), ANOTHER_ONE),
+        ("otro", (OFFERS_IT, LAME), NOT_THAT_ONE),
+        ("otro", (TO_WHAT, OFFERS_IT), ANOTHER_ONE),
+        # It goes back to the one they left, and what follows points at what went.
+        (BAGS, (f"{OFFERS_IT} {LAME}", LAME), NOT_THAT_ONE),
+    ],
+)
+@pytest.mark.parametrize(("questions", "turns"), NOTHING_LEFT)
+async def test_one_retry_and_then_what_they_want(questions, turns, said, replies, note):
+    tutor = await with_nothing_left(questions, turns)
+
+    heard, asked = await hears(tutor, said, *replies)
+
+    assert heard == LINES["es"]["theirs"][0]
+    assert notes_in(asked[0]) == [] and notes_in(asked[1]) == [note]
+
+
+@pytest.mark.parametrize(
+    ("replies", "note"), [((AGAIN, LAME), SAY_IT_ANEW), ((LAME, AGAIN), SAY_IT_WHOLE)]
+)
+async def test_nor_twice_for_what_was_just_said(replies, note):
+    tutor = await with_nothing_left(*NOTHING_LEFT[0])
+    await after(tutor, AGAIN)
+
+    heard, asked = await hears(tutor, "De bolsas.", *replies)
+
+    assert heard == LINES["es"]["theirs"][0] and notes_in(asked[1]) == [note]
+
+
+# «Otro», right after they left it, is another exercise and not that one.
+@pytest.mark.parametrize("said", ["otro", "Otra.", "uno más"])
+@pytest.mark.parametrize("first", [LAME, TO_WHAT, OFFERS_IT])
+async def test_another_right_after_they_left_one_is_not_that_one(said, first):
+    tutor = await with_nothing_left(*NOTHING_LEFT[0])
+
+    heard, asked = await hears(tutor, said, first, GIVES_IT)
+
+    assert heard == GIVES_IT
+    assert notes_in(asked[1]) == [NOT_THAT_ONE if first == OFFERS_IT else ANOTHER_ONE]
+
+
 # --- the rule ----------------------------------------------------------------------------
 
 
@@ -218,6 +287,10 @@ def test_only_what_points_at_what_went_does_not_stand(reply, stands):
         ("¿Vamos con una parecida?", "ok", True),
         ("¿Quieres probar otro más difícil?", "sí", True),
         ("¿Vamos con otro?", "otro", True),
+        (WHAT_NOW["es"], "otro", True),
+        (WHAT_NOW["en"], "another one", True),
+        (WHAT_NOW["es"], "otra cosa", False),
+        (WHAT_NOW["es"], "sumas", False),
         ("Ready for another?", "yes", True),
         ("Shall we do one more like it?", "yes please", True),
         ("¿Vamos con otro?", "no", False),

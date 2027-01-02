@@ -29,7 +29,14 @@ from test_written import (  # noqa: F401
 from aule_agent.farewell import speaks_of_stopping
 from aule_agent.next_step import LINES, WAYS_OUT, chooses
 from aule_agent.replies import REPLIES
-from aule_agent.review import OFFER_AGAIN_AFTER, SOLVED, Question, Review
+from aule_agent.review import (
+    LEFT_TOO,
+    NOT_THAT_ONE,
+    OFFER_AGAIN_AFTER,
+    SOLVED,
+    Question,
+    Review,
+)
 from aule_agent.tutor import (
     NOT_ENDED,
     SESSION_CLOSING,
@@ -392,10 +399,12 @@ BACK_TO_IT = [
     "¡Eso es! Regresamos a la pregunta de las cuatro cajas.",
     "Volvamos a la de las cajas. ¿Cuántos lápices hay en total?",
     "Volvamos a la pregunta 3.",
+    "¿Quieres que volvamos a la de las cajas?",
+    "¿Te parece si cerramos la que dejaste?",
 ]
 NOT_TO_IT = [
     "Ahora otra: 5 cajas con 2 lápices. ¿Cuántos hay?",
-    "¿Quieres que volvamos a la de las cajas?",
+    "¿Quieres que te muestre otra con dibujos?",
     "¡Muy bien! Ahora la de las 7 cajas: ¿cómo la pensaste?",
 ]
 
@@ -422,6 +431,140 @@ async def test_a_reply_that_goes_back_to_it_later_is_asked_again():
 
     goes_on = "¡Muy bien, son 12! ¿Qué quieres practicar ahora?"
     assert await hears(tutor, "12", BACK_TO_IT[0], goes_on) == goes_on
+
+
+# Regression: past the last question, who had left it and said what to practise was asked
+# whether to see it again «para cerrarla», and what they had asked for did not come.
+BAGS = "Una división de bolsas con canicas."
+GIVES_IT = "¡Claro! Hay 20 canicas en 5 bolsas iguales. ¿Cuántas hay en cada una?"
+GOES_ON_WELL = "¡Muy bien, son 4! ¿Hacemos otra de bolsas?"
+OFFERS_IT = (
+    "Claro, pero antes, ¿quieres que te muestre la pregunta 3 de nuevo para cerrarla? "
+    "Sería la última del examen, y después terminamos."
+)
+OFFERS_IT_TOO = [
+    OFFERS_IT,
+    "Antes de eso, ¿terminamos la pregunta 3?",
+    "Nos falta la pregunta 3 del examen. ¿Quieres verla?",
+    "¿Quieres cerrar la última pregunta del examen?",
+    "La última del examen quedó abierta. ¿La cerramos?",
+]
+# What they asked for, which may be like the one they left.
+OF_BAGS = [
+    GIVES_IT,
+    "¡Claro, vamos con cajas! Hay 30 lápices en 5 cajas. ¿Cuántos lápices hay en cada caja?",
+    "Tienes 12 lápices. Los pones en 3 cajas. ¿Cuántos lápices van en cada caja?",
+    "¿Vamos con cajas y lápices?",
+    # A step of it, whose numbers they have heard.
+    "Repártelos de uno en uno. ¿Cuántos lápices hay en cada caja?",
+    "Casi. ¿Cuántos lápices hay?",
+    "Practiquemos divisiones. ¿Quieres que sea con lápices?",
+]
+MORE = "¡Eso es! Hay 4 mesas con 3 vasos en cada una. ¿Cuántos hay en total?"
+# The questions, and what they say until nothing of the exam is left: they leave the only
+# one, the last one, or one before the last, which they answer with the one more like it.
+NOTHING_LEFT = [
+    ((BOXES,), [("Dejemos esta.",)]),
+    (
+        (CAKE, BOXES),
+        [
+            (CAKE.right, MORE),
+            ("12", f"¡Muy bien, son 12! Ahora la pregunta 3. {BOXES.text}"),
+            ("Dejemos esta.",),
+        ],
+    ),
+    (
+        (BOXES, CAKE),
+        [
+            ("Dejemos esta.",),
+            (CAKE.right, MORE),
+            ("12", "¡Muy bien, son 12! ¿Qué quieres practicar ahora?"),
+        ],
+    ),
+]
+
+
+async def with_nothing_left(questions, turns):
+    tutor, _, _ = over(*questions)
+    for said, *replies in turns:
+        heard = await hears(tutor, said, *replies)
+    assert heard.endswith(WHAT_NOW["es"]) and tutor._review.done
+    return tutor
+
+
+@pytest.mark.parametrize(("questions", "turns"), NOTHING_LEFT)
+async def test_with_nothing_left_of_the_exam_what_they_ask_for_comes(questions, turns):
+    tutor = await with_nothing_left(questions, turns)
+    assert await hears(tutor, BAGS, OFFERS_IT, GIVES_IT) == GIVES_IT
+    told = tutor._prompt().text
+    assert LEFT_TOO.strip() in told and "question 3" not in told
+    # Nor may it be drawn.
+    assert tutor._skips_ahead(tutor._turn, BOXES.text) == NOT_THAT_ONE
+    # And in every turn after it.
+    assert await hears(tutor, "4", BACK_TO_IT[0], GOES_ON_WELL) == GOES_ON_WELL
+
+
+@pytest.mark.parametrize(("questions", "turns"), NOTHING_LEFT)
+async def test_a_model_that_insists_gives_way_to_what_they_want(questions, turns):
+    tutor = await with_nothing_left(questions, turns)
+    first, second = LINES["es"]["theirs"]
+    assert await hears(tutor, BAGS, OFFERS_IT, BACK_TO_IT[2]) == first
+    # Never the same words twice running, and a yes gets what it says.
+    assert await hears(tutor, "De bolsas.", OFFERS_IT, OFFERS_IT) == second
+    assert await hears(tutor, "Sí.", GIVES_IT) == GIVES_IT
+    # Nor is it silence, or a goodbye.
+    for gone in ("", "Terminamos por hoy. ¡Hasta luego!"):
+        assert await hears(tutor, BAGS, OFFERS_IT, gone) in (first, second)
+
+
+@pytest.mark.parametrize(("questions", "turns"), NOTHING_LEFT)
+async def test_with_nothing_left_it_comes_back_only_if_they_ask(questions, turns):
+    tutor = await with_nothing_left(questions, turns)
+    back = f"Volvamos a la pregunta 3. {BOXES.text}"
+    assert await hears(tutor, "¿Podemos volver a la de las cajas?", back) == back
+    assert LEFT_TOO.strip() not in tutor._prompt().text
+
+
+# One retry in a turn, whatever it was for: spent on what the tutor had just said, the reply
+# that goes back to the one they left is not said either.
+AGAIN = "Repartir en partes iguales es dar lo mismo a cada uno."
+
+
+@pytest.mark.parametrize("replies", [(AGAIN, OFFERS_IT), (OFFERS_IT, AGAIN)])
+@pytest.mark.parametrize(("questions", "turns"), NOTHING_LEFT)
+async def test_one_retry_is_for_a_repeated_sentence_and_for_going_back(questions, turns, replies):
+    tutor = await with_nothing_left(questions, turns)
+    assert (await hears(tutor, BAGS, AGAIN)).startswith(AGAIN)
+    assert await hears(tutor, "De bolsas.", *replies) == LINES["es"]["theirs"][0]
+
+
+async def test_nor_with_the_exam_still_going_on():
+    tutor, _, _ = over(BOXES, CAKE)
+    assert await hears(tutor, "Dejemos esta.") == f"{LEAVES} {NEXT_ONE}"
+    assert (await hears(tutor, "la torta", AGAIN)).startswith(AGAIN)
+    # The question at hand goes on.
+    for first in (AGAIN, BACK_TO_IT[3]):
+        heard = await hears(tutor, "una torta", first, BACK_TO_IT[3])
+        assert heard in LINES["es"]["open"] and tutor._review.at == 1
+
+
+# Of who left it and had solved all the others, with the session over their exam still open
+# or closed (they were asked whether to stop).
+@pytest.mark.parametrize("closed", [False, True])
+def test_past_the_last_question_the_tutor_goes_back_to_none_they_left(closed):
+    now, _ = Review((CAKE, BOXES), 1).heard("Dejemos esta.", BOXES.text, "es").follows(hurry=False)
+    now = replace(now, closed=closed).heard(BAGS, WHAT_NOW["es"], "es")
+    lines = [*BACK_TO_IT, *OFFERS_IT_TOO, *NOT_TO_IT, *OF_BAGS]
+    assert [one for one in lines if now.goes_to_one_left(one, "es")] == BACK_TO_IT + OFFERS_IT_TOO
+    assert now.goes_to_one_left("Shall we go back to question 3?", "en")
+    assert now.goes_to_one_left("Do you want to finish the one you skipped?", "en")
+    # The note says so without its number.
+    assert now.line.endswith(LEFT_TOO) and "question 3" not in now.line
+
+    now = now.heard("¿Podemos volver a la pregunta 3?", "¿Cuántas hay en cada una?", "es")
+    assert not any(now.goes_to_one_left(one, "es") for one in lines)
+    assert LEFT_TOO not in now.line
+    assert closed or now.line.endswith("Only question 3 may come back.")
 
 
 # The model words the choice itself, over a question still open.
