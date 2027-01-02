@@ -21,7 +21,9 @@ use math_check::Notation;
 use serde::Serialize;
 
 use crate::algebra::{Problem, Shape};
-use crate::exercise::{Exercise, Form, Misconception, Reading, Verdict, check, is_about_something_else};
+use crate::exercise::{
+    Exercise, Form, Misconception, Reading, Verdict, answers_with_a_power, check, is_about_something_else,
+};
 
 /// Questions asked to find the level, per skill and session.
 pub const PROBES: usize = 2;
