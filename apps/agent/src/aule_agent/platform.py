@@ -241,9 +241,14 @@ class Platform:
         self._late_plan: str | None = None
         self._plan_given = False
         # What the platform asks about a student who is not working: nothing,
-        # a warning, or the end. The end stands once asked for.
+        # a warning, or the end. The end stands once asked for. Each is done
+        # once, and the warning only when it was heard: until then it is said
+        # at each report that asks for it (``_stop_due``). The platform closes
+        # no session before it knows the last turn there was by then.
         self._stop: str | None = None
+        self._stop_due = False
         self._stops_done: set[str] = set()
+        self._warned_after: int | None = None
         # Why the session ended, when it was not the clock or the person leaving.
         self.end_reason: str | None = None
         # The platform no longer serves this session. Nothing more is sent to
@@ -796,6 +801,7 @@ class Platform:
                     "turns": batch,
                     "after_guidance": self._after_guidance,
                     "breaks_taken": self.breaks_taken,
+                    **({} if self._warned_after is None else {"warned_after": self._warned_after}),
                 },
                 REPORT_TIMEOUT_SECONDS,
                 for_the_session=True,
@@ -826,9 +832,11 @@ class Platform:
                 done = unwanted | {turn["seq"] for turn in batch}
                 self._pending = [turn for turn in self._pending if turn["seq"] not in done]
                 unwanted = set()
-            stop = answer.get("stop")
-            if stop in STOPS and self._stop != "end":
-                self._stop = stop
+            if self._stop != "end":
+                # Taken back when they work again.
+                stop = answer.get("stop")
+                self._stop = stop if stop in STOPS else None
+                self._stop_due = self._stop is not None
             if self._meeting:
                 # Only the gated voice/chat route advances an interview. A
                 # late teaching plan, screen submission or break cannot join it.
@@ -861,7 +869,7 @@ class Platform:
         self,
         advise: Callable[[str], Awaitable[None]],
         plan: Callable[[str], Awaitable[None]] | None = None,
-        stop: Callable[[str], Awaitable[None]] | None = None,
+        stop: Callable[[str], Awaitable[bool]] | None = None,
         gone: Callable[[], Awaitable[None]] | None = None,
         pause: Callable[[], Awaitable[None]] | None = None,
         written: Callable[[Reply], Awaitable[None]] | None = None,
@@ -870,8 +878,10 @@ class Platform:
     ) -> None:
         """Reports turns as they come and hands the plan, once, and guidance to
         the tutor; a warning or the end, once each, when the platform asks for
-        it; and a break each time it offers one. Runs until cancelled, or until
-        the platform refuses the session: then it says so, once, and stops.
+        it, where ``stop`` says whether it was heard, and a warning that was not
+        is handed over again; and a break each time it offers one. Runs until
+        cancelled, or until the platform refuses the session: then it says so,
+        once, and stops.
 
         The tutor is told in a task of its own. What it does with it can last
         as long as a line it says, or fail, and the turns are stored meanwhile.
@@ -902,9 +912,14 @@ class Platform:
                     elif self._advice:
                         guidance, self._advice = self._advice, None
                         await self._hand("guidance", advise(guidance))
-                    elif stop and self._stop and self._stop not in self._stops_done:
-                        self._stops_done.add(self._stop)
-                        await self._hand("stop", stop(self._stop))
+                    elif stop and self._stop_due and self._stop not in self._stops_done:
+                        asked, self._stop_due = self._stop, False
+                        if asked == "end":
+                            self._stops_done.add(asked)
+                        heard = await self._hand("stop", stop(asked))
+                        if heard and asked == "warn":
+                            self._stops_done.add(asked)
+                            self._warned_after = self._next_seq - 1
                     elif pause and self._pause:
                         self._pause = False
                         await self._hand("pause", pause())
@@ -936,11 +951,12 @@ class Platform:
             telling.cancel()
             await asyncio.gather(telling, return_exceptions=True)
 
-    async def _hand(self, what: str, done: Awaitable[None]) -> None:
-        """Waits for what the tutor does with something the platform sent. What
-        fails there is logged, by its type, and ends there."""
+    async def _hand[T](self, what: str, done: Awaitable[T]) -> T | None:
+        """Waits for what the tutor does with something the platform sent, and
+        returns what it says of it. What fails there is logged, by its type,
+        and ends there."""
         try:
-            await done
+            return await done
         except asyncio.CancelledError:
             task = asyncio.current_task()
             if task is None or task.cancelling():
