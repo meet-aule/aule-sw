@@ -205,6 +205,30 @@ def on_the_way(expression: str) -> tuple[Fraction, ...]:
     return (*raised, *terms)
 
 
+def is_of(row: Sequence[int], expression: str) -> bool:
+    """Whether the numbers of ``row``, one after another, are the sequence that an
+    ``expression`` has a later term of, or the power that it grows by: «5, 10, 20, 40» is of
+    5 × 2^8, of 40 × 2 and of 2^8."""
+    rule = _rule_of(row) if len(row) > 2 else None
+    worth = answers.value(expression)
+    if rule is None or worth is None:
+        return False
+    step = abs(rule.step)
+    step = step if rule.adds or step > 1 else 1 / step
+    expression = powers.written(expression.strip())
+    alone = _MULTIPLIED.fullmatch(expression)
+    if alone is not None and alone["first"] is None:
+        return not rule.adds and step == int(alone["ratio"])
+    numbers = {answers.value(number) for number in _NUMBER.findall(expression)}
+    if step not in numbers or numbers.isdisjoint({Fraction(row[0]), Fraction(row[-1])}):
+        return False
+    if rule.adds:
+        further = (worth - row[-1]) / rule.step
+        return further > 0 and further.denominator == 1
+    later = (row[-1] * rule.step**n for n in range(1, powers.LARGEST_EXPONENT + 1))
+    return worth in later
+
+
 def asks_a_part(said: str, expression: str, language: str) -> bool:
     """Whether what the tutor ``said`` last, with the term of ``expression`` still to find,
     asks for something else: «¿por cuánto se multiplica?», «¿y en el lugar 5?». Its answer,

@@ -75,6 +75,7 @@ _GOES_ON = re.compile(
     re.IGNORECASE,
 )
 _WRITTEN = re.compile(r"(?<=[\d)])\^(\d+)(?![\d^]|[.,]\d)")
+_WHOLE = re.compile(r"(?<![\w.,/^])(?P<base>\d{1,9})\^(?P<exponent>\d{1,9})(?![\w/^]|[.,]\d)")
 _SPOKEN = {
     "es": {"2": " al cuadrado", "3": " al cubo", "": " elevado a {}"},
     "en": {"2": " squared", "3": " cubed", "": " to the power of {}"},
@@ -132,6 +133,23 @@ def worked_out(base: Fraction, exponent: str) -> Fraction | None:
         return None
     value = base**power
     return value if max(abs(value.numerator), value.denominator) <= LARGEST else None
+
+
+def whole(text: str) -> list[tuple[int, int]]:
+    """The base and the exponent of each power of a whole number in ``text``, where each has its
+    one form."""
+    return [(int(one["base"]), int(one["exponent"])) for one in _WHOLE.finditer(text)]
+
+
+def as_numbers(text: str) -> str:
+    """``text``, with its powers in their one form, and each the number that it comes to: «2^3
+    cajas» are 8, and never 3. One past all sizes stays as it is."""
+
+    def number(one: re.Match[str]) -> str:
+        worth = worked_out(Fraction(one["base"]), one["exponent"])
+        return one.group() if worth is None else str(worth)
+
+    return _WHOLE.sub(number, text)
 
 
 def aloud(text: str, language: str) -> str:

@@ -15,7 +15,7 @@ from jsonschema import Draft202012Validator, validators
 from jsonschema.protocols import Validator
 from referencing import Registry, Resource
 
-from . import answers, asking
+from . import answers, asking, powers, sequences
 from .closing import plain
 from .events import contracts_dir
 
@@ -865,7 +865,9 @@ _RUN = re.compile(r"\d+")
 # "12 500" is one number, as it is written on a board.
 _GROUPED = re.compile(r"(?<=\d)[ \u00a0\u202f](?=\d{3}(?!\d))")
 _FRACTION = re.compile(r"(\d+)\s*/\s*(\d+)")
-_OPERATION = re.compile(r"\d\s*[-−+×x*·÷:]\s*\d|\d\s+/\s+\d")
+_OPERATION = re.compile(r"\d\s*[-−+×x*·÷:^]\s*\d|\d\s+/\s+\d")
+# «5, 10, 20, 40, …»
+_IN_A_ROW = re.compile(r"(?<![\d.,/^])\d{1,9}(?:\s*[,;→]\s*(?:(?:y|and)\s+)?\d{1,9}){2,}(?![\d/^])")
 _SIGNS = str.maketrans({"×": "*", "x": "*", "·": "*", "÷": "/", ":": "/", "−": "-", " ": None})
 # An amount told without its number: "una docena" is the 12 of the exercise posed.
 _AMOUNT_TOLD = re.compile(
@@ -923,14 +925,64 @@ def _fractions(drawing: Mapping[str, Any], texts: Iterable[str]) -> set[Fraction
     return {Fraction(int(top), int(bottom)) for top, bottom in pairs if int(bottom)}
 
 
-def _written_operations(drawing: Mapping[str, Any]) -> list[str]:
+def written_operations(drawing: Mapping[str, Any]) -> list[str]:
     """The computations a written exercise asks, each as it stands."""
     lines = [str(drawing.get("title", "")), *map(str, drawing.get("lines", ()))]
     if drawing.get("kind") == "column_operation":
         lines.append(f" {drawing['operator']} ".join(drawing["operands"]))
     elif drawing.get("kind") == "long_division":
         lines.append(f"{drawing['dividend']} ÷ {drawing['divisor']}")
-    return [line for line in lines if _OPERATION.search(line)]
+    return [line for line in map(powers.written, lines) if _OPERATION.search(line)]
+
+
+def rows_up(drawing: Mapping[str, Any], language: str) -> list[list[int]]:
+    """The whole numbers that a drawing has one after another: those of a chart's bars, of a
+    row or a column of a table, and of each list that it writes."""
+    found = [
+        re.findall(r"\d+", told)
+        for text in texts_up(drawing, language)
+        for told in _IN_A_ROW.findall(text)
+    ]
+    if (kind := drawing.get("kind")) in ("bar_chart", "plot"):
+        found.append([bar.get("value") for bar in drawing.get("bars", ())])
+        found.append(drawing.get("values", ()))
+    elif kind == "table":
+        cells = drawing.get("cells", ())
+        found += [*cells, *zip(*cells, strict=False)]
+    # A cell may have a name, or the term to find.
+    rows = (
+        [worth for each in row if (worth := answers.value(str(each))) is not None] for row in found
+    )
+    return [[*map(int, row)] for row in rows if all(worth.denominator == 1 for worth in row)]
+
+
+def has_its_power(drawing: Mapping[str, Any], posed: str, language: str) -> bool:
+    """Whether a drawing may be of ``posed``, as far as its powers tell. Those two numbers,
+    «2⁸», are of no 2 rows of 8 nor of a bar of 8. 5 rows of 5 go with «5²», and so does what
+    has the power written, its product or what it comes to, or the terms that grow by it."""
+    found = powers.whole(answers.in_digits(posed, language)[0])
+    kind = drawing.get("kind")
+    if not found or kind in _GROUND or any("^" in text for text in texts_up(drawing, language)):
+        return True
+    parts = (posed, *(f"{base}^{exponent}" for base, exponent in found))
+    if any(sequences.is_of(row, part) for row in rows_up(drawing, language) for part in parts):
+        return True
+    if kind in WRITTEN:
+        asked = [line.split("=")[0] for line in written_operations(drawing)]
+        worth = {answers.value(part) for part in parts}
+        # A problem told in words may ask for it.
+        return not asked or any(
+            answers.value(line) in {None, *worth}
+            or any({*_RUN.findall(line)} == {str(base)} for base, _ in found)
+            for line in asked
+        )
+    if kind in ("dot_array", "counters"):
+        groups = [group.get("count") for group in drawing.get("groups", ())]
+        rows = [drawing.get("columns")] * drawing.get("rows", 0)
+        return any(power == 2 and [base] * base in (groups, rows) for base, power in found)
+    # A side of a figure has its square: 3² + 4², with the triangle of 3 and 4 up.
+    up = numbers_up(drawing, language) if kind not in ("bar_chart", "plot", "table") else ()
+    return any(power in (2, 3) and str(base) in up for base, power in found)
 
 
 def gives_way(
@@ -957,6 +1009,10 @@ def gives_way(
     new = numbers_in(posed, language)
     if not new:
         return False
+    if up and not has_its_power(drawing, posed, language):
+        return True
+    if any(sequences.is_of(row, posed) for row in rows_up(drawing, language)):
+        return False
     known = up | numbers_in(at_hand, language)
     if drawing.get("kind") in WRITTEN:
         if not up:
@@ -964,7 +1020,7 @@ def gives_way(
         if not (up <= new or new <= up):
             return True
         result = answers.value(posed)
-        asked = _written_operations(drawing)
+        asked = written_operations(drawing)
         return (
             result is not None
             and bool(asked)

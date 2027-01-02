@@ -1574,6 +1574,13 @@ _AS_A_POWER = re.compile(
     r"|exponents?)\b",
     re.IGNORECASE,
 )
+# «¿Cuántas veces se multiplica el 2 en 2^8?» asks for its 8, and «hay 2^3 cajas con 5 lápices
+# cada una, ¿cuántos hay?» for what it is only a part of.
+_OF_A_POWER = re.compile(
+    r"\b(?:cu[aá]nt[oa]s|many|bases?|factor(?:es|s)?|cifras?|d[ií]gitos?|digits?|signific\w+|"
+    r"quiere|means?|lee|escrib\w+|repite|writ\w+|read|repeated)\b",
+    re.IGNORECASE,
+)
 # "Un rectángulo de 8 por 2, ¿su perímetro?": that "por" tells the sides.
 _AROUND = frozenset("perimetro borde contorno perimeter border".split())
 # "Dividido entre", "multiplied by": the second word adds nothing.
@@ -1591,8 +1598,9 @@ def asked_computation(reply: str, language: str) -> str | None:
     6?"): "¿Empezamos con 23 por 14?" proposes one and asks nothing yet.
     None for anything else, a story's "how many" among them, when the reply
     goes on to give its result, when what was read is only part of what it
-    asks ("4,20 por 5", "-3 + 5"), and when it asks an operation of its own on
-    what was said before ("¿Y eso por 2?", "¿Cuántos más?")."""
+    asks ("4,20 por 5", "-3 + 5"), when it asks an operation of its own on
+    what was said before ("¿Y eso por 2?", "¿Cuántos más?"), and when it asks for
+    something else of a power than what it comes to (``_OF_A_POWER``)."""
     if "^" in (said := in_digits(reply, language)[0]):
         if _AS_A_POWER.search(said):
             return None
@@ -1639,6 +1647,8 @@ def asked_computation(reply: str, language: str) -> str | None:
             for operand in operands:
                 said.remove(operand)
             if "×" in expression and not _AROUND.isdisjoint((*earlier, *led, *asks)):
+                return None
+            if "^" in expression and _OF_A_POWER.search(sentence):
                 return None
             return None if value(expression) in (*said, *after) else expression
         if _operates(pieces) or (pieces is asks and _compares(asks)):

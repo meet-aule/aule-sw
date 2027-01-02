@@ -22,7 +22,7 @@ import re
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 from fractions import Fraction
-from itertools import combinations
+from itertools import combinations, pairwise
 from typing import Any, Literal
 
 from . import (
@@ -36,6 +36,7 @@ from . import (
     drawn_groups,
     equal_groups,
     powers,
+    sequences,
     visuals,
 )
 from .closing import SENTENCE, plain
@@ -339,6 +340,7 @@ _SEQUENCE = re.compile(
     r"(?<![\d.,/])\d+(?:/\d+)?"
     r"(?:(?:\s*,\s*(?:(?:y|and)\s+)?|\s+(?:y|and)\s+)\d+(?:/\d+)?){2,}"
 )
+_A_SEQUENCE = re.compile(r"\b(?:secuencia|sucesion|serie|patron|sequence|pattern|series)\b")
 _ASKS_A_TERM = re.compile(
     r"\b(?:siguen?|siguientes?|terminos?|viene|faltan?|posicion|lugar|next|terms?|missing|comes|"
     r"follows|position|place)\b"
@@ -471,6 +473,35 @@ def _are_others(
     return new or any(total in _numbers(plain(line), language) for line in said) or None
 
 
+def _draws_the_terms(
+    drawing: Mapping[str, Any], terms: str, sought: str | None, text: str, language: str
+) -> bool:
+    """Whether ``drawing`` is of the sequence of these ``terms``, asked for in the exercise
+    ``text``, ``sought`` being the one that code reads in it. A number in common with rows of
+    dots, a figure, a chart or another computation is there by chance. What counts the rows
+    drawn is a step of them: «5, 10, 15, ¿cuál sigue?», with 4 rows of 5."""
+    numbers = [Fraction(number) for number in re.findall(r"\d+(?:/\d+)?", terms)]
+    worth = answers.value(sought) if sought else None
+    kind = drawing.get("kind")
+    if kind in ("number_line", "rectangle", "polygon"):
+        return kind == "number_line"
+    if (drawn := drawn_groups.product(drawing)) is not None:
+        many, size = drawn
+        by_rows = {numbers[0], *(two - one for one, two in pairwise(numbers))} == {size}
+        last = numbers[-1] + size if worth is None else worth
+        return by_rows and last <= many * size and not _A_SEQUENCE.search(text)
+    rows = board.rows_up(drawing, language)
+    if kind in _CHARTS:
+        return any(row[: len(numbers)] == numbers[: len(row)] for row in rows if len(row) > 2)
+    most = amounts.up(drawing, language).draws(terms, language)
+    if any(2 * len({*row} & {*numbers}) > len(numbers) for row in rows if len(row) > 2):
+        return True
+    worked = {answers.value(line.split("=")[0]) for line in board.written_operations(drawing)}
+    if not worked - {None}:
+        return most
+    return worth in worked - {None} or (most and not worked.isdisjoint(numbers))
+
+
 def said_of(
     drawing: Mapping[str, Any], over: Sequence[tuple[bool, str]], language: str
 ) -> list[str]:
@@ -516,7 +547,8 @@ def asks_another(
     told = up.told(asked, language)
     if not numbers or _STARTS_FROM_IT.search(text):
         return False
-    groups = _told_groups(said, text, language)
+    # «2^3 cajas con 5 lápices» are 8 of them, and none of the 3 that were drawn.
+    groups = _told_groups(said, powers.as_numbers(text), language)
     if groups is not None:
         new = begins != "" or _NOW_THERE.search(text) is not None
         apart = _are_others(drawing, groups, (*since, said), language, new=new)
@@ -524,7 +556,8 @@ def asks_another(
             return apart
     if _THE_BOARD.search(text):
         return False
-    terms = _SEQUENCE.search(text) if _ASKS_A_TERM.search(text) else None
+    sought = sequences.asked(said, language)
+    terms = _SEQUENCE.search(text) if sought or _ASKS_A_TERM.search(text) else None
     but = _OF_A_FIGURE if begins == "figure" else _OF_A_SEQUENCE if terms else frozenset()
     shown = _things(visuals.text_of(dict(drawing)), but=but)
     announced = begins == "another" and len(numbers) > 1 and not told.known
@@ -532,6 +565,11 @@ def asks_another(
     if groups is not None and drawing.get("kind") in _CHARTS and shown and others:
         # A number in common with a chart of other things is there by chance.
         if isinstance(groups, equal_groups.Sides) or _things(groups.thing):
+            return True
+    if "^" in asked and others and up.digits:
+        # «2⁸ y 2 × 8» names what is drawn too.
+        by_chance = computation or not up.told(powers.as_numbers(text), language).known
+        if by_chance and not board.has_its_power(drawing, computation or text, language):
             return True
     results = amounts.results(drawing, language)
     if computation and results:
@@ -542,9 +580,9 @@ def asks_another(
         return others and not (
             again or amounts.has_any(f"{asking_it} ; {computation}", results, language)
         )
-    on_a_line = drawing.get("kind") == "number_line"
-    if terms and others and not on_a_line and not up.draws(terms[0], language):
-        return True
+    if terms and others:
+        if not _draws_the_terms(drawing, terms[0], sought, text, language):
+            return True
     if not told.new or (len(up.digits) > 1 and up.digits <= numbers) or not others:
         return False
     if begins:
@@ -921,13 +959,14 @@ def _tells_of_another(drawn: Mapping[str, Any] | None, said: str, language: str)
 def _writes_another(drawn: Mapping[str, Any], computation: str) -> bool:
     """Whether the drawing has computations written and none is the one asked,
     though they have its numbers: 7 × 6 is not 7 + 6."""
-    written = [line for line in visuals.lines_of(dict(drawn)) if _OPERATION.search(line)]
+    lines = map(powers.written, visuals.lines_of(dict(drawn)))
+    written = [line for line in lines if _OPERATION.search(line)]
     asked = answers.value(computation)
     return bool(written) and all(answers.value(line) not in (None, asked) for line in written)
 
 
 # An operation as a drawing writes it. A fraction is none: "3/4".
-_OPERATION = re.compile(r"\d\s*[-−+×x*·÷:]\s*\d|\d\s+/\s+\d")
+_OPERATION = re.compile(r"\d\s*[-−+×x*·÷:^]\s*\d|\d\s+/\s+\d")
 
 
 def _numbers(text: str, language: str) -> frozenset[str]:

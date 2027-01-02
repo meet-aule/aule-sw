@@ -146,8 +146,8 @@ def up(drawing: Mapping[str, Any], language: str) -> Up:
 # A question, or a gap in place of a number.
 _TO_FIND = re.compile(r"[?¿_□▢☐…]|\.{3}")
 _A_PRICE = re.compile(r"(?:\bs/|\$)\s*(?=\d)")
-_OPERATION = re.compile(r"\d\s*[-−+×x*·÷:]\s*\d|\d\s+/\s+\d")
-_AT_THE_END = re.compile(r"\d[\d\s.,/()+×x*·÷:−-]*$")
+_OPERATION = re.compile(r"\d\s*[-−+×x*·÷:^]\s*\d|\d\s+/\s+\d")
+_AT_THE_END = re.compile(r"\d[\d\s.,/()+×x*·÷:^−-]*$")
 _AT_THE_START = re.compile(r"\s*(\d+(?:[.,/]\d+)?)(?![\d\s]*[-−+×x*·÷:/]\s*\d)")
 
 
