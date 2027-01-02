@@ -1955,6 +1955,118 @@ def _goes_on_adding(numbers: Sequence[int], product: tuple[int, int]) -> bool:
     return len(added) > 1 and groups and list(numbers[at:]) in ([], [so_far])
 
 
+@dataclass(frozen=True)
+class Written:
+    """What a turn writes of the product asked (``equal_groups``) with no result to verify,
+    or beside it: one of its numbers added again and again, «5 + 5 + 5» for 3 × 5, or the
+    multiplication itself, «14 × 2» for 2 rows of 14 (``times``). ``comes_to`` is what it is."""
+
+    shown: str
+    product: tuple[int, int]
+    comes_to: int
+    times: bool = False
+
+    @property
+    def worth(self) -> int:
+        return self.product[0] * self.product[1]
+
+    @property
+    def right(self) -> bool:
+        return self.comes_to == self.worth
+
+
+# What asks for a reason, or leaves the sum half said: «5 + 5 + 5 y así», «5 más 5 más».
+_NOT_ALL_OF_IT = re.compile(
+    r"\b(?:por que|why|how|como|y asi|and so|etc\w*)\b|\b(?:mas|plus|por|times)\W*$"
+)
+
+
+def written(
+    words: str, product: tuple[int, int], asked: str, language: str, *, times: bool
+) -> Written | None:
+    """What a turn writes of the ``product`` that the tutor ``asked``: with ``times``, asked for
+    it, the multiplication, in either order; if not, a sum of one of its two numbers. None for
+    anything else, with any doubt, and when the result they give is not that of what they
+    write, which is verified as any other (``check``)."""
+    found = _writes_only(words, asked, language)
+    if found is None or found[0].value is None:
+        return None
+    operation, results = found
+    numbers = re.findall(r"\d+", operation.key)
+    sign = "*" if times else "+"
+    if (
+        {*re.findall(r"\D", operation.key)} != {sign}
+        or any(result.value != operation.value for result in results)
+        or (sorted(map(int, numbers)) != sorted(product) if times else len({*numbers}) != 1)
+        or int(numbers[0]) not in product
+    ):
+        return None
+    return Written(operation.shown, tuple(product), int(operation.value), times)
+
+
+def _writes_only(words: str, asked: str, language: str) -> tuple[_Item, list[_Item]] | None:
+    """The one operation that a turn writes and the result it gives, when it says nothing
+    else, doubts it no more than «creo que» does, and does not leave it half written."""
+    said = answers.in_digits(words, language)[0]
+    read = _read(equal_groups.without_doubts(plain(said)), language)
+    operations = [item for item in read.items if item.operation]
+    text = read.text
+    if len(operations) != 1 or read.items[0] is not operations[0]:
+        return None
+    ends = said[len(said.rstrip(" .…,;!¡?¿+*×\n")) :]
+    known = {stem(word) for word in re.findall(r"[a-z]+", plain(asked))}
+    beside = _outside(text, read.items)
+    if (
+        ".." in ends
+        or not {*"…+*×"}.isdisjoint(ends)
+        or re.search(r"[+*×/−-]", beside)
+        or _NOT_ALL_OF_IT.search(beside)
+        or equal_groups.of_others(beside)
+        or equal_groups.takes_back(beside)
+        or equal_groups.still_counting(beside)
+        or not all(
+            word in _WRITES_IT or stem(word) in known for word in re.findall(r"[a-z]+", beside)
+        )
+    ):
+        return None
+    return operations[0], [item for item in read.items if not item.operation]
+
+
+def told_written(what: Written) -> str:
+    """What the model reads of what the turn writes: never what it comes to, which they
+    have not said."""
+    product = f"{what.product[0]} × {what.product[1]}"
+    if what.times:
+        return (
+            f"Verified in code, exactly. Right: {what.shown} is a right multiplication for what "
+            "you asked, in either order. Tell them now that it is right: there is nothing to "
+            "correct in it."
+        )
+    if what.right:
+        return (
+            f"Verified in code, exactly. Right: {what.shown} comes to what you asked, {product}. "
+            "Tell them now that it is the right sum. They have not said its result: do not say it."
+        )
+    short = what.comes_to < what.worth
+    return (
+        f"Verified in code, exactly. {'Not all of it yet' if short else 'Wrong'}: {what.shown} "
+        f"does not come to what you asked, {product}. Never say that it does. Have them look at "
+        "how many times they have to add it, without saying the result."
+    )
+
+
+def as_written(checked: Checked, what: Written) -> Checked:
+    """The right sums of a turn, ``checked``, when they are only what it writes of the product
+    asked and its result: they answer it, or come to more than it does."""
+    if not checked.right or what.comes_to < what.worth or (checked.direct and what.right):
+        return checked
+    if what.right:
+        return replace(checked, direct=True, awaited=checked.facts[-1:], aside="")
+    shown = f"{what.product[0]} × {what.product[1]}"
+    aside = f"the sum is right, and its result, {what.comes_to}, is not what {shown} is"
+    return replace(checked, direct=False, awaited=(), aside=checked.aside or aside)
+
+
 def leaves_the_total(checked: Checked) -> bool:
     """Whether what ``checked`` a turn leaves the total of some groups to be read in it: it
     found nothing, or only right sums and then another number given for the answer."""
@@ -2402,6 +2514,8 @@ class Slip:
     # Whether no right result of theirs is of the same operation: «tu suma» can
     # only be this one.
     only: bool = True
+    # Whether it is a sum that they gave as the answer with no result: «tu suma» is it.
+    adds: bool = False
 
     @property
     def numbers(self) -> set[Fraction]:
@@ -2424,6 +2538,7 @@ def slips(
     (``total_of_groups``), but for a question of their ``exam``."""
     held: list[Slip] = []
     product: tuple[int, int] | None = None
+    groups: tuple[int, int] | None = None
     asked, just_asked = "", list[str]()
     theirs: list[str] = []
     tutors: list[str] = []
@@ -2438,6 +2553,8 @@ def slips(
         if just_asked:
             asked, just_asked = "\n".join(just_asked), []
             product = equal_groups.asked_still(asked, product, language)
+            groups = equal_groups.asked_still(asked, groups, language)
+            groups = product or groups or equal_groups.as_of_each(asked, language)
         held = [replace(one, now=_says_it_again(one, words, asked, language)) for one in held]
         checked = Checked()
         if numbers:
@@ -2454,6 +2571,11 @@ def slips(
         right = [fact for fact in checked.facts if fact.right]
         results = {answers.value(fact.said) for fact in right}
         kinds = {_kind(fact.expression) for fact in right}
+        adds = None
+        if groups is not None and numbers and not exam:
+            adds = written(words, groups, asked, language, times=False)
+        if adds is not None and adds.right:
+            results.add(Fraction(adds.worth))
         known = numbers_said(tutors, language)
         for fact in (*checked.facts, *checked.unsure):
             if not fact.right:
@@ -2479,6 +2601,13 @@ def slips(
             if another:
                 shown = f"{product[0]} × {product[1]}"
                 held.append(Slip(shown, another, known=answers.value(another) in known))
+        # «12 más 12 son 24» is a right step of 3 boxes of 12.
+        step = adds is not None and bool(checked.facts) and adds.comes_to < adds.worth
+        if adds is not None and not (adds.right or step) and groups is not None:
+            shown, came_to = f"{groups[0]} × {groups[1]}", str(adds.comes_to)
+            held = [one for one in held if (one.expression, one.said) != (shown, came_to)]
+            told = Fraction(adds.comes_to) in known
+            held.append(Slip(shown, came_to, known=told, adds=not checked.facts))
         theirs.append(words)
     return tuple(held)
 
@@ -2884,6 +3013,21 @@ def _below_zero(text: str, number: _Item) -> bool:
     return bool(_A_MINUS.search(text[: number.start]) or _BELOW_ZERO.match(text, number.end))
 
 
+# «Esa suma repetida sí llega al total», "that does get you to the total".
+_REACHES_IT = re.compile(
+    r"\b(?:lleg(?:a|an|as|aste)|alcanza|da)\s+(?:exactamente\s+|justo\s+)?(?:al|el)\s+total\b|"
+    r"\b(?:comes?|adds?\s+up|gets?(?:\s+(?:you|us))?|got|reach(?:es|ed)?)\s+(?:exactly\s+)?"
+    r"(?:to\s+)?the\s+total\b",
+    re.IGNORECASE,
+)
+_IF_IT_DOES = re.compile(
+    r"\b(?:no|not|nunca|tampoco|si|if|cuando|when|hasta|until|para|que|cu[aá]nt[oa]s?|how|whether|"
+    r"ver|see|check)\b|n['’]t\b|\bto\s+(?:get|reach|come|add)\b",
+    re.IGNORECASE,
+)
+_A_SUM = re.compile(r"\b(?:sumas?|sumaste|sums?|addition|added)\b", re.IGNORECASE)
+
+
 def _approved_in(part: str, slip: Slip, language: str) -> bool:
     if _NOT_SAID_SO.search(part) or _ALMOST.search(part) or _DENIES.search(part):
         return False
@@ -2895,6 +3039,10 @@ def _approved_in(part: str, slip: Slip, language: str) -> bool:
             return sound or _TOLD_BACK.search(part) is None
     if equal_groups.says(read.text, slip.expression, slip.said):
         return True
+    if slip.now and _REACHES_IT.search(part) and not _IF_IT_DOES.search(part):
+        return not any(item.operation and item.value == worth for item in read.items)
+    if slip.now and slip.adds and sound and _A_SUM.search(part) and not read.items:
+        return not (_A_REQUEST.search(part) or _goes_back(part))
     kind = _kind(slip.expression)
     others = [other for sign, other in _ITS_WORDS.items() if sign != kind] if kind else []
     if (
@@ -2983,6 +3131,13 @@ _BESIDE_A_RESULT = frozenset(
     "altogether um ok "
     # «24 fichas y la multiplicación es 3 x 8».
     "multiplicacion operacion cuenta suma resta division multiplication operation".split()
+)
+# What they may say beside what they write: that it is so, and that they wrote it.
+_WRITES_IT = (
+    _ONLY_ADDS_UP
+    | _BESIDE_A_RESULT
+    | frozenset("lo la una escribo escribi escribiria puse pondria hice sume con veces".split())
+    | frozenset("i d write wrote would be with as added did".split())
 )
 # Those that give it, and those that go on after it: «son 9 y luego…».
 _GIVES_A_RESULT = frozenset(

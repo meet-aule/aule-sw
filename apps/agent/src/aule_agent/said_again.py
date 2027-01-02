@@ -15,9 +15,9 @@ Pure: no IO, and nothing here logs.
 import re
 from collections.abc import Iterable
 
-from . import claims
+from . import answers, claims
 from .closing import SENTENCE, plain
-from .next_step import asks_for_something
+from .next_step import asks_for_something, takes_the_offer
 
 # «Me gusta cómo piensas»: too short to be noticed.
 FEW_WORDS = 5
@@ -33,7 +33,10 @@ _THE_SAME = re.compile(
 _AGAIN = re.compile(
     r"\b(?:repi[dt]\w*|repet\w*|repeat|otra vez|de nuevo|again|once more|como dijiste"
     r"|que (?:dijiste|dices)|what did you say|(?:no|didn t) (?:te |lo )?(?:escuch|oi|oy|hear)\w*"
-    r"|perdon|pardon|sorry|mande)\b"
+    r"|perdon|pardon|sorry|mande"
+    # Or the question itself, which they may not have in sight.
+    r"|(?:cual|que) (?:es|era|dice|decia) (?:la|mi|esa) pregunta|no (?:la )?(?:veo|leo)|leem\w+"
+    r"|what (?:is|was|s) the question|read it|can t (?:see|read) (?:it|the question))\b"
     r"|^\W*(?:que|como|what|eh|ah)\W*$"
 )
 
@@ -46,10 +49,19 @@ def _told(lines: Iterable[str]) -> set[str]:
     return {_bare(sentence) for line in lines for sentence in SENTENCE.findall(line)}
 
 
-def asks_to_hear_it(heard: str) -> bool:
-    """Whether the student wants to hear the same again."""
+def asks_to_hear_it(heard: str, line: str = "") -> bool:
+    """Whether the student wants to hear the same again, or says yes to the tutor's ``line``
+    that offers it: «¿Te lo repito?»."""
     said = plain(heard).replace("’", " ").replace("'", " ")
-    return _AGAIN.search(said) is not None and _THE_SAME.search(said) is None
+    if _AGAIN.search(said) is not None and _THE_SAME.search(said) is None:
+        return True
+    offers = [one for one in SENTENCE.findall(line) if "?" in one][-1:]
+    return any(_AGAIN.search(plain(one)) for one in offers) and takes_the_offer(heard, line)
+
+
+def _gives(sentence: str, language: str) -> bool:
+    """Whether it has the numbers of what is asked after it, in digits or in words."""
+    return _GIVES.search(_bare(answers.in_digits(sentence, language)[0])) is not None
 
 
 def without(reply: str, before: Iterable[str], language: str) -> str:
@@ -65,7 +77,7 @@ def without(reply: str, before: Iterable[str], language: str) -> str:
             said not in told
             or len(said.split()) <= FEW_WORDS
             or asks_for_something(sentence)
-            or (at < last and _GIVES.search(said) is not None)
+            or (at < last and _gives(sentence, language))
             or claims.tells(sentence, "", language)
         )
 

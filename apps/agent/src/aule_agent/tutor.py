@@ -108,7 +108,7 @@ from .providers import (
     Prompt,
 )
 from .replies import ADULT_HELP_SEQUENCE, ANSWERABLE, CARING, MEANWHILE, REPLIES, reply
-from .review import SETTLED, SOLVED, WHAT_NOW, Passed, Review, is_lost
+from .review import NOT_THAT_ONE, SETTLED, SOLVED, WHAT_NOW, Passed, Review, is_lost
 from .safety import AFTER_A_CARING_LINE, MAX_TUTOR_LINE_CHARS, Gates
 from .script import Awaits, Engine, Line, Reply, Reviewed
 from .timing import Timing
@@ -477,9 +477,14 @@ class _Turn:
     written_rectangle: tuple[int, int, str] | None = None
     # Whether the screen was told this turn's answer was found right: once a turn.
     right_told: bool = False
+    # Whether all they read off the chart up, or wrote of the groups asked, was right, which
+    # the screen does not mark.
+    read_right: bool = False
     # What the student answered, once code found it right and until a reply says
     # so (``Tutor._says_it_is_right``); None when there is nothing to say.
     to_tell: str | None = None
+    # What they write of the equal groups asked, with no result to verify (``claims.written``).
+    written: claims.Written | None = None
     # Or that it is not right yet: once a turn too, and never after a right one.
     not_yet_told: bool = False
     # The result in it that the platform found wrong, as those that code works out.
@@ -2208,7 +2213,8 @@ class Tutor(Agent):
         just answered is right, or, with only a mistake said for them to
         correct, what is. "" when nothing is due."""
         review = turn.review
-        if turn.answered_right or (review and (review.right or review.news == "reached")):
+        right = turn.answered_right or turn.read_right
+        if right or (review and (review.right or review.news == "reached")):
             return SOLVED[self._language]
         return (review.owes if review is not None else "") or turn.counted
 
@@ -2410,14 +2416,15 @@ class Tutor(Agent):
             return self._way_out(turn)
         if line := self._goes_on_in_the_exam(turn):
             return line
-        goes_on = turn.goes_on or turn.refused or turn.has_chosen
+        goes_on = turn.goes_on or turn.refused or turn.has_chosen or self._due_of_the_exam(turn)
         return self._goes_on_line(turn) if goes_on else reply("declined", self._language)
 
     def _goes_on_in_the_exam(self, turn: _Turn) -> str:
         """The same over the exam, while something of it is due: what is right, after only
-        the mistake was said, or the line that goes on with the question. What answers
-        «¿En qué te ayudo?» is not read as an answer to it (``Review.heard``), so a model
-        that only said goodbye kept them there, and the same was said without end."""
+        the mistake was said, or the line that goes on with the question, after that they
+        are right when they are. What answers «¿En qué te ayudo?» is not read as an answer
+        to it (``Review.heard``), so a model that only said goodbye kept them there, and the
+        same was said without end."""
         review = turn.review
         if review is None or turn.leaving or turn.may_stop or self._closing(self.chat_ctx):
             return ""
@@ -2433,15 +2440,18 @@ class Tutor(Agent):
         at, number = after
         before = self._last_line()
         turn.then = next_step.line("", turn.heard, at, self._language, before=before, number=number)
-        return turn.then
+        return f"{self._due_of_the_exam(turn)} {turn.then}".strip() if turn.then else ""
 
     def _goes_on_anew(self, turn: _Turn) -> str:
         """What code says to who is stuck at the exam's question when the model has nothing
-        new for them (``Review.stuck``). "" when they are not, or were just right."""
+        new for them (``Review.anew``). "" when they are not, or were just right, or have
+        said yes to what the tutor offered them, which is no time to offer something else."""
         review = turn.review
-        if review is None or not review.needs_news or turn.answered_right:
+        if review is None or not review.needs_news or review.takes_offer:
             return ""
-        turn.follows, line = review.stuck()
+        if turn.answered_right or turn.read_right:
+            return ""
+        turn.follows, line = review.anew()
         return line
 
     def _answers_the_work(self, turn: _Turn) -> bool:
@@ -2697,6 +2707,8 @@ class Tutor(Agent):
         if turn.review is None:
             return
         since = self._said_since_the_student()
+        if turn.review.answers_another and not self._is_of_the_exam(turn):
+            return
         now = turn.review.verified(turn.verified.facts, since, self._language)
         if now.news == "aside" or now.torn:
             turn.verified = replace(turn.verified, direct=False, awaited=())
@@ -2715,7 +2727,8 @@ class Tutor(Agent):
         self, turn: _Turn, said: str, drawn: Mapping[str, object] | None = None
     ) -> str:
         """The note that holds the tutor to the exam's question when it puts a
-        later one by itself (``Review.skips_ahead``), "" when it does not.
+        later one by itself, or goes back to one they left (``Review.skips_ahead``),
+        "" when it does not.
         Once a turn, unless this turn gave the right answer: code may not have
         read that they were done with this one."""
         review = turn.review
@@ -2728,6 +2741,9 @@ class Tutor(Agent):
         turn.held_to_it = True
         # That it happened only: never the question nor what was said.
         logger.info("the tutor skipped ahead in the exam", extra={"drawn": drawn is not None})
+        behind = review.goes_to_one_left(said, self._language)
+        if behind and review.reached and review.news != "reached":
+            return NOT_THAT_ONE
         return review.go_on
 
     def _is_of_the_exam(self, turn: _Turn) -> bool:
@@ -2736,9 +2752,27 @@ class Tutor(Agent):
         to its end: what the tutor asks of its own, in it or once it is over, is judged as
         in any other. Asked once a turn and kept: an answer found right takes the exam to
         its next question (``_solved_in_the_exam``), which waits from then on and is not
-        what they answered."""
+        what they answered. Nor is, over a question still open, the right answer to what
+        the tutor made up or asks of a drawing of its own (``Review.answers_another``): any
+        other may be the exam's, and nothing is told of it. Never raises: in doubt it is."""
         if turn.of_the_exam is None:
-            turn.of_the_exam = turn.review is not None and turn.review.being_answered
+            review = turn.review
+            turn.of_the_exam = review is not None and review.being_answered
+            if turn.of_the_exam and review is not None and review.answers_another:
+                words, right = turn.heard if turn.meant is None else turn.meant, False
+                try:
+                    # Read as the tutor's own, to know whether it is right.
+                    turn.of_the_exam = False
+                    if review.over_its_own:
+                        found, _, written = self._read_by_code(turn, words)
+                        right = found.right and found.direct
+                        if not found.facts:
+                            right = written is not None and written.right
+                    else:
+                        right = bool(self._right_of_its_own(turn, words).facts)
+                except Exception as error:
+                    logger.warning("turn not read", extra={"error": type(error).__name__})
+                turn.of_the_exam = not right
         return turn.of_the_exam
 
     def _asks_of_the_exam(self, said: str) -> bool:
@@ -3956,8 +3990,10 @@ class Tutor(Agent):
         probe = self._checker.exercise and self._checker.exercise.probe
         free = self._engine is None and not probe and not turn.board_reply
         exam = turn.review is not None and not turn.review.done
-        # While the exam's question waits a bar may be its answer, and the exam reads it.
-        if free and not (exam and self._is_of_the_exam(turn)):
+        # While the exam's question waits a bar may be its answer, and the exam reads it. Of a
+        # chart of the tutor's own one read right is told.
+        of_it = exam and (self._is_of_the_exam(turn) or turn.review.answers_another)
+        if free and not (of_it and not turn.review.over_its_own):
             if checked := await self._reads_the_bars(turn, words):
                 return checked
         # Nor over an exam, until it is done: the fixed line that answers a problem of
@@ -4075,40 +4111,12 @@ class Tutor(Agent):
                     if turn.left_behind is not None:
                         # Another exercise may well come to the same.
                         posed = None
-                    theirs, tutors = ([], []) if answers_a_line else self._work_at_hand()
-                    # With nothing open, a number alone may answer a question
-                    # that named none: only the reply can prove it right.
-                    alone = exercise is None and not answers_a_line
-                    verified = step
-                    if not step.facts and (exercise is None or (off_it and not brought)):
-                        verified = self._asked_of_a_bar(turn, words)
-                    # Their answer to what was asked aloud, when code cannot judge it.
-                    another = verified.last if not verified.facts else ""
-                    if not verified.facts:
-                        verified = claims.check(
-                            words,
-                            theirs,
-                            tutors,
-                            self._language,
-                            leave=posed,
-                            last="" if answers_a_line else self._said_since_the_student("\n"),
-                            asked=self._said_since_the_student(shown=False) if alone else None,
-                            since=None if answers_a_line else self._asked_since(),
-                        )
-                    if (claims.leaves_the_total(verified) and not another) and (
-                        exercise is None or (off_it and not brought)
-                    ):
-                        total = self._total_of_groups(turn, words)
-                        if total.facts or not verified.facts:
-                            verified, another = total if total.facts else verified, total.last
-                    verified = _said_exactly(verified, words, self._language)
-                    if answers_a_line:
-                        # What was asked is not at hand either: a right sum
-                        # may be a wrong answer to it.
-                        verified = replace(verified, direct=False, awaited=())
-                    else:
-                        verified = self._held_to_the_question(turn, verified, words)
+                    verified, another, turn.written = self._read_by_code(
+                        turn, words, exercise, posed, off_it=off_it, step=step
+                    )
                     turn.verified = verified
+                    if not verified.facts and turn.written is not None:
+                        return await self._told_written(turn, heard, turn.written)
                     if not verified.facts:
                         if not another:
                             return []
@@ -4146,7 +4154,10 @@ class Tutor(Agent):
                     said = heard[: answers.MAX_SAID_CHARS]
                     told = self._beside_the_exercise(turn, words, exercise)
                     if not told:
-                        return []
+                        turn.written = self._written_of_the_groups(turn, words)
+                        if turn.written is None:
+                            return []
+                        return await self._told_written(turn, heard, turn.written)
                 else:
                     return []
             # Saved even when a newer turn has begun since: the checker heard it.
@@ -4165,6 +4176,61 @@ class Tutor(Agent):
         """What the tutor told last in ``said``, all the conversation, and the product
         it asks, None for anything else (``equal_groups.last_asked``)."""
         return equal_groups.last_asked(_before_their_turn(said), self._language)
+
+    def _read_by_code(
+        self,
+        turn: _Turn,
+        words: str,
+        exercise: OpenExercise | None = None,
+        posed: str | None = None,
+        *,
+        off_it: bool = False,
+        step: claims.Checked | None = None,
+    ) -> tuple[claims.Checked, str, claims.Written | None]:
+        """What code finds in ``words`` that no open exercise judges: what it verified, from
+        the ``step`` already read of it, the answer that it cannot judge, and what they
+        write of some groups. ``posed`` is the exercise's own sum, left to the platform, and
+        ``off_it`` a turn that answers something else."""
+        answers_a_line = turn.after_a_stop or self._after_a_fixed_line()
+        its_own = exercise is None or (off_it and not exercise.brought)
+        theirs, tutors = ([], []) if answers_a_line else self._work_at_hand()
+        # With nothing open, a number alone may answer a question
+        # that named none: only the reply can prove it right.
+        alone = exercise is None and not answers_a_line
+        verified = claims.Checked() if step is None else step
+        if not verified.facts and its_own:
+            verified = self._asked_of_a_bar(turn, words)
+        # Their answer to what was asked aloud, when code cannot judge it.
+        another = verified.last if not verified.facts else ""
+        if not verified.facts:
+            verified = claims.check(
+                words,
+                theirs,
+                tutors,
+                self._language,
+                leave=posed,
+                last="" if answers_a_line else self._said_since_the_student("\n"),
+                asked=self._said_since_the_student(shown=False) if alone else None,
+                since=None if answers_a_line else self._asked_since(),
+            )
+        if claims.leaves_the_total(verified) and not another and its_own:
+            total = self._total_of_groups(turn, words)
+            if total.facts or not verified.facts:
+                verified, another = total if total.facts else verified, total.last
+        verified = _said_exactly(verified, words, self._language)
+        if answers_a_line:
+            # What was asked is not at hand either: a right sum
+            # may be a wrong answer to it.
+            return replace(verified, direct=False, awaited=()), another, None
+        verified = self._held_to_the_question(turn, verified, words)
+        written = self._written_of_the_groups(turn, words)
+        if written is not None:
+            verified = claims.as_written(verified, written)
+        # What they write of the groups has its verdict there, and only that.
+        elif its_own and not self._is_of_the_exam(turn):
+            own = self._right_of_its_own(turn, words, verified)
+            verified, another = (own, "") if own.facts else (verified, another)
+        return verified, another, written
 
     def _total_of_groups(self, turn: _Turn, words: str) -> claims.Checked:
         """The student's answer to how many there are in the equal groups that the
@@ -4190,6 +4256,92 @@ class Tutor(Agent):
         ):
             return claims.Checked()
         return total(words, product, told, self._language)
+
+    def _right_of_its_own(
+        self, turn: _Turn, words: str, verified: claims.Checked | None = None
+    ) -> claims.Checked:
+        """The right answer in ``words`` to the problem that the tutor told last, which
+        nothing else judges, ``verified`` being what they state in it: so many groups when
+        nobody says that each has as many (``equal_groups.as_of_each``) and, over the
+        exam or with an exercise open, two prices or a mean. Over a question of the exam
+        still open, groups told in any way. Nothing for any other answer: what it is, is
+        for the model to say."""
+        exercise = self._checker.exercise if self._checker is not None else None
+        over_it = turn.review is not None and turn.review.answers_another
+        if verified is None:
+            # Right by themselves, and not yet as the answer to what was asked.
+            stated = claims.check(words, [], [], self._language)
+            verified = replace(stated, direct=False, awaited=())
+        if (
+            (exercise is not None and exercise.probe)
+            or verified.direct
+            or not all(fact.right for fact in verified.facts)
+        ):
+            return claims.Checked()
+        said = [
+            (item.role == "user", item.text_content or "")
+            for item in self.chat_ctx.items
+            if item.type == "message" and item.role in ("user", "assistant")
+        ]
+        found = claims.Checked()
+        told, product = equal_groups.last_asked(_before_their_turn(said), self._language, each=True)
+        if product is not None:
+            if over_it or self._product_asked(said)[1] is None:
+                found = claims.total_after_all(words, product, told, self._language)
+                if not found.facts:
+                    found = claims.of_a_product(verified, words, told, product, self._language)
+        elif (over_it or exercise is not None) and not verified.facts:
+            asked = self._said_since_the_student(shown=False)
+            sums = (reader.asked(asked, self._language) for reader in (prices, means))
+            if sought := next(filter(None, sums), None):
+                reading = answers.to_check(words, sought, self._language, asked, asked)
+                if reading.kind == "answer" and reading.said is not None:
+                    given = answers.in_digits(reading.said, self._language)[0]
+                    found = claims.answered(given, sought)
+        found = _said_exactly(found, words, self._language)
+        return found if found.right and found.direct else claims.Checked()
+
+    def _written_of_the_groups(self, turn: _Turn, words: str) -> claims.Written | None:
+        """What the student writes of the equal groups that the tutor asked aloud: the
+        multiplication that it asked for, in either order, or one of the two numbers added
+        again and again (``claims.written``). Told nothing, the model said that 5 added
+        twelve times came to 3 boxes of 5, and «casi» of a right 14 × 2. Not of a question
+        of the exam or that finds the level, nor a sum for the exercise open."""
+        if turn.after_a_stop or self._after_a_fixed_line() or self._is_of_the_exam(turn):
+            return None
+        exercise = self._checker.exercise if self._checker is not None else None
+        if exercise is not None and exercise.probe:
+            return None
+        said = _before_their_turn(
+            [
+                (item.role == "user", item.text_content or "")
+                for item in self.chat_ctx.items
+                if item.type == "message" and item.role in ("user", "assistant")
+            ]
+        )
+        drawn = drawn_groups.product(self._up(turn)[1])
+        if asks := equal_groups.to_write(said, drawn, self._language):
+            return claims.written(words, asks[1], asks[0], self._language, times=True)
+        told, product = equal_groups.last_asked(said, self._language, each=True)
+        if product is None or (
+            exercise is not None
+            and turn.left_behind is None
+            and answers.value(exercise.expression) == product[0] * product[1]
+        ):
+            return None
+        return claims.written(words, product, told, self._language, times=False)
+
+    async def _told_written(
+        self, turn: _Turn, heard: str, what: claims.Written
+    ) -> list[llm.ChatItem]:
+        """Tells the model of what the turn writes, which is no result: the platform is
+        told nothing of it, and a right one is to be said right (``_says_it_is_right``)."""
+        if what.right:
+            turn.to_tell, turn.read_right = "", True
+        # That it was read only: never the words, the operation or the verdict.
+        logger.info("what they write of equal groups was checked")
+        said = heard[: answers.MAX_SAID_CHARS]
+        return await self._kept_check(said, claims.told_written(what) + turn.heard_wrong)
 
     def _held_to_the_question(
         self, turn: _Turn, verified: claims.Checked, words: str
@@ -4303,15 +4455,21 @@ class Tutor(Agent):
         opened = self._checker is not None and self._checker.exercise is not None
         if not read or (opened and any(len(one.bars) > 1 for one in read)):
             return ""
-        if not all(one.right for one in read) and self._total_of_bars(turn, words).facts:
+        right = all(one.right for one in read)
+        its_own = turn.review is not None and turn.review.over_its_own
+        if its_own and not right:
+            # It may answer the exam's question, which waits.
+            return ""
+        if not right and self._total_of_bars(turn, words).facts:
             # «El Equipo Sol juntó 20», of the days asked for and not of them all.
             return ""
         asked_it = bars.asks_for(asked, read, drawn, self._language, earlier=earlier)
         turn.misread = granted.misread(
             words, read, drawn, self._language, asked, asked=that is not None or asked_it
         )
-        if all(one.right for one in read):
-            turn.to_tell = read[-1].said
+        if right:
+            turn.to_tell, turn.read_right = read[-1].said, True
+            turn.of_the_exam = False if its_own else turn.of_the_exam
         # Counts only: never the words, the bars or their numbers.
         logger.info(
             "bars read by the student",
@@ -5313,9 +5471,14 @@ class Tutor(Agent):
             return
         if turn is not None:
             turn.right_told = True
-            if turn.review is not None and turn.review.missed and not turn.review.misses:
+            review = turn.review
+            if (
+                review
+                and (review.missed or review.stayed)
+                and not (review.misses or review.answers_another)
+            ):
                 # A right step of the exam's question: they are not stuck at it.
-                self._moves_the_review(turn, turn.review.has_a_step())
+                self._moves_the_review(turn, review.has_a_step())
         try:
             async with asyncio.timeout(RIGHT_SEND_SECONDS):
                 await self._right(right_answer.message(light=light))
@@ -7387,14 +7550,19 @@ class Tutor(Agent):
 
     def _without_what_it_said(self, turn: _Turn, said: str) -> str:
         """The reply without the sentences that the tutor said in its last one
-        (``said_again``), unless they ask to hear it again or whether they are right. With
+        (``said_again``), unless they ask to hear it again or whether they are right, or told
+        of something else: what is taken up again after that is no repetition. With
         nothing else in it the reply is asked again once, and so is one to who is stuck at
         the exam's question (``Review.needs_news``) with nothing that they have not heard,
         whatever it asks. "" when nothing is left of it, or nothing new for who is stuck."""
-        drilling = self._drill is not None and self._drill.open
-        if drilling or self._drew or turn.asks_if_right or said_again.asks_to_hear_it(turn.heard):
+        drilling, last = self._drill is not None and self._drill.open, self._last_line()
+        if drilling or self._drew or turn.asks_if_right or turn.tells_their_day:
             return said
-        before = (self._last_line(), turn.left_out_before)
+        if said_again.asks_to_hear_it(turn.heard, last) or next_step.not_now(
+            turn.heard, self._language
+        ):
+            return said
+        before = (last, turn.left_out_before)
         kept = said_again.without(said, before, self._language)
         stuck = turn.review is not None and turn.review.needs_news
         if stuck:
@@ -7527,13 +7695,17 @@ class Tutor(Agent):
             raise AskAgain(SAY_IT_IS_RIGHT)
         turn.to_tell = None
         if claims.refuses(said):
-            return SETTLED[self._language]
+            # What they write with no result is right, and no answer yet.
+            unfinished = turn.written is not None and not turn.verified.facts
+            return (SOLVED if unfinished else SETTLED)[self._language]
         return f"{SOLVED[self._language]} {said}"
 
     def _all_right(self, turn: _Turn) -> bool:
         """Whether no number of the turn beside the one found right may be wrong: all were
         verified, or it is the only one, counted up to or not."""
         if turn.verified.right or claims.check(turn.words, [], [], self._language).right:
+            return True
+        if turn.written is not None and turn.written.right:
             return True
         right = claims.numbers_said([turn.to_tell or ""], self._language)
         numbers = claims.numbers_said([turn.words], self._language)

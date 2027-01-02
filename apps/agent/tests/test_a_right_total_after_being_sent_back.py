@@ -8,7 +8,13 @@ from test_backing import conversation
 from test_checks import calls_in, spoken
 from test_own_arithmetic import told_in, tutor_with
 from test_tutor import ScriptedChecker, Session
-from test_what_answers_the_exam import ITS_OWN, THE_EXAMS, asked_over_the_chart
+from test_what_answers_the_exam import (
+    ITS_OWN,
+    OVER_ITS_OWN,
+    THE_EXAMS,
+    asked_over_the_chart,
+    with_its_chart,
+)
 
 from aule_agent.tutor import OpenExercise
 
@@ -178,9 +184,16 @@ async def over_an_exam(where):
 
 @pytest.mark.parametrize("where", THE_EXAMS.values(), ids=THE_EXAMS.keys())
 async def test_over_an_exam_its_own_questions_are_not_read_so(where):
-    tutor, _ = await over_an_exam(where)
+    tutor, _ = await over_an_exam(with_its_chart(where))
 
     assert tutor._turn.verified.facts == () and tutor._turn.reported == ()
+
+
+@pytest.mark.parametrize("where", OVER_ITS_OWN)
+async def test_but_over_a_chart_of_the_tutors_own_the_right_total_is_told(where):
+    tutor, turn_ctx = await over_an_exam(THE_EXAMS[where])
+
+    assert told_in(turn_ctx).count("Right: 3 × 4 = 12.") == 1 and not tutor._review.reached
 
 
 @pytest.mark.parametrize("where", ITS_OWN.values(), ids=ITS_OWN.keys())

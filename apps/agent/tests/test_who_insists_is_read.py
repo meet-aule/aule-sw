@@ -8,11 +8,14 @@ from dataclasses import replace
 
 import pytest
 from test_a_reply_goes_on import after, talking
+from test_a_right_answer_is_told_before_going_on import over_an_exam
 from test_a_way_out_for_who_is_stuck import (
+    BACK_TO_IT,
     GREATER,
     HINT,
     HINTED,
     LEAVES,
+    LIKE_IT,
     OFFER,
     OFFER_NOW,
     SAME,
@@ -21,13 +24,21 @@ from test_a_way_out_for_who_is_stuck import (
 from test_backing import Model, conversation, step, words
 from test_checks import spoken
 from test_depiction import choices_of
-from test_review import CAKE, replying
+from test_review import BOXES, CAKE, replying
+from test_the_tutors_own_chart_in_an_exam import IN_ALL, SPORTS, VOTES
 from test_tutor import Session
 from test_written import NEXT_ONE, no_wait  # noqa: F401
 
 from aule_agent import said_again
 from aule_agent.next_step import LINES
-from aule_agent.review import OFFER_AGAIN_AFTER, Question, Review
+from aule_agent.review import (
+    NOT_THAT_ONE,
+    OFFER_AGAIN_AFTER,
+    SOLVED,
+    THEY_SAID_YES,
+    Question,
+    Review,
+)
 from aule_agent.tutor import BRINGS, SAY_IT_ANEW
 from aule_agent.written import IN_PARTS, SMALLER, Written
 
@@ -45,9 +56,16 @@ def read(said, question=GREATER, language="es", since=None):
 async def goes_on(tutor, said, *replies):
     """What is heard after ``said``, with all that was said before it kept: of code, or of a
     model that writes these ``replies``, one after another."""
+    return await answered_by(tutor, said, Model(*replies))
+
+
+async def answered_by(tutor, said, model):
+    """The same, with that model, which writes nothing when it is code that answers."""
     await spoken(tutor, Session(), said)
-    talk = [(one.role, one.text_content) for one in tutor.chat_ctx.items]
-    model = Model(*(() if tutor._turn.exam_reply else replies))
+    items = [one for one in tutor.chat_ctx.items if one.type == "message"]
+    talk = [(one.role, one.text_content) for one in items]
+    if tutor._turn.exam_reply:
+        model = Model()
     heard = words(await step(tutor, model, conversation(*talk, ("user", said))))
     await tutor.update_chat_ctx(conversation(*talk, ("user", said), ("assistant", heard)))
     return heard
@@ -164,6 +182,15 @@ def test_who_has_said_it_already_stays_at_the_question():
         ("Eso es. ¿Y la otra?", 1),
         ("Eso es correcto: 4 partes. ¿Y la otra?", 1),
         ("¡Muy bien, 4! ¿Y la otra?", 1),
+        ("Eso es genial. ¿Y la otra?", 1),
+        ("Eso es excelente, 4 partes. ¿Y la otra?", 1),
+        ("Eso es lo correcto. ¿Y la otra?", 1),
+        ("Eso es un acierto. ¿Y la otra?", 1),
+        ("Eso es justo lo que buscaba. ¿Y la otra?", 1),
+        ("Tienes razón, lo de abajo son las partes. ¿Y la otra?", 1),
+        ("Eso es difícil al inicio. ¿Y la otra?", 3),
+        ("Eso es un error común. ¿Y la otra?", 3),
+        ("Eso es lo que te pide la pregunta. ¿Y la otra?", 3),
     ],
 )
 def test_only_a_right_step_told_as_such_starts_the_count_again(since, missed):
@@ -195,6 +222,7 @@ TOLD = "Las tajadas de la segunda torta son más chicas."
         # And the numbers of what is asked after them.
         ("Son 4 cajas con 2 lápices en cada una. ¿Cuántos lápices hay?", None),
         ("Son 4 cajas con 2 lápices en cada una. Muy bonitas.", "Muy bonitas."),
+        ("Ahora tres pizzas de seis tajadas entre todos. ¿Cuántas tajadas hay?", None),
     ],
 )
 def test_only_what_tells_the_same_is_left_out(reply, kept):
@@ -215,11 +243,21 @@ def test_only_what_tells_the_same_is_left_out(reply, kept):
         ("Me dijiste lo mismo otra vez.", False),
         ("you said the same again", False),
         ("¿Por qué repites lo mismo?", False),
+        ("¿Cuál era la pregunta?", True),
+        ("No veo la pregunta.", True),
+        ("what was the question?", True),
         (SAME, False),
+        ("Sí.", False),
     ],
 )
 def test_who_asks_to_hear_it_again_does(heard, again):
-    assert said_again.asks_to_hear_it(heard) is again
+    assert said_again.asks_to_hear_it(heard, f"{TOLD} ¿Y la otra?") is again
+
+
+def test_so_does_who_says_yes_to_hearing_it():
+    for line in ("¿Te lo repito?", f"{TOLD} ¿Quieres que te lo explique otra vez?"):
+        assert said_again.asks_to_hear_it("Sí.", line)
+        assert not said_again.asks_to_hear_it("No, ya entendí.", line)
 
 
 # Regression: #1064. The fixed lines alone were never said twice running: the model's own
@@ -340,6 +378,95 @@ async def test_a_right_step_after_the_no_gives_them_more_time():
     for one in asked_with("pizzas")[1:]:
         assert await goes_on(tutor, SAME, one) == one
     assert await goes_on(tutor, SAME) == OFFER_NOW
+
+
+# --- and with what else a turn may be ----------------------------------------------------
+
+EXAMPLE = "¿Quieres que veamos un ejemplo?"
+SHOWN = "Una pizza cortada en 2 tiene tajadas más grandes que una cortada en 6. ¿Ves por qué?"
+
+
+# They get that example, and no note of theirs asks for something else beside it.
+@pytest.mark.parametrize("said", ["Sí.", "Sí, un ejemplo, no entiendo."])
+async def test_a_yes_to_an_example_brings_that_and_nothing_else(said):
+    tutor, _ = await at_the_offer(GREATER, CAKE)
+    assert await goes_on(tutor, STAY, STEPS[0]) == STEPS[0]
+    for one in (*STEPS[1:3], EXAMPLE):
+        assert await goes_on(tutor, SAME, one) == one
+
+    await spoken(tutor, Session(), said)
+    prompt = tutor._prompt().text
+    assert prompt.count(THEY_SAID_YES.strip()) == 1 and not tutor._turn.request_display
+    assert not [note for note in BRINGS.values() if note and note in prompt]
+    assert await goes_on(tutor, said, SHOWN) == SHOWN
+    # Nor is the offer to leave it said in its place, by a model that has no example.
+    assert await goes_on(tutor, "No entiendo.", EXAMPLE, EXAMPLE) in (OFFER_NOW, *SMALLER)
+
+
+async def test_a_yes_to_an_example_never_hears_the_offer_to_leave_it():
+    tutor, _ = await at_the_offer(GREATER, CAKE)
+    assert await goes_on(tutor, STAY, STEPS[0]) == STEPS[0]
+    for one in (*STEPS[1:3], EXAMPLE):
+        assert await goes_on(tutor, SAME, one) == one
+    heard = await goes_on(tutor, "Sí.", EXAMPLE, EXAMPLE)
+    assert heard == LINES["es"]["open"][0]
+
+
+# What they say of a problem or a chart of the tutor's own is no turn at the exam's question.
+@pytest.mark.parametrize(
+    ("question", "since", "drawn", "said"),
+    [(BOXES, LIKE_IT, None, "6"), (BOXES, LIKE_IT, None, "8"), (VOTES, IN_ALL, SPORTS, "Son 12")],
+)
+@pytest.mark.parametrize("stayed", [0, 1, 4])
+def test_what_answers_the_tutors_own_is_no_turn_since_the_no(question, since, drawn, said, stayed):
+    now = replace(Review((question, CAKE)), missed=3, stayed=stayed, offered=True)
+    now = now.heard(said, since, "es", drawn=drawn)
+    assert now.answers_another and now.over_its_own is (drawn is not None)
+    assert (now.stayed, now.missed, now.brings, now.pictured) == (stayed, 3, "", False)
+    assert not now.needs_news and now.follows(hurry=False)[1] == ""
+
+
+# Right over that chart, with a model that has nothing new: it is told once, and then the line.
+async def test_who_is_right_hears_it_once_before_the_line():
+    tutor, _ = over_an_exam(VOTES, CAKE, up=SPORTS)
+    tutor._review = replace(tutor._review, missed=3, stayed=3, offered=True)
+    assert await goes_on(tutor, "¿Podemos ver otros gráficos?", f"{TOLD} {IN_ALL}")
+    heard = await goes_on(tutor, "Son 11", TOLD, TOLD)
+    assert heard == f"{SOLVED['es']} {LINES['es']['open'][0]}"
+    assert (tutor._review.missed, tutor._review.stayed) == (3, 3)
+
+
+# One more try in a turn, whichever of the two it is for.
+@pytest.mark.parametrize("back_first", [True, False])
+async def test_a_reply_is_asked_again_once_in_a_turn(back_first):
+    tutor, _, _ = over(BOXES, CAKE)
+    assert await goes_on(tutor, "Dejemos esta.") == f"{LEAVES} {NEXT_ONE}"
+    tables = "¡Eso es! Hay 4 mesas con 3 vasos en cada una. ¿Cuántos vasos hay en total?"
+    assert await goes_on(tutor, CAKE.right, tables) == tables
+    told = "Las mesas de la clase son todas iguales."
+    assert await goes_on(tutor, "a ver", f"{told} ¿Cuántas ves?")
+
+    model = Model(*((BACK_TO_IT[0], told) if back_first else (told, "Mira bien una mesa. ¿Y?")))
+    heard = await answered_by(tutor, "mmm", model)
+    notes = [note for note in (NOT_THAT_ONE, SAY_IT_ANEW) if note in model.asked[1][0].text]
+    assert notes == [NOT_THAT_ONE if back_first else SAY_IT_ANEW]
+    assert len(model.asked) == 2 and heard and told not in heard
+
+
+# --- with nothing new, and the whole of it -----------------------------------------------
+
+
+# What the tutor takes up again after they told of something else is no repetition.
+async def test_after_something_else_the_same_question_may_be_asked():
+    tutor, _ = await at_the_offer(GREATER, CAKE)
+    asks = f"{TOLD} {STEPS[0]}"
+    assert await goes_on(tutor, STAY, asks) == asks
+    again = f"¡Qué lindo viaje! {asks}"
+    assert await goes_on(tutor, "Mañana viajo a la playa con mi mamá.", again) == again
+
+    tutor, _ = talking()
+    await after(tutor, asks)
+    assert await goes_on(tutor, "Ayer fui al parque con mi hermano.", again) == again
 
 
 # One that only says what it has said is asked again once, and then code asks it otherwise.

@@ -57,6 +57,16 @@ THE_EXAMS = {
 }
 
 
+# Its question still waits over the chart up, which is not of it.
+OVER_ITS_OWN = ("its question", "its question, with words written")
+
+
+def with_its_chart(where):
+    """The same place, with the chart that is up as the drawing of the exam's questions."""
+    questions, turns = where
+    return tuple(replace(question, show=TEAMS["es"]) for question in questions), turns
+
+
 async def asked_over_the_chart(where, line, language="es"):
     """A tutor in a session over an exam, there, that has just asked ``line`` over a
     chart, and the marks of a right answer on the screen."""
@@ -140,10 +150,12 @@ async def test_a_right_sum_is_held_to_what_the_tutor_asked(where):
 
 @pytest.mark.parametrize("where", THE_EXAMS.values(), ids=THE_EXAMS)
 @pytest.mark.parametrize(
-    ("line", "turn"), [ALL_WEEK["es"], (FOUR_MORE["es"], "Serían nueve.")], ids=["total", "one bar"]
+    ("line", "turn", "of_it"),
+    [(*ALL_WEEK["es"], True), (FOUR_MORE["es"], "Serían nueve.", False)],
+    ids=["total", "one bar"],
 )
-async def test_nothing_is_told_of_a_chart_while_the_exams_waits(where, line, turn):
-    tutor, marked = await asked_over_the_chart(where, line)
+async def test_nothing_is_told_of_a_chart_while_the_exams_waits(where, line, turn, of_it):
+    tutor, marked = await asked_over_the_chart(with_its_chart(where) if of_it else where, line)
     before = len(marked)
 
     assert await told(tutor, turn) == "" and len(marked) == before
@@ -157,6 +169,24 @@ async def test_nor_is_a_sum_held_to_the_chart(where):
     await spoken(tutor, Session(), "9 más 7 son 16")
 
     assert tutor._turn.verified.aside == "" and len(marked) == before
+
+
+# A chart is often left up once the tutor has gone on: over one of its own only what is
+# right is told, as any other may be the answer to the exam.
+@pytest.mark.parametrize("where", OVER_ITS_OWN)
+@pytest.mark.parametrize(
+    ("line", "turn", "marks"),
+    [ALL_WEEK["es"] + (1,), (TWO_DAYS, "9 más 8 son 17", 1), (ONE_BAR, "Tres.", 0)],
+    ids=["a total", "a sum", "a bar"],
+)
+async def test_over_a_chart_of_the_tutors_own_what_is_right_is_told_once(where, line, turn, marks):
+    tutor, marked = await asked_over_the_chart(THE_EXAMS[where], line)
+    model = Model(TO_A_BOOK, AND_SAYS_IT)
+
+    assert words(await asked(tutor, Session(), model, turn)) == AND_SAYS_IT
+    checks = [one.output for one in calls_in(tutor.chat_ctx) if one.type == "function_call_output"]
+    assert len(checks) == 1 and checks[0].count("Right: ") == 1
+    assert len(marked) == marks and not tutor._review.reached
 
 
 # --- in doubt ----------------------------------------------------------------------
