@@ -612,13 +612,13 @@ impl Parser<'_> {
             written.value()?
         };
         if self.peek() == Some(&Token::Op('^')) {
-            let Some(Token::Int(exponent)) = self.tokens.get(self.at + 1) else { return None };
+            let Some(&Token::Int(exponent)) = self.tokens.get(self.at + 1) else { return None };
             self.at += 2;
             // Nor is 2^3^2, 2^1/2 or 2^50% said in one way only.
             if !alone || matches!(self.peek(), Some(Token::Op('^') | Token::Slash | Token::Percent)) {
                 return None;
             }
-            value = power(value, *exponent)?;
+            value = power(value, exponent)?;
         }
         if self.peek() == Some(&Token::Percent) {
             self.at += 1;
@@ -1156,7 +1156,7 @@ mod tests {
         }
     }
 
-    // Regression: #PRNUM. An exercise with a power was refused, and a right answer to it was
+    // Regression: #1066. An exercise with a power was refused, and a right answer to it was
     // never told.
     #[test]
     fn a_power_of_a_number_is_worked_out() {

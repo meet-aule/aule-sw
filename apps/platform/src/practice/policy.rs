@@ -494,7 +494,7 @@ mod tests {
         );
     }
 
-    // Regression: #PRNUM. «Es 2 a la 7» is a step of 5 × 2^8, and no 2.
+    // Regression: #1066. «Es 2 a la 7» is a step of 5 × 2^8, and no 2.
     #[test]
     fn a_power_is_no_wrong_answer_to_an_exercise_with_one() {
         let verdict = |expression: &str, said: &str| {
