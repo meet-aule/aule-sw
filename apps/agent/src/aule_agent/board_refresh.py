@@ -21,10 +21,11 @@ import json
 import re
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
+from fractions import Fraction
 from itertools import combinations
 from typing import Any, Literal
 
-from . import amounts, answers, asking, backing, board, claims, visuals
+from . import amounts, answers, asking, backing, board, claims, denials, visuals
 from .closing import SENTENCE, plain
 
 # The page's call when the student taps the button (worker.py).
@@ -430,6 +431,121 @@ _BACK_TO_IT = re.compile(
 )
 
 
+# «El 6.º», "the 6th": which one it is, and no number of an exercise.
+_WHICH_ONE = re.compile(r"\d+(?:\s?\.?[ºª°]|(?:er|r[oa]|d[oa]|t[oa]|m[oa]|v[oa]|st|nd|rd|th)\b)")
+_BUT = re.compile(r"\b(?:pero|but)\b")
+# «¿Y cuánto da?», and nothing else: the result of what was asked already.
+_ONLY_ITS_RESULT = re.compile(
+    r"^\W*(?:(?:y|entonces|ahora|a ver|and|so|then|now)\W+)*(?:(?:cuanto|que)(?: te| les| nos)?"
+    r" (?:da|dio|dara|sale|salio|es|era|son|queda|quedo)|(?:how much|what) (?:is|was) (?:it|that)"
+    r"|(?:how much|what) (?:do|did) you get)(?: (?:todo|en total|al final|entonces|ahora|eso"
+    r"|now|then|in all|in total))*\W*$"
+)
+
+
+def solved(
+    expression: str, said: Sequence[tuple[bool, str]], language: str, *, posed: str = ""
+) -> bool:
+    """Whether the tutor told the result of ``expression``, still open, as right, and has
+    asked something else since. ``said`` is what was said after the reply that posed
+    it, as for ``left_behind``: without that reply, they may be of an exercise before it
+    until one asks for it. Not while nothing else is asked, and no more once the tutor asks
+    it again or comes back to it. In doubt it is not."""
+    worth = answers.value(expression)
+    if worth is None:
+        return False
+    asked, told, over = bool(posed), False, False
+    theirs = ""
+    for own, line in said[-LOOKS_BACK:]:
+        if own:
+            theirs = line
+            continue
+        if not asked:
+            asked = _asks_for(line, expression, language)
+            continue
+        rest = _after_its_result(line, theirs, expression, language)
+        told, rest = told or rest is not None, line if rest is None else rest
+        if told and _asks_it_again(rest, expression, language):
+            told = over = False
+        elif told and any(map(asking.asks, SENTENCE.findall(rest))):
+            over = True
+    return over
+
+
+def _after_its_result(line: str, theirs: str, expression: str, language: str) -> str | None:
+    """What the tutor's ``line`` says after it tells that the result of ``expression`` is
+    right, with its number or only praising ``theirs``, which gave it. None when it does
+    not."""
+    if answers.value(expression) not in claims.numbers_said([line, theirs], language):
+        return None
+    sentences = SENTENCE.findall(line)
+    for at in reversed(range(len(sentences))):
+        told = claims.before_it_asks(sentences[at])
+        if _tells_it_is_right(told, theirs, expression, language, first=at == 0):
+            return sentences[at][len(told) :] + "".join(sentences[at + 1 :])
+    return None
+
+
+def _tells_it_is_right(
+    told: str, theirs: str, expression: str, language: str, *, first: bool
+) -> bool:
+    worth = answers.value(expression)
+    if _states_it(told, expression, language):
+        return True
+    gave_it = "?" not in theirs and worth in _not_denied(theirs, language)
+    if not claims.takes(told, str(worth) if first and gave_it else "", language):
+        return False
+    if worth in claims.numbers_said([expression], language):
+        # «¡Muy bien, quitas 3!» is not the result of 6 − 3.
+        return False
+    if claims.numbers_said([told], language):
+        return worth in _not_denied(told, language)
+    return gave_it and _BUT.search(plain(told)) is None
+
+
+def _not_denied(text: str, language: str) -> frozenset[Fraction]:
+    """The numbers that ``text`` says, without those it says that it is not."""
+    return claims.numbers_said(
+        [denials.left_without(answers.in_digits(text, language)[0])], language
+    )
+
+
+def _states_it(sentence: str, expression: str, language: str) -> bool:
+    """Whether a sentence says the operation with its result: «9 menos 4 es 5»."""
+    if answers.value(expression) not in claims.numbers_said([sentence], language):
+        return False
+    return any(
+        fact.right and claims.same_operation(fact.expression, expression)
+        for fact in claims.check(sentence, [], [], language).facts
+    )
+
+
+def _asks_for(line: str, expression: str, language: str) -> bool:
+    """Whether the tutor's ``line`` asks for ``expression``, by its operation or with its
+    numbers. Not by saying what it comes to."""
+    if computation := answers.asked_computation(line, language):
+        return answers.value(computation) == answers.value(expression)
+    up = claims.numbers_said([expression], language)
+    told = _numbers_asked(line, expression, language)
+    return told == up or (len(up) > 1 and up <= told)
+
+
+def _numbers_asked(line: str, expression: str, language: str) -> frozenset[Fraction]:
+    kept = (one for one in SENTENCE.findall(line) if not _states_it(one, expression, language))
+    return claims.numbers_said([_WHICH_ONE.sub(" ", one) for one in kept], language)
+
+
+def _asks_it_again(rest: str, expression: str, language: str) -> bool:
+    """Whether what the tutor says next asks for ``expression`` again, or comes back to it
+    with no number: «volvamos a la de antes», «¿y cuánto da?»."""
+    if _asks_for(rest, expression, language):
+        return True
+    if _numbers_asked(rest, expression, language):
+        return False
+    last = next(filter(asking.asks, reversed(SENTENCE.findall(rest))), "")
+    return bool(_BACK_TO_IT.search(plain(rest)) or _ONLY_ITS_RESULT.search(plain(last)))
+
+
 def left_behind(
     expression: str,
     said: Sequence[tuple[bool, str]],
@@ -449,7 +565,12 @@ def left_behind(
     be off it already, and other numbers are then enough.
 
     As in ``said_of``, what is said of the other one is not said of this one; but it is
-    back too when the tutor only says so («volvamos a la de antes»)."""
+    back too when the tutor only says so («volvamos a la de antes»).
+
+    It is left too once its result was told right and something else is asked, whatever
+    numbers that has (``solved``)."""
+    if solved(expression, said, language, posed=posed):
+        return True
     drawing = {"kind": "exercise", "lines": [f"{expression} = ?"]}
     up, worth = board.numbers_up(drawing, language), answers.value(expression)
     start, away = max(0, len(said) - LOOKS_BACK), False
