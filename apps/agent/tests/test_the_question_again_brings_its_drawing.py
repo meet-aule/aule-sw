@@ -12,7 +12,7 @@ from test_who_asks_to_hear_it_again import CHART, HINT, PETS, TELLS
 from test_written import hears, no_wait  # noqa: F401
 
 from aule_agent import board_refresh, said_again
-from aule_agent.review import Question, Review
+from aule_agent.review import SOLVED, Question, Review
 from aule_agent.tutor import _Owed
 from aule_agent.written import AGAIN, Written
 
@@ -140,3 +140,11 @@ async def test_and_the_screen_marks_it():
     says = "¡Muy bien, 2 a la 8! Y esta, ¿cómo se escribe 3 × 3 × 3 × 3 en una potencia?"
     assert await hears(tutor, "Es 2 a la 8, ¿me repites la pregunta?", says) == says
     assert len(marked) == 1
+
+
+# Told once: by the line before a reply that does not say it, and never by both.
+async def test_and_it_is_told_right_once():
+    tutor, _, marked = over(TWOS, CAKE)
+    says = "Y esta, ¿cómo se escribe 3 × 3 × 3 × 3 en una potencia?"
+    heard = await hears(tutor, "Es 2 a la 8, ¿me repites la pregunta?", says)
+    assert heard == f"{SOLVED['es']} {says}" and len(marked) == 1

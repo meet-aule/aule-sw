@@ -95,6 +95,16 @@ async def test_the_question_of_the_exam_is_told_right_first(said):
     assert len(marked) == 1 and tutor._review.reached
 
 
+# They leave nothing: it is answered, and then another one comes.
+@pytest.mark.parametrize("said", ["20, otra porfa", "son 20?, otra porfa"])
+async def test_who_asks_for_another_with_it_is_told_first(said):
+    tutor, marked = over_an_exam(SHEETS, CAKE)
+
+    assert await goes_on(tutor, said, TRAYS) == f"{SOLVED['es']} {TRAYS}"
+    review = tutor._review
+    assert (review.at, review.reached, review.unwanted, len(marked)) == (0, True, False, 1)
+
+
 @pytest.mark.parametrize("said", ["9, 18, 27. son 27 galletas?", "27"])
 async def test_what_comes_next_is_asked_after_telling_it(said):
     tutor, marked = over_an_exam(SHEETS, CAKE)
@@ -257,3 +267,7 @@ def test_and_nothing_else_is(story):
 def test_how_it_is_done_leaves_nothing_to_who_solved_it(reply, asks):
     assert next_step.leaves_something(reply, solved=True) is asks
     assert next_step.leaves_something(reply)
+
+
+def test_nor_is_it_work_that_the_tutor_gives():
+    assert not next_step.gives_work(HINT)
