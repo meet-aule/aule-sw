@@ -3,8 +3,6 @@ reply was asked again already; beside praise it was said: «¡Muy bien contado! 
 vez.». It may be so when more of the problem is left, when the number is of something else
 than they say, or when another number of theirs is wrong. Every case here is invented."""
 
-from types import SimpleNamespace
-
 import pytest
 from test_a_right_total_after_being_sent_back import BACK, RIGHT_AGAIN, ROWS
 from test_a_wrong_sum_is_not_approved import approved
@@ -16,7 +14,7 @@ from test_tutor import ScriptedChecker, Session
 
 from aule_agent import claims
 from aule_agent.review import SETTLED
-from aule_agent.tutor import OpenExercise
+from aule_agent.tutor import OpenExercise, _Turn
 
 SAYS_IT = {"es": "¡Muy bien, son 12! ¿Seguimos?", "en": "Well done, it's 12! Shall we go on?"}
 ALMOST = [
@@ -130,7 +128,7 @@ def test_the_unit_may_be_what_is_wrong(language, turn, reply, told):
 )
 async def test_another_number_of_the_turn_may_be_wrong(turn, right):
     tutor = await tutor_with()
-    given = SimpleNamespace(words=turn, to_tell="son 12", verified=claims.Checked())
+    given = _Turn(words=turn, to_tell="son 12", verified=claims.Checked())
 
     assert tutor._all_right(given) is right
 

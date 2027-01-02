@@ -462,8 +462,11 @@ paramos»), nor once they said no, unless their own words bring it up, as a no t
 no question left, the clock said the end is near: the model reads what is
 due, and answers them. After an answer it reads `tutor.THEY_ANSWERED`, and with nothing
 left of its reply a fixed line goes on, which never says that they were right unless code
-knows it. To a student who brings up leaving, a reply that says that
-they cannot, or none, gives way to that question. A goodbye the model writes instead, or that the
+knows it. When it does they hear that first, whoever asked and whatever is open: also the right
+total of groups that nobody said have as many each («2 cajas con 6 lápices, ¿cuántos hay?»,
+`equal_groups.as_of_each`), of which a wrong one is told nothing, and what answers a drawing of
+the tutor's own over a question still open (`review.Review.over_its_own`), read as in free talk.
+To a student who brings up leaving, a reply that says that they cannot, or none, gives way to that question. A goodbye the model writes instead, or that the
 session or its summary is closed, over or sent already, or an offer to end in words
 of its own, is an unbacked claim, asked again with a note that names the tool.
 One sentence of the policy says when to call it, the break rule no longer
@@ -480,7 +483,11 @@ problem that the tutor made up, with other numbers, is no such turn
 (`review.Review.answers_another`). Who plainly asks to leave the question leaves it in that
 turn, offered or not. From then on, and after a yes to the offer, one sentence of the exam's
 note says which ones they left and to go back only if they ask (`review.Review.unwanted`),
-and a reply that goes back is asked again. Outside the exam,
+and a reply that goes back is asked again, also once the next ones were solved
+(`review.NOT_THAT_ONE`). A yes to what the tutor's last line offered to do
+with them, as an example or a drawing (`next_step.takes_the_offer`), is none to the exam's next
+question: the exam stays where it was, and that turn's note says to give them that first
+(`review.THEY_SAID_YES`). Outside the exam,
 the second turn in a row with an end refused ends with a choice between a drawing and other
 work (`next_step.WAYS_OUT`), in place of the goodbye. What they choose is done: `show` is
 chosen for the first step, or one note of that turn asks for other work, or for more of the
