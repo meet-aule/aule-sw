@@ -974,11 +974,16 @@ sudo -H -u aule-admin /etc/aule/aule-tutor-cloud.sh status   # its commit, or wh
 LiveKit starts a new version beside the one before, which takes no new session and has an hour to
 end its own: a session longer than that would be cut by a deploy (none is today).
 
-**What leaves the server.** The settings the script names in `SHARED`, which LiveKit keeps
-encrypted: among them the keys of the tutor's model and of the safety gate, and no other
-provider's. `test_tutor_cloud.py` fails when the agent reads a setting that is neither given nor
-said there to stay. AssemblyAI's key stays: the voice goes through LiveKit Inference. The tutor
-there reaches the platform through `agent.meetaule.com` ([the edge](../edge/README.md#a-tutor-hosted-elsewhere)).
+**What leaves the server.** The settings the script names, which LiveKit keeps encrypted: among
+them the keys of the tutor's model and of the safety gate, and AssemblyAI's only when the slot has
+`AULE_SPEECH_BACKUP=livekit`. No other provider's. `test_tutor_cloud.py` fails when the agent reads
+a setting that is neither given nor said there to stay. The tutor there reaches the platform through
+`agent.meetaule.com` ([the edge](../edge/README.md#a-tutor-hosted-elsewhere)).
+
+**The order of its speech** is the slot's. With `AULE_SPEECH_BACKUP=livekit`, Aule's own AssemblyAI
+account goes first and LiveKit Inference is the backup; without `ASSEMBLYAI_API_KEY` in the slot the
+deploy stops. With any other value, or none, speech goes through LiveKit Inference, with no working
+backup, and AssemblyAI's key stays on the server.
 
 **Setting it up**, once:
 
