@@ -294,9 +294,10 @@ impl<'a> Runner<'a> {
         let literal =
             self.progress.phase == Phase::Question && self.task().opciones.iter().any(|o| o == raw.trim());
         // The model only points at an answer they named. Code grades it, and
-        // the model never advances a question or ends a session.
+        // the model never advances a question or ends a session. A wish to
+        // leave said along with it comes first.
         let result = settled.or_else(|| match &reading.given {
-            Given::Sure(answer) => self.task().right(answer),
+            Given::Sure(answer) if reading.want != Want::Leave => self.task().right(answer),
             _ => None,
         });
         let want = if literal || result.is_some() { Want::Other } else { reading.want };

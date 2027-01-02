@@ -377,6 +377,11 @@ fn the_model_points_at_an_answer_and_code_grades_it() {
     let both = |want| Reading { want, given: Given::Maybe("13".into()) };
     assert_eq!(heard(both(Want::Listen)), (false, false, Some("13".into()), None));
     assert_eq!(heard(both(Want::Help)), (false, false, None, Some("practice_clue".into())));
+    // A wish to leave is honored even with an answer beside it.
+    let mut r = asking(&program, &route, 0);
+    let leaving = Reading { want: Want::Leave, given: Given::Sure("13".into()) };
+    assert!(r.respond("11 más 2, 13, quiero parar", false, leaving).evidence.is_none());
+    assert_eq!(r.progress.phase, Phase::Released);
 }
 
 #[test]
