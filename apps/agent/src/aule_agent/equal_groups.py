@@ -12,6 +12,7 @@ Pure: no IO, and nothing here logs.
 import re
 from collections import Counter
 from collections.abc import Sequence, Set
+from typing import NamedTuple
 
 from . import answers, praise
 from .closing import plain
@@ -67,6 +68,17 @@ def _told(language: str) -> tuple[re.Pattern[str], ...]:
 
 
 _TOLD = {language: _told(language) for language in _GROUP}
+# «3 filas, 9 en cada una», "3 rows, 9 in each": plain enough for a drawing of them.
+_SHORTLY = {
+    "es": re.compile(
+        rf"(?P<many>\d+) (?P<group>{_GROUP['es']})[ ,;:]+(?:(?:y|con|de) )?(?P<size>\d+)"
+        rf"(?: {_THING})? en cada (?:una|uno|(?P<one>{_GROUP['es']}))\b"
+    ),
+    "en": re.compile(
+        rf"(?P<many>\d+) (?P<group>{_GROUP['en']})[ ,;:]+(?:(?:and|with|of) )?(?P<size>\d+)"
+        rf"(?: {_THING})? (?:in|on) (?:each|every)(?: (?P<one>{_GROUP['en']}))?\b"
+    ),
+}
 # What announces one, and changes nothing in it: «Ahora otra», "Try another one".
 _ANOTHER = re.compile(
     r"\b(?:va|vamos con|ahora|y|prueba|probemos|intenta|hagamos|now|try|here is|here's|let's do|"
@@ -781,6 +793,47 @@ def _from_its_start(said: str, language: str) -> str:
         ):
             return said
     return rest.strip()
+
+
+class Told(NamedTuple):
+    """The equal groups that the tutor tells: how many, how many in each, what they are and
+    what they have, "" when it was not said."""
+
+    many: int
+    size: int
+    group: str
+    thing: str
+
+
+_TIMES = r"(?:[x×*·]|por|times)"
+# What changes nothing in the groups told after it: «¡eso, 28!», «si hay 3 filas de 9», «te
+# pongo otro: …».
+_BEFORE_THEM = re.compile(
+    r"^\W*(?:[a-z]+[ ,]+){0,3}\d+(?: [a-z]+)? *!|^\W*si(?= *[,.!])"
+    r"|\b(?:si|if) (?=(?:hay|there are)\b)|\b(?:otr[oa]|another)(?: mas| one)? *(?=:)"
+)
+
+
+def told_in(text: str, language: str, *, alone: bool = True) -> Told | None:
+    """The equal groups that ``text``, an exercise in ``plain`` letters and digits, tells,
+    whatever is asked of them: it says what to draw, never what is right. ``alone``: each of
+    its numbers once, but in their product («¿cuánto es 3 por 9?»), and with nothing of money
+    or that changes how many there are."""
+    said = " ".join(_BEFORE_THEM.sub(" ", text).split())
+    for way in (*_TOLD[language], _SHORTLY[language]):
+        found = way.search(said)
+        if found is None or not _of_one_kind(found):
+            continue
+        told = Told(int(found["many"]), int(found["size"]), found["group"], found["thing"] or "")
+        both = rf"(?:{told.many}\s*{_TIMES}\s*{told.size}|{told.size}\s*{_TIMES}\s*{told.many})"
+        rest = re.sub(rf"(?<![\d.,/]){both}(?![\d.,/]*\d)", " ", said)
+        numbers = Counter(re.findall(r"\d+(?:[.,/]\d+)*", rest))
+        if alone and (
+            numbers != Counter(map(str, told[:2])) or changes(said) or not is_plain(said)
+        ):
+            return None
+        return told
+    return None
 
 
 def changes(said: str) -> bool:
