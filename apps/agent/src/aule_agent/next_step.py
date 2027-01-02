@@ -186,12 +186,37 @@ _COMFORTS = re.compile(
 )
 
 
-def leaves_something(reply: str) -> bool:
-    """Whether the student has something to do, or to wait for, after ``reply``."""
+# How a sum is done, told with no number and nothing new to do it with: «cuenta los grupos y
+# multiplica». Not «ahora cuenta los grupos», nor «suma 5 y 6».
+_HOW_IT_IS_DONE = re.compile(
+    r"(?:agrupa|cuenta|divide|junta|multiplica|resta|suma|usa|add|count|divide|group|multiply"
+    r"|subtract|use)\b"
+)
+_TO_DO_NOW = re.compile(
+    r"\d|\b(?:ahora|otr[oa]s?|est[aeo]s?|siguiente|nuev[oa]s?|now|another|next|new|th(?:is|ese)"
+    r"|dime|tell)\b"
+)
+
+
+def _only_says_how(sentence: str) -> bool:
+    said = _bare(sentence)
+    orders = [said[found.start() :].lstrip(" ,;:.!?¡¿(—–-") for found in _ORDERS.finditer(said)]
+    return bool(
+        orders
+        and all(map(_HOW_IT_IS_DONE.match, orders))
+        and not (_TO_DO_NOW.search(said) or asks(sentence))
+        and not (_ASKS_OF_THEM.search(said) or _TO_COMPLETE.search(said))
+    )
+
+
+def leaves_something(reply: str, *, solved: bool = False) -> bool:
+    """Whether the student has something to do, or to wait for, after ``reply``. Who has just
+    ``solved`` it is asked for nothing by how it is done (``_only_says_how``)."""
     said = _bare(reply)
     sentences = SENTENCE.findall(reply)
+    asked = (one for one in sentences if not (solved and _only_says_how(one)))
     return bool(
-        any(map(asks_for_something, sentences))
+        any(map(asks_for_something, asked))
         or any(map(closes, sentences))
         or _WAITS.search(said)
         or _COMFORTS.search(said)
@@ -793,22 +818,29 @@ def chooses(heard: str, before: str, language: str, *, way_out: bool = False) ->
     return "drawing" if lost or agrees(heard) or _SHOW_ME.search(said) else ""
 
 
-def leaves_nothing(reply: str, heard: str, language: str) -> bool:
+def leaves_nothing(reply: str, heard: str, language: str, *, solved: bool = False) -> bool:
     """Whether ``reply``, to the turn ``heard``, leaves them nothing to do, and they may be
     asked for something now."""
-    return not (leaves_something(reply) or not_now(heard, language))
+    return not (leaves_something(reply, solved=solved) or not_now(heard, language))
 
 
 def line(
-    reply: str, heard: str, at: At, language: str, *, before: str = "", number: int = 0
+    reply: str,
+    heard: str,
+    at: At,
+    language: str,
+    *,
+    before: str = "",
+    number: int = 0,
+    solved: bool = False,
 ) -> str:
     """What is said after ``reply``, the tutor's, to the student's turn ``heard``. ""
     when it already leaves something to do, or nothing is to be asked now.
 
     ``reply`` is "" when all it did was offer to stop. ``before`` is the tutor's line
     before this one: the same words never end two running. ``number`` is that of the
-    exam's next question."""
-    if not leaves_nothing(reply, heard, language):
+    exam's next question. ``solved``: they have just given the right answer."""
+    if not leaves_nothing(reply, heard, language, solved=solved):
         return ""
     if at == "unsure" and not _speaks_of_the_work(_bare(heard), language):
         return ""

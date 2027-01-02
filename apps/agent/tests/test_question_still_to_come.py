@@ -22,7 +22,7 @@ from test_review_card_behind import EN_ALIKE, EN_MARBLES, MARBLES, solved
 from test_tutor import Session, tool
 from test_written import ALIKE, hears, no_wait  # noqa: F401
 
-from aule_agent.review import Question, Rest, Review
+from aule_agent.review import SOLVED, Question, Rest, Review
 from aule_agent.tutor import SHOWN
 from aule_agent.written import Alike, Written
 
@@ -75,12 +75,13 @@ SHORT = [
 ]
 
 
-# The board was right already here: solved, code itself goes on to the next question.
+# The board was right already here: solved, code itself goes on to the next question. They
+# hear first that it was right, which the model did not say.
 @pytest.mark.parametrize(("language", "asked"), SHORT)
 async def test_the_one_more_like_it_goes_off_once_solved(language, asked):
     tutor, page, solves = await one_more_like_it(language)
 
-    assert await says(tutor, solves, asked) == asked
+    assert await says(tutor, solves, asked) == f"{SOLVED[language]} {asked}"
     assert tutor._review.asked.number == 7
     assert page.up is None and tutor._drawn is None
 

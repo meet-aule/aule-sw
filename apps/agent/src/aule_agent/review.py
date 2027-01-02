@@ -1351,6 +1351,14 @@ class Review:
         right = claims.takes(reply, self.asked.right, language) and not claims.refuses(reply)
         return right and self.skips_ahead(reply, language)
 
+    @property
+    def just_right(self) -> str | None:
+        """The right answer that the turn has just given, "" for that of the one more like
+        it once the session has gone on. None when it gave none."""
+        if self.news == "reached":
+            return self.asked.right
+        return "" if self.right else None
+
     def goes_over(self, reply: str, language: str) -> bool:
         """Whether the reply to the turn that gave the right answer goes on
         about the question: it refuses the answer, asks for it again, or asks
@@ -2843,6 +2851,9 @@ def _gives(words: str, right: str, question: Question, language: str) -> bool:
         if not set(numbers) & set(_numbers(asked)):
             # Not of a number the question gives, nor of one they ask about.
             given = _given(said)
+            if "?" in given and all(f.right for f in claims.check(words, [], [], language).facts):
+                # «4, 8, 12, 16, 20. ¿son 20?» only asks whether it is right.
+                given = [token for token in given if token != "?"]
             spans += [given] if "?" not in given else []
             worked_out = "?" in said and _works_it_out(words, numbers, language)
             spans += [
