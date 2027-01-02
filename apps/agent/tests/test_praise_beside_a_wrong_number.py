@@ -227,5 +227,7 @@ async def test_the_right_one_is_praised_at_the_first_go(language, reply):
     tutor = await tutor_with(asks, language=language)
     model = Model(reply)
 
-    assert words(await asked(tutor, Session(), model, answer.replace("25", "20"))) == reply
+    # Code may add what to do next (``next_step``).
+    said = words(await asked(tutor, Session(), model, answer.replace("25", "20")))
+    assert said.startswith(reply)
     assert len(model.asked) == 1
