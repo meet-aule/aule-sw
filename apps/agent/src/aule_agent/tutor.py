@@ -4606,9 +4606,9 @@ class Tutor(Agent):
         else since (``board_refresh.solved``), though code found no answer to it and it is
         still open. Not for ``words`` that say it again. Never raises: in doubt it is not."""
         try:
-            _, *since = self._said_since_it_was_posed(exercise)
+            posed, *since = self._said_since_it_was_posed(exercise)
             return board_refresh.solved(
-                exercise.expression, since, self._language
+                exercise.expression, since, self._language, posed=posed[1]
             ) and not claims.says_again(words, exercise.expression, self._language)
         except Exception as error:
             logger.warning("exercise solved not read", extra={"error": type(error).__name__})

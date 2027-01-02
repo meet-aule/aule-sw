@@ -139,6 +139,14 @@ def test_it_is_open_still_while_the_tutor_is_on_it(expression, lines):
     assert not board_refresh.left_behind(expression, said, "es", posed=ASKS["es"])
 
 
+def test_one_before_it_with_its_numbers_does_not_solve_it():
+    # The reply that posed it is not known, as after the tutor starts again.
+    lines = ("da 5", "¡Correcto, 5! ¿Vamos con otro?", "ya", "Va: 9 menos 4, ¿cuánto da?")
+    said = [(at % 2 == 0, line) for at, line in enumerate(lines)]
+    assert not board_refresh.left_behind("9 - 4", said[:2], "es")
+    assert not board_refresh.left_behind("9 - 4", said, "es")
+
+
 # Regression: #1054. After only praise the check after the gates sent it to the platform, and
 # the model's own did in any case.
 @pytest.mark.parametrize(("language", "goes_on"), NEXT)
@@ -173,7 +181,9 @@ class Platform(Judge):
     """One with nothing to say of an answer when no exercise is open."""
 
     async def answer(self, said):
-        return None if self.exercise is None else await super().answer(said)
+        told = None if self.exercise is None else await super().answer(said)
+        self.right = told is not None and self.exercise is None
+        return told
 
 
 async def turn_of(tutor, theirs, reply, passed=None):
