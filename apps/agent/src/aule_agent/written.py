@@ -133,6 +133,11 @@ SMALLER = (
 )
 LEAVE_IT_NOW = "¿Y si pasamos a {} y dejamos esta por ahora?"
 LEFT = "Dejemos esta por ahora."
+# The question again, to who asks to hear it: never in the same words twice running.
+AGAIN = ("La pregunta dice: {}", "Te la leo otra vez: {}")
+# With it, all that its chart or its table gives, and what there is to choose from.
+DATA = "Estos son los datos: {}."
+OPTIONS = "Las opciones son: {}."
 
 
 # --- how they answer the mistake ---------------------------------------------------

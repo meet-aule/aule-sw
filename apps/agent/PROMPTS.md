@@ -488,7 +488,10 @@ leave it, in place of an end called or said (`review.Review.way_out`); and after
 have not heard, to go by parts, that offer, and then the next question. What answers a
 problem that the tutor made up, with other numbers, is no such turn
 (`review.Review.answers_another`), and only a right step that the tutor tells as one starts
-the count again. After a no to the offer each reply to who is still stuck brings something
+the count again. Nor is asking to hear the question again, or what its chart gives: code says
+it in its own words, after all the data for who asks for them or cannot see them
+(`said_again.what_to_hear`, `review.Review.puts_it_again`), and so it does in place of a reply
+that gives the answer away to who was neither wrong nor at a loss. After a no to the offer each reply to who is still stuck brings something
 new: a hint they have not heard, or what one note of that turn asks for (`tutor.BRINGS`), a
 drawing first and then a smaller step; and with `review.OFFER_AGAIN_AFTER` turns gone by, the
 offer once more. Who plainly asks to leave the question leaves it in that
