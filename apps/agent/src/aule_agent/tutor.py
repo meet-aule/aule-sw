@@ -501,6 +501,8 @@ class _Turn:
     # What the student answered, once code found it right and until a reply says
     # so (``Tutor._says_it_is_right``); None when there is nothing to say.
     to_tell: str | None = None
+    # Whether a reply to it has said so, of the exam's own question too.
+    said_right: bool = False
     # What they write of the equal groups asked, with no result to verify (``claims.written``).
     written: claims.Written | None = None
     # The step of the exercise open that it answers, worked out by columns when it can be
@@ -2647,8 +2649,9 @@ class Tutor(Agent):
 
     def _reads_staying(self, turn: _Turn, text: str, said_no: bool) -> None:
         """Whether they are to be offered to stop from this turn on: not once they
-        said no to it (``said_no``) or asked for more, until they speak of leaving or
-        want no other. After the one more they ask for, it is in place to ask them."""
+        said no to it (``said_no``), asked for more or went past the exam's last question
+        (``_reads_review``), until they speak of leaving or want no other. After the one
+        more they ask for, it is in place to ask them."""
         another = next_step.answer_to_another(text, self._last_line())
         more = next_step.wants_more(text) or (
             another == "yes" and not (turn.may_stop or says_tired(text))
@@ -2702,6 +2705,11 @@ class Tutor(Agent):
             )
         except Exception as error:
             logger.warning("turn of a review not read", extra={"error": type(error).__name__})
+            return
+        past_it = turn.review.done and turn.review.news == "next"
+        if past_it and not (turn.leaving or turn.may_stop or turn.one_more):
+            # Past the last question by their own words, they go on with something else.
+            self._stays = True
 
     async def _reached_in_the_exam(self, turn: _Turn, words: str) -> list[llm.ChatItem] | None:
         """The check of a turn whose words give the right answer of the exam's
@@ -7678,7 +7686,8 @@ class Tutor(Agent):
                 extra={"chars": len(written) - len(said), "all": not said},
             )
         if said and (instead := self._written_instead(turn, said)):
-            return instead
+            told = self._says_it_is_right(turn, instead, ours=True)
+            return instead if told == instead else self._with_what_comes_next(turn, told)
         if said and turn.review is not None and turn.review.done:
             if turn.review.goes_to_one_left(said, self._language):
                 return self._goes_with_what_they_want(turn)
@@ -7714,7 +7723,7 @@ class Tutor(Agent):
             )
         stood = self._stands_by_the_check(said, whole=False)
         if stood is not said:
-            turn.to_tell = None
+            turn.to_tell, turn.said_right = None, True
             return self._with_what_comes_next(turn, stood)
         theirs = without_our_notes(said, self._language, words=state.words, before=state.before)
         if theirs is not said:
@@ -7906,6 +7915,7 @@ class Tutor(Agent):
             self._language,
             before=self._last_line(),
             number=number,
+            solved=turn.said_right,
         )
         if line and turn.review is not None and turn.review.stayed:
             line = self._goes_on_anew(turn) or line
@@ -7946,30 +7956,38 @@ class Tutor(Agent):
             return ("open" if still else "unsure"), 0
         return ("over" if review is not None or turn.answered_right else "unsure"), 0
 
-    def _says_it_is_right(self, turn: _Turn, said: str) -> str:
+    def _says_it_is_right(self, turn: _Turn, said: str, *, ours: bool = False) -> str:
         """The reply to a turn whose answer code found right, which has to say
         so (``claims.takes``): one that goes on without it left the student
         not knowing. Nor may it say that they almost have it beside that it is
         right (``claims.almost``). Asked again once, as a reply that goes over an
         answered question of the exam is (``_backed``), and then with the same
         fixed lines: before what it says, or in place of one that refuses the
-        answer. An answer to the exam's own question has its own rule
-        (``review``), unless an end was refused in the turn."""
-        if turn.to_tell is None or (self._is_of_the_exam(turn) and not turn.told_first):
+        answer. Before one that only praises how they did it, or that is ``ours``, they go
+        at once. So they do before one to the right answer of the exam's own question, which
+        has its own rule for the rest (``review``), unless an end was refused in the turn."""
+        its_own = self._is_of_the_exam(turn) and not turn.told_first
+        right = turn.to_tell
+        if its_own:
+            solved = turn.review is not None and not turn.said_right
+            right = turn.review.just_right if solved else None
+        if right is None:
             return said
-        almost = claims.almost(said, turn.to_tell, turn.words, self._language)
-        almost = almost and self._all_right(turn)
-        if claims.takes(said, turn.to_tell, self._language) and not almost:
-            turn.to_tell = None
+        refuses = not ours and claims.refuses(said)
+        almost = not ours and claims.almost(said, right, turn.words, self._language)
+        almost = almost and (its_own or self._all_right(turn))
+        if claims.takes(said, right, self._language) and not almost:
+            turn.to_tell, turn.said_right = None, True
             return said
-        again = not turn.asked_again
+        at_once = ours or its_own or (claims.praises_the_way(said) and not (refuses or almost))
+        again = not (turn.asked_again or at_once)
         # That it happened only: never what the reply said.
         logger.info("a reply did not say that the answer was right", extra={"again": again})
         if again:
             turn.asked_again = True
             raise AskAgain(SAY_IT_IS_RIGHT)
-        turn.to_tell = None
-        if claims.refuses(said):
+        turn.to_tell, turn.said_right = None, True
+        if refuses or (almost and its_own):
             # What they write with no result is right, and no answer yet.
             unfinished = turn.written is not None and not turn.verified.facts
             return (SOLVED if unfinished else SETTLED)[self._language]

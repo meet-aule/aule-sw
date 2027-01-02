@@ -2327,6 +2327,23 @@ _ONLY_GOES_ON = re.compile(
     r"(?:on|to|at|from)\s+the\s+right)\b",
     re.IGNORECASE,
 )
+# Praise of how they did it, which does not say that what they got is right: «tu conteo fue
+# muy bien pensado», «eso es muy buena estrategia», "a great way to count".
+_A_WAY = (
+    r"(?:conteos?|estrategias?|ideas?|formas?|maneras?|m[eé]todos?|caminos?|t[eé]cnicas?|trucos?|"
+    r"counting|strateg(?:y|ies)|ways?|methods?|approach|thinking|technique|trick|track|path)"
+)
+_HOW_GOOD = (
+    r"(?:buen[oa]?|gran|genial|excelente|s[uú]per|incre[ií]ble|fant[aá]stic[oa]|perfect[oa]?|"
+    r"correct[oa]?|buen[ií]sim[oa]|good|great|nice|right|excellent|awesome|amazing|smart|clever)"
+)
+_OF_THE_WAY = re.compile(
+    r"\b(?:(?:(?:muy|s[uú]per)\s+)?bien\s+pensad[oa]s?|"
+    r"(?:muy\s+)?bien(?=\s+de\s+\w+\s+en\s)|"
+    rf"(?:eso\s+es\s+)?(?:una?\s+)?(?:muy\s+|very\s+)?{_HOW_GOOD}\s+{_A_WAY}|"
+    rf"{_A_WAY}\s+(?:es\s+|fue\s+)?(?:muy\s+)?{_HOW_GOOD})\b",
+    re.IGNORECASE,
+)
 _ALMOST = re.compile(
     r"^\W*no\s*,|\b(?:casi|almost|so\s+close|(?:no|not)\s+(?:(?:es|est[aá]|son|fue|del|todo|tan)\s+)*"
     r"(?:exact|correct|perfect|right|really|bien)\w*)\b",
@@ -2444,18 +2461,24 @@ def takes(reply: str, said: str, language: str) -> bool:
     """Whether ``reply`` tells the learner that what they ``said`` is right: in
     words («¡Eso es!», «ya te dije que está bien»), or by opening with it as
     so («Ocho latas. Ahora mira la otra barra.»). Nothing it asks tells it,
-    nor a sentence that denies it or says that they almost have it."""
+    nor praise of how they did it (``_OF_THE_WAY``), nor a sentence that denies
+    it or says that they almost have it."""
     given = _numbers(answers.in_digits(said, language)[0])
     for at, sentence in enumerate(SENTENCE.findall(reply)):
         told = before_it_asks(sentence)
         if _DENIES.search(told) or _ALMOST.search(told):
             continue
-        if _TAKES_IT.search(_ONLY_GOES_ON.sub(" ", told)):
+        if _TAKES_IT.search(_OF_THE_WAY.sub(" ", _ONLY_GOES_ON.sub(" ", told))):
             return True
         if at == 0 and given and not _SUPPOSED.search(told):
             if given <= _numbers(answers.in_digits(told, language)[0]):
                 return True
     return False
+
+
+def praises_the_way(reply: str) -> bool:
+    """Whether ``reply`` says that how they did it is good."""
+    return _OF_THE_WAY.search(reply) is not None
 
 
 # «Casi» as what is said of an answer: not «ya casi terminamos» nor «casi todos».

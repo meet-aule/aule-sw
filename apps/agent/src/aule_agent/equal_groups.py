@@ -42,11 +42,14 @@ _WHERE = {
     "en": r"(?: (?:in|on|at) (?:the|a|an|his|her|their|my|your) [a-z]+)?",
 }
 _BREAK = r"[ ,.;:]+"
+# «En cada una de 4 cajas hay 7 lápices», "each of the 4 boxes has 7 pencils".
+_OF_THE = {"es": r"(?:(?:l[ao]s|est[ao]s|tus|mis) )?", "en": r"(?:(?:the|these|your|my) )?"}
 
 
 def _told(language: str) -> tuple[re.Pattern[str], ...]:
     group, has, where = _GROUP[language], _HAS[language], _WHERE[language]
     many, size = rf"(?P<many>\d+) (?P<group>{group})", r"(?P<size>\d+)"
+    of_many = rf"of {_OF_THE['en']}{many}" if language == "en" else rf"de {_OF_THE['es']}{many}"
     if language == "en":
         each = rf"(?:each(?: one)?|(?:each|every) (?P<one>{group}))"
         ways = (
@@ -55,6 +58,8 @@ def _told(language: str) -> tuple[re.Pattern[str], ...]:
             rf"{_LEAD}{many}{where}{_BREAK}(?:and )?{each} {has} {size}(?: {_THING})?",
             rf"{_LEAD}{many}{where}{_BREAK}(?:and )?there are {size} {_THING} in {each}",
             rf"{each} {has} {size} {_THING}{_BREAK}(?:and )?{_LEAD}{many}{where}",
+            rf"(?:(?:in|on) )?each {of_many} (?:has|holds|contains|there are) {size} {_THING}",
+            rf"there are {size} {_THING} (?:in|on) each {of_many}",
         )
     else:
         each = rf"cada (?:una|uno|(?P<one>{group}))"
@@ -63,6 +68,8 @@ def _told(language: str) -> tuple[re.Pattern[str], ...]:
             rf"{_LEAD}{many} con {size} {_THING} (?:en )?{each}{where}",
             rf"{_LEAD}{many}{where}{_BREAK}(?:y )?(?:en )?{each} {has} {size}(?: {_THING})?",
             rf"(?:en )?{each} {has} {size} {_THING}{_BREAK}(?:y )?{_LEAD}{many}{where}",
+            rf"(?:en )?cada un[ao] {of_many} (?:hay|tiene|trae|lleva|caben) {size} {_THING}",
+            rf"hay {size} {_THING} en cada un[ao] {of_many}",
         )
     return tuple(re.compile(way) for way in ways)
 
@@ -94,7 +101,8 @@ _STARTS = r"(?:^|(?<=[.!?:;¡\n])) *"
 # «Una más:» does too, and "Here's one more like it:", before a story and not its question:
 # «3 cajas de 5. Una más: ¿cuántos hay?» adds one.
 _ONE_MORE = (
-    r"(?:(?:va|ahi va|vamos con|ahora|here is|here's|now|let's do|let's try) )?"
+    r"(?:(?:va|ahi va|vamos con|ahora|here is|here's|now|let's do|let's try|"
+    r"(?:(?:ahora|y|now) )?(?:prueba|probemos|intenta|hagamos|try)(?: con)?) )?"
     rf"(?:un[oa] (?:{_EXERCISE} )?mas|one more(?: {_EXERCISE})?)"
     r"(?: (?:muy )?parecid[oa]| como es[ao]| like (?:it|that|this))? *(?=: *(?!¿|cuant|how\b)\S)"
 )

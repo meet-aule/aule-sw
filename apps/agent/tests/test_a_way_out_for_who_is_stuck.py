@@ -354,6 +354,24 @@ async def test_who_asks_to_leave_the_question_leaves_it_in_that_turn(said):
     assert page.drawn == []
 
 
+# Regression: a model that ended the session there had them asked whether to stop for today.
+@pytest.mark.parametrize("said", [*ASKS_TO_LEAVE, "Ya me la preguntaste."])
+async def test_who_leaves_the_last_question_is_not_offered_to_stop(said):
+    tutor, _, _ = over(GREATER)
+    tutor.on_goodbye = lambda: None
+    await spoken(tutor, Session(), said)
+    assert await end_session(tutor, Session()) == NOT_ENDED
+
+    # Nor in the next turn, while they say what they want. Who wants to stop is heard.
+    asked = ToolResult(STOP_ASKED, reply_required=False)
+    for then, ended in ((BAGS, NOT_ENDED), ("Ya no quiero más.", asked)):
+        tutor, _, _ = over(GREATER)
+        tutor.on_goodbye = lambda: None
+        await hears(tutor, said, *(["Listo."] if said.startswith("Ya me") else []))
+        await spoken(tutor, Session(), then)
+        assert await end_session(tutor, Session()) == ended
+
+
 @pytest.mark.parametrize("said", LEAVES_NOTHING)
 async def test_what_only_sounds_like_it_leaves_nothing(said):
     tutor, page, _ = over(GREATER, CAKE)

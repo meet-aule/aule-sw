@@ -1960,7 +1960,8 @@ async def test_a_card_of_a_made_up_exam_question_is_never_drawn():
     assert await tool(tutor, "show")(written("12 + 9 = ?")) == SHOWN
 
 
-# What is asked after a drawing is about the drawing, in the same words or not.
+# What is asked after a drawing is about the drawing, in the same words or not. They hear
+# first that they were right, which the model said nowhere.
 async def test_after_drawing_one_more_like_it_its_question_is_said(monkeypatch):
     monkeypatch.setattr("aule_agent.tutor.NO_REPLY_SECONDS", 0)
     tutor, _, _ = reviewing(BOXES, CAKE)
@@ -1970,7 +1971,7 @@ async def test_after_drawing_one_more_like_it_its_question_is_said(monkeypatch):
 
     chunks = await step(tutor, model, conversation(("user", "24")))
 
-    assert voiced(chunks) == "¿Cuántos lápices hay?"
+    assert voiced(chunks) == f"{SOLVED['es']} ¿Cuántos lápices hay?"
 
 
 # Nor is the model told, as it is with a board in any other session, to leave
