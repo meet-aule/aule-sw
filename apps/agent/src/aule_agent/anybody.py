@@ -6,8 +6,8 @@ way to say it that changes with nobody: «por tu cuenta», «¿empezamos?», «�
 
 Only what is said to the student is put in other words: each pattern needs a verb or a name
 that can be of nobody else («tú», «estás», «hiciste»). «Solo faltan 3», «una lista de
-números» and «Ana está cansada» have none. What is quoted, a dialogue and an exercise about
-words stay, and so does any sentence with no sure way to put it: a wrong guess now and then
+números» and «Ana está cansada» have none. What is quoted, a dialogue and the sentences of an
+exercise about words stay, and so does any with no sure way to put it: a wrong guess now and then
 is better than a broken sentence. Once the students say it of themselves («estoy cansada»),
 that form is theirs (``of_themselves``).
 
@@ -17,6 +17,7 @@ Spanish only. Pure: no IO, and nothing here logs.
 import re
 from collections.abc import Callable, Collection
 from functools import partial
+from itertools import chain, pairwise
 
 from aule_agent.closing import plain
 
@@ -65,12 +66,29 @@ _QUOTED = re.compile(
     r"|\b(?:repite|lee|di|pronuncia|traduce|copia)(?: \w+)?:[^.!?\n]*[.!?]?",
     re.IGNORECASE,
 )
-# A dialogue, or an exercise about words: the whole reply stays.
-_OF_WORDS = re.compile(
+# A dialogue: the whole reply stays.
+_TOLD = re.compile(
     r"\b(?:pregunt[óo]|respondi[óo]|contest[óo]|exclam[óo]|grit[óo]|dijo|le (?:dice|pregunta)"
-    r"|(?:dice|pregunta|responde):"
-    r"|(?<!\btus )(?<!\botras )palabras?|adjetivos?|sustantivos?|femenin[oa]|masculin[oa]"
+    r"|(?:dice|pregunta|responde):)(?!\w)",
+    re.IGNORECASE,
+)
+# An exercise about words: its sentences stay (``_about_words``).
+_OF_WORDS = re.compile(
+    r"\b(?:(?<!\btus )(?<!\botras )palabras?|adjetivos?|sustantivos?|femenin[oa]|masculin[oa]"
     r"|g[ée]nero|sin[óo]nimos?|ant[óo]nimos?|oraci[óo]n|frase|s[íi]labas?|rima)(?!\w)",
+    re.IGNORECASE,
+)
+_A_QUOTE = re.compile(r"[«»“”\"]")
+# Where a sentence ends: «¿Estás lista?, decía el cartel» is one.
+_ENDED = re.compile(r"(?<=[.!?…])[\"”»)]?\s|\n")
+# «Estás cansada.» and no more: beside an exercise about words it is what the exercise is of.
+_EXAMPLE = re.compile(
+    r"[^\w¿¡]*(?:\w\) )?(?:tú )?(?:est[áa]s|te sientes|pareces)(?: \w+){1,3}\W*$", re.IGNORECASE
+)
+# «Lee esta oración.», «completa la siguiente frase:»: what comes next is the exercise.
+_GIVES = re.compile(
+    r"\b(?:lee|mira|copia|completa|cambia|pon|pasa|escucha|observa|analiza|corrige)\b[^:]{0,60}"
+    r"\b(?:est[aeo]s?|siguientes?)(?: \w+){0,2}\W*$|:\s*$",
     re.IGNORECASE,
 )
 # «¿Estás segura?» may ask there whether they are safe.
@@ -136,9 +154,14 @@ _THEIRS = re.compile(
     r"|tienes|lograste|te (?:animas|atreves|toca|gustar[íi]a))\b",
     re.IGNORECASE,
 )
+# What they did: «corregiste», «has contado».
+_PAST = r"(?:(?!(?:contra|chi|tri|exi|insi|consi|resi|asi)ste\b)\w+[ai]ste|has \w+)"
+_THEY_DID = re.compile(rf"\b{_PAST}\b", re.IGNORECASE)
+# After it, «tú solo» is «alone» with these behind it too: «te corregiste tú solo al contar».
+_SOLO_THEN = rf"(?P<g>solo)(?= (?:al {_TO_DO}|(?:en|y|cuando|porque)\b))"
 # A verb of theirs: «corregiste», «has contado», «compruébalo», «no lo compruebas».
 _THEIR_VERB = re.compile(
-    rf"\b(?:(?!(?:contra|chi|tri|exi|insi|consi|resi|asi)ste\b)\w+[ai]ste|has \w+|{_DID}"
+    rf"\b(?:{_PAST}|{_DID}"
     r"|\w*[áéíó]\w*[aei](?:l[oae]s?|me)"
     r"|(?:lo|la|te|me|no|que|si|cuando|ya) \w{3,}[ae]s"
     r"|haz|intenta|prueba|suma|resta|cuenta|dibuja|corrige|comprueba|revisa|escribe|completa"
@@ -187,6 +210,15 @@ def _you_alone(found: re.Match[str]) -> str:
     words = before.lower().split()
     if re.match(r"\s*\w", _after(found)) and (not words or words[-1] in _OPENS):
         return "tú"
+    return _on_their_own(before)
+
+
+def _you_alone_then(found: re.Match[str]) -> str:
+    """«Lo sacaste tú solo en la tabla» is by themselves; with no such verb before it, as in
+    «y tú solo en la última», it may be «only»."""
+    before = _before(found)
+    if not _THEY_DID.search(before) or before.lower().split()[-1] in _OPENS:
+        return found[0]
     return _on_their_own(before)
 
 
@@ -276,7 +308,9 @@ _PUTS = _each(
     (rf"(?<=\bcuenta) {_ALONE}(?= del?\b)", ""),
     (rf"(?<=\bcuenta) (?:tú|por ti) mism{_G}(?= del?\b)", ""),
     (rf"\b(?P<was>fuiste|eres|ser[áa]s) tú {_ALONE}", r"\g<was> tú"),
+    (rf"\bfuiste tú {_SOLO_THEN}", "fuiste tú"),
     (rf"\btú {_ALONE}", _you_alone),
+    (rf"\btú {_SOLO_THEN}", _you_alone_then),
     (
         rf"\b(?P<did>{_DID}(?: todo| casi todo| muy bien| bien)?) {_ALONE}",
         _did_alone,
@@ -448,14 +482,33 @@ _ABOUT_SURE = _each(
 )
 
 
-def _put(put: _Put, theirs: Collection[str], found: re.Match[str]) -> str:
+def _about_words(reply: str) -> list[tuple[int, int]]:
+    """Where a reply has an exercise about words: each sentence with a word of language or a
+    quote, and what goes with it, be it the example itself or what it says comes next. What
+    the other sentences say is said to the student: «Tranquila, al inicio cuesta»."""
+    if not _OF_WORDS.search(reply):
+        return []
+    cuts = [0, *(ended.end() for ended in _ENDED.finditer(reply)), len(reply)]
+    spans = list(pairwise(cuts))
+    said = [reply[start:end] for start, end in spans]
+    stays = [bool(_OF_WORDS.search(one) or _A_QUOTE.search(one)) for one in said]
+    for at in range(1, len(said)):
+        if stays[at - 1] and (_EXAMPLE.match(said[at]) or _GIVES.search(said[at - 1])):
+            stays[at] = True
+    for at in range(len(said) - 1, 0, -1):
+        if stays[at] and _EXAMPLE.match(said[at - 1]):
+            stays[at - 1] = True
+    return [span for span, kept in zip(spans, stays, strict=True) if kept]
+
+
+def _put(
+    put: _Put, theirs: Collection[str], stays: list[tuple[int, int]], found: re.Match[str]
+) -> str:
     guess = found["g"].split()[0].lower()
     if (FEMININE if guess.endswith("a") else MASCULINE) in theirs:
         return found[0]
-    if any(
-        quoted.start() < found.end() and found.start() < quoted.end()
-        for quoted in _QUOTED.finditer(found.string)
-    ):
+    quoted = (one.span() for one in _QUOTED.finditer(found.string))
+    if any(start < found.end() and found.start() < end for start, end in chain(stays, quoted)):
         return found[0]
     head = (found["head"] or "") if "head" in found.re.groupindex else ""
     said = found.expand(put) if isinstance(put, str) else put(found)
@@ -468,9 +521,11 @@ def suits(reply: str, theirs: Collection[str] = ()) -> str:
     """The ``reply`` with what guesses the student's gender put so that it suits anybody;
     the reply itself when it guesses nothing. ``theirs`` are the forms the student has used
     of themselves: what the model says in one of them stays."""
-    if _OF_WORDS.search(reply):
+    if _TOLD.search(reply):
         return reply
-    said = reply
+    said, stays = reply, _about_words(reply)
     for pattern, put in _PUTS + _CALLS + (() if _OF_DANGER.search(reply) else _ABOUT_SURE):
-        said = pattern.sub(partial(_put, put, theirs), said)
+        # Each puts its own in what the ones before it said, and the sentences move.
+        if (now := pattern.sub(partial(_put, put, theirs, stays), said)) != said:
+            said, stays = now, _about_words(now)
     return said
