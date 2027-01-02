@@ -460,6 +460,8 @@ class _Turn:
     # What the student answered, once code found it right and until a reply says
     # so (``Tutor._says_it_is_right``); None when there is nothing to say.
     to_tell: str | None = None
+    # What they write of the equal groups asked, with no result to verify (``claims.written``).
+    written: claims.Written | None = None
     # Or that it is not right yet: once a turn too, and never after a right one.
     not_yet_told: bool = False
     # The result in it that the platform found wrong, as those that code works out.
@@ -4070,7 +4072,12 @@ class Tutor(Agent):
                         verified = replace(verified, direct=False, awaited=())
                     else:
                         verified = self._held_to_the_question(turn, verified, words)
+                        turn.written = self._written_of_the_groups(turn, words)
+                        if turn.written is not None:
+                            verified = claims.as_written(verified, turn.written)
                     turn.verified = verified
+                    if not verified.facts and turn.written is not None:
+                        return await self._told_written(turn, heard, turn.written)
                     if not verified.facts:
                         if not another:
                             return []
@@ -4108,7 +4115,10 @@ class Tutor(Agent):
                     said = heard[: answers.MAX_SAID_CHARS]
                     told = self._beside_the_exercise(turn, words, exercise)
                     if not told:
-                        return []
+                        turn.written = self._written_of_the_groups(turn, words)
+                        if turn.written is None:
+                            return []
+                        return await self._told_written(turn, heard, turn.written)
                 else:
                     return []
             # Saved even when a newer turn has begun since: the checker heard it.
@@ -4152,6 +4162,48 @@ class Tutor(Agent):
         ):
             return claims.Checked()
         return total(words, product, told, self._language)
+
+    def _written_of_the_groups(self, turn: _Turn, words: str) -> claims.Written | None:
+        """What the student writes of the equal groups that the tutor asked aloud: the
+        multiplication that it asked for, in either order, or one of the two numbers added
+        again and again (``claims.written``). Told nothing, the model said that 5 added
+        twelve times came to 3 boxes of 5, and «casi» of a right 14 × 2. Not of a question
+        of the exam or that finds the level, nor a sum for the exercise open."""
+        if turn.after_a_stop or self._after_a_fixed_line() or self._is_of_the_exam(turn):
+            return None
+        exercise = self._checker.exercise if self._checker is not None else None
+        if exercise is not None and exercise.probe:
+            return None
+        said = _before_their_turn(
+            [
+                (item.role == "user", item.text_content or "")
+                for item in self.chat_ctx.items
+                if item.type == "message" and item.role in ("user", "assistant")
+            ]
+        )
+        drawn = drawn_groups.product(self._up(turn)[1])
+        if asks := equal_groups.to_write(said, drawn, self._language):
+            return claims.written(words, asks[1], asks[0], self._language, times=True)
+        told, product = equal_groups.last_asked(said, self._language, each=True)
+        if product is None or (
+            exercise is not None
+            and turn.left_behind is None
+            and answers.value(exercise.expression) == product[0] * product[1]
+        ):
+            return None
+        return claims.written(words, product, told, self._language, times=False)
+
+    async def _told_written(
+        self, turn: _Turn, heard: str, what: claims.Written
+    ) -> list[llm.ChatItem]:
+        """Tells the model of what the turn writes, which is no result: the platform is
+        told nothing of it, and a right one is to be said right (``_says_it_is_right``)."""
+        if what.right:
+            turn.to_tell = ""
+        # That it was read only: never the words, the operation or the verdict.
+        logger.info("what they write of equal groups was checked")
+        said = heard[: answers.MAX_SAID_CHARS]
+        return await self._kept_check(said, claims.told_written(what) + turn.heard_wrong)
 
     def _held_to_the_question(
         self, turn: _Turn, verified: claims.Checked, words: str
@@ -7442,13 +7494,17 @@ class Tutor(Agent):
             raise AskAgain(SAY_IT_IS_RIGHT)
         turn.to_tell = None
         if claims.refuses(said):
-            return SETTLED[self._language]
+            # What they write with no result is right, and no answer yet.
+            unfinished = turn.written is not None and not turn.verified.facts
+            return (SOLVED if unfinished else SETTLED)[self._language]
         return f"{SOLVED[self._language]} {said}"
 
     def _all_right(self, turn: _Turn) -> bool:
         """Whether no number of the turn beside the one found right may be wrong: all were
         verified, or it is the only one, counted up to or not."""
         if turn.verified.right or claims.check(turn.words, [], [], self._language).right:
+            return True
+        if turn.written is not None and turn.written.right:
             return True
         right = claims.numbers_said([turn.to_tell or ""], self._language)
         numbers = claims.numbers_said([turn.words], self._language)
