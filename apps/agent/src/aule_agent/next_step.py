@@ -561,6 +561,56 @@ def _asks_to_go_on(line: str) -> bool:
     return _ANYTHING_MORE.search(_bare(last)) is not None or wants_more(last)
 
 
+# One more of the same, and not of other things: «otro», «una parecida», "one more".
+_ONE_MORE = re.compile(
+    r"\b(?:otr[oa](?! (?:\w+ )?(?:vez|dia|forma|manera|cosa|tema|curso|pista|ejemplo|momento)\b)"
+    r"|un[oa] (?:(?:ejercicio|problema|pregunta) )?(?:mas|parecid[oa]|similar|igual)\b"
+    r"|another(?! (?:\w+ )?(?:time|way|topic|subject|day|hint|clue|example|thing)\b)"
+    r"|one more(?! (?:time|hint|clue|example|thing)\b)|one like (?:it|this|that))\b"
+)
+# A choice, or the exercise itself: «ahora otra: ¿cuánto es 7 por 6?».
+_MORE_THAN_THAT = re.compile(
+    r"\d|\b(?:o|or|cuant[oa]s?|cual(?:es)?|how (?:many|much)|which|what)\b"
+)
+# A question on what to work on: «¿qué tema quieres ver?», «dime cuál de estos quieres retomar».
+_WANTED = (
+    r"(?:quieres|quisieras|prefieres|te gustaria|eliges|escoges|retom\w+|repas\w+|practi\w+|vemos"
+    r"|seguimos|empezamos|cambiamos|want|would you like|prefer|choose|pick|shall we|should we"
+    r"|practi[cs]e|review|work on)"
+)
+_A_TOPIC = (
+    r"(?:temas?|topics?|subjects?|(?:cual(?:es)?|algun[oa]) de (?:est|es)[oa]s"
+    r"|(?:which|any|one) of (?:these|those))"
+)
+_WHAT_TO_DO = re.compile(
+    rf"\b(?:{_A_TOPIC}\b.*\b{_WANTED}|{_WANTED}\b.*\b{_A_TOPIC}"
+    r"|que (?:mas |otra cosa )?(?:quieres|quisieras|prefieres|te gustaria)"
+    r" (?:hacer|practicar|ver|repasar|trabajar|aprender|estudiar)"
+    r"|what (?:else )?(?:do you want|would you like) to (?:do|practi[cs]e|work on|review|learn"
+    r"|study|see))\b(?! (?:primero|first|con|with)\b)"
+)
+
+
+def takes_another(heard: str, before: str) -> bool:
+    """Whether they say yes to one more, which the tutor's line ``before`` has just offered
+    them: «dale», or «otro», to «¿Vamos con otro?». Not to a choice, «¿hacemos otro, o
+    cambiamos de tema?», nor to other things."""
+    asked, said = _bare(_asked_last(before)), _bare(heard)
+    if "?" not in asked or not _ONE_MORE.search(asked) or _MORE_THAN_THAT.search(asked):
+        return False
+    if farewell.offers_to_stop(before) or not _asks_to_go_on(before):
+        return False
+    names_it = len(said.split()) <= 4 and _ONE_MORE.search(said) and wants_more(heard)
+    return agrees(heard) or bool(names_it)
+
+
+def asks_what_to_do(reply: str) -> bool:
+    """Whether the last that the reply asks of them is what to work on, with no exercise in
+    it: «¿Qué tema quieres ver?»."""
+    asked = _bare(_asked_last(reply))
+    return _WHAT_TO_DO.search(asked) is not None and re.search(r"\d", asked) is None
+
+
 # What they are told to say, as it is: in quotes, or after a colon. «Say goodbye!» may be a
 # goodbye, and «¿cómo se dice "adiós"?» asks for another word.
 _TO_SAY = re.compile(

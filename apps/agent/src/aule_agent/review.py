@@ -228,9 +228,9 @@ NOT_IN_IT = (
     "it says, nor ask them for it."
 )
 PUT_AGAIN = (
-    "Not drawn: this is exam question {}, which is over. Do not ask it again: go on with what "
-    "comes now, and an exercise of your own has other numbers. Only if they asked to see that "
-    "one again, send it again as it is."
+    "Not drawn: this is exam question {}, which is over. Do not ask it again. For what they ask "
+    "now, draw one of your own, with other numbers. Only if they asked to see that one again, "
+    "send it again as it is."
 )
 OTHER_NUMBERS = (
     "Not drawn: exam question {} is still open, and these are not its numbers. Send it as it is "
@@ -3623,10 +3623,12 @@ def _share(said: list[str], question: Question, language: str) -> float:
 
 
 def _draws(drawn: Mapping[str, object] | None, question: Question) -> bool:
-    """Whether the drawing up is the question's own, whatever words it has."""
+    """Whether the drawing up is the question's own, whatever words it has. A chart with
+    a second series that the question's has not is another."""
     return (
         drawn is not None
         and question.show is not None
+        and ("series" in drawn) is ("series" in question.show)
         and all(
             drawn.get(key) == value
             for key, value in question.show.items()

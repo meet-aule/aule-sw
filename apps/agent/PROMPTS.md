@@ -315,6 +315,12 @@ With nothing else in it the reply is asked again once (`tutor.SAY_IT_ANEW`), and
 that gives who is stuck at the exam's question nothing they have not heard; if the second does
 not either, a line of ours asks it in another way (`written.SMALLER`).
 
+What is left of a reply once sentences were taken out of it, by any of these rules, has to
+stand by itself ([standing.py](src/aule_agent/standing.py)): one left pointing at what went
+(«dime cuál de estos temas quieres retomar») is asked again once (`tutor.SAY_IT_WHOLE`), and
+then gives way to the line that goes on. Who says yes to one more exercise gets one: a reply
+that closes instead, or asks what to work on, is asked again with `tutor.ANOTHER_ONE`.
+
 A sentence that tells what our check says, or explains the work in the language
 that is not the session's, is not said (`unsaid.without_our_notes`). When nothing
 else of use is left, the reply is asked again once with `tutor.SAY_IT_TO_THEM`,

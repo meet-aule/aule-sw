@@ -85,6 +85,7 @@ from . import (
     prices,
     right_answer,
     said_again,
+    standing,
     visuals,
 )
 from .experiments import Experiment
@@ -359,6 +360,18 @@ BRINGS = {
 SAY_IT_ANEW = (
     "Not yet: you have just said this to them, in the same words. Say something else that takes "
     "them on, in one or two short sentences, and end with what they are to do now."
+)
+# What the model reads when what is left of its reply points at what was left out of it
+# (``standing``).
+SAY_IT_WHOLE = (
+    "Not yet: part of this reply is not said, as a goodbye, a summary of the day or what their "
+    "screen does not show, and the rest points at it. Write it again in one or two short "
+    "sentences, name what it speaks of, and end with what they are to do now."
+)
+# And when they said yes to one more exercise and it closes, or asks them what to work on.
+ANOTHER_ONE = (
+    "Not yet: they have just said yes to another exercise. Give it to them now, in one or two "
+    "short sentences: one like the last, with other numbers. Do not close, nor ask for a topic."
 )
 # What the model reads when its reply to an answer that code found right does
 # not say so (``Tutor._says_it_is_right``).
@@ -7320,7 +7333,7 @@ class Tutor(Agent):
         question of its own, the engine's question is said again, or its
         latest line: the student hears where the session is, and no new words
         are made for it. Before the engine has said anything, nothing."""
-        said = closing.without(written)
+        said = standing.alone(written, closing.without(written))
         if said != written:
             # Counts only: what was left out is never logged.
             logger.info(
@@ -7486,7 +7499,8 @@ class Tutor(Agent):
             turn.asked_again = True
             # The claim only: never what the reply said.
             logger.info("a reply was asked again", extra={"claim": said.claim})
-            raise AskAgain(said.note, tool=said.tool)
+            another = said.claim == "close" and self._owes_another(turn)
+            raise AskAgain(ANOTHER_ONE if another else said.note, tool=said.tool)
         if said is not written and "?" not in said:
             # «Ahora te toca una tabla» is left, which asks for nothing.
             said = self._asks_for_the_cell(written, state) or said
@@ -7496,6 +7510,7 @@ class Tutor(Agent):
                 "unbacked sentences left out of a reply",
                 extra={"chars": len(written) - len(said), "all": not said},
             )
+        said = self._what_stands(turn, offered, said)
         if said and (instead := self._written_instead(turn, said)):
             return instead
         # What the model asks after drawing something else is about that.
@@ -7529,6 +7544,7 @@ class Tutor(Agent):
             return self._with_what_comes_next(turn, stood)
         theirs = without_our_notes(said, self._language, words=state.words, before=state.before)
         if theirs is not said:
+            theirs = standing.alone(said, theirs)
             again = not theirs and not turn.asked_again
             # Counts only: what was left out is never logged.
             logger.info(
@@ -7553,6 +7569,36 @@ class Tutor(Agent):
             return self._says_it_is_right(turn, line)
         said = self._says_it_is_right(turn, self._short(without_our_checks(said)))
         return self._with_what_comes_next(turn, said)
+
+    def _owes_another(self, turn: _Turn) -> bool:
+        """Whether they have just said yes to one more exercise (``next_step.takes_another``),
+        with nothing else due: no question of the exam, nor a drill."""
+        return not (
+            turn.leaving
+            or turn.may_stop
+            or self._first_session
+            or (self._drill is not None and self._drill.open)
+            or (turn.review is not None and turn.review.still_due)
+            or self._closing(self.chat_ctx)
+        ) and next_step.takes_another(turn.heard, self._last_line())
+
+    def _what_stands(self, turn: _Turn, written: str, said: str) -> str:
+        """What is left of a reply once sentences were taken out of it, when it stands by
+        itself (``standing``): one that points at what went is asked again once, and then
+        gives way to the line that goes on. So is one that asks what to work on of who has
+        just said yes to one more exercise, which is what they get."""
+        alone, another = standing.alone(written, said), self._owes_another(turn)
+        hangs = alone != said
+        turn.goes_on = turn.goes_on or another or (hangs and not (turn.leaving or turn.may_stop))
+        asks = another and next_step.asks_what_to_do(said)
+        again = (hangs or asks) and not turn.asked_again
+        if hangs or again:
+            # That it happened only: never what the reply said.
+            logger.info("what was left of a reply does not go on", extra={"again": again})
+        if again:
+            turn.asked_again = True
+            raise AskAgain(ANOTHER_ONE if another else SAY_IT_WHOLE)
+        return alone
 
     def _brings(self, turn: _Turn) -> str:
         """What the reply to who is stuck at the exam's question, and wants to stay with it,
@@ -7587,6 +7633,11 @@ class Tutor(Agent):
             nothing = kept != said and said_again.only_repeats(kept, before)
         if kept == said and not nothing:
             return said
+        alone = standing.alone(said, kept)
+        if alone != kept:
+            # What is left points at what they have heard already: it is not said either.
+            turn.goes_on = turn.goes_on or not (turn.leaving or turn.may_stop)
+            kept, nothing = alone, True
         turn.left_out, again = said, nothing and not turn.asked_again
         # Counts only: what was left out is never logged.
         logger.info(
