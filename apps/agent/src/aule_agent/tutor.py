@@ -1609,6 +1609,8 @@ async def cut_short(session: AgentSession, *, wait: float) -> None:
 
 
 class Tutor(Agent):
+    _ABLATED: str | None = "reading"
+
     def __init__(
         self,
         *,
@@ -1705,7 +1707,8 @@ class Tutor(Agent):
         self._reviewed = reviewed
         self._review = (
             Review(reviewed.questions, rest=reviewed.rest)
-            if reviewed and reviewed.questions
+            # Ablation, never to be merged: code does not read where the review is.
+            if reviewed and reviewed.questions and self._ABLATED is None
             else None
         )
         # The question of the exam the board was last set for: the greeting puts the first up.
@@ -4283,6 +4286,9 @@ class Tutor(Agent):
         the ``step`` already read of it, the answer that it cannot judge, and what they
         write of some groups. ``posed`` is the exercise's own sum, left to the platform, and
         ``off_it`` a turn that answers something else."""
+        # Ablation, never to be merged: code verifies nothing of what they say.
+        if self._ABLATED is not None:
+            return claims.Checked(), "", None
         answers_a_line = turn.after_a_stop or self._after_a_fixed_line()
         its_own = exercise is None or (off_it and not exercise.brought)
         theirs, tutors = ([], []) if answers_a_line else self._work_at_hand()
@@ -8110,6 +8116,9 @@ class Tutor(Agent):
             unclosed = self._stands_by_the_check
         if short:
             unclosed = partial(self._for_anybody, then=unclosed)
+        # Ablation, never to be merged: the reply is said as the model wrote it, past the gate.
+        if self._engine is None:
+            unclosed = None
         # The step's reply once it passed the gate: one at most, as ``checked``
         # tells it once, and a reply asked again is another step.
         passed: list[str] = []
