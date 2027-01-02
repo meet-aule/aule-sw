@@ -1,7 +1,7 @@
 //! What must hold for every number, not only the ones someone thought of:
 //! numbers are generated, said or written, and read back.
 
-use math_check::say::{english, spanish, SPANISH_PARTS};
+use math_check::say::{english, spanish, spanish_number, SPANISH_PARTS};
 use math_check::{
     hear, judge, parse_rational, whole_number, Answer, Form, Heard, Notation, Rational, Simplify,
     Verdict,
@@ -180,6 +180,37 @@ fn every_decimal_said_in_spanish_is_read_back() {
             let negative = format!("menos {said}");
             assert_eq!(values(&negative, Notation::UNKNOWN), [-value], "{negative}");
         }
+    }
+}
+
+#[test]
+fn a_number_written_with_digits_is_said_in_words_that_read_back_as_it() {
+    for (written, said) in [
+        ("3/8", "tres octavos"),
+        ("1/4", "un cuarto"),
+        ("21/12", "veintiún doceavos"),
+        ("3/13", "tres sobre trece"),
+        ("-5/6", "menos cinco sextos"),
+        ("2 1/4", "dos enteros y un cuarto"),
+        ("1 1/2", "un entero y un medio"),
+        ("1.3", "uno coma tres"),
+        ("2.05", "dos coma cero cinco"),
+        ("2.50", "dos coma cincuenta"),
+        ("3.125", "tres coma ciento veinticinco"),
+        (".25", "cero coma veinticinco"),
+        ("-0.5", "menos cero coma cinco"),
+        ("50%", "cincuenta por ciento"),
+        ("12.5%", "doce coma cinco por ciento"),
+        ("31000", "treinta y un mil"),
+    ] {
+        assert_eq!(spanish_number(written).as_deref(), Some(said));
+        let value = parse_rational(written).unwrap();
+        assert_eq!(values(said, Notation::SPANISH_SPEECH), [value], "{said}");
+    }
+    for other in [
+        "", "-", "x/2", "3/", "1.2.3", "2.", "tres", "3 bolsas", "1000000",
+    ] {
+        assert_eq!(spanish_number(other), None, "{other}");
     }
 }
 

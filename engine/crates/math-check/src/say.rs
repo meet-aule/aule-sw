@@ -1,6 +1,9 @@
-//! How whole numbers and fractions are said, for the tests and evaluations
-//! that give an answer the way a student says it and read it back, and for
-//! `whole_number`, which takes only a number said this way.
+//! How numbers are said: for a line that says one back to the student, for
+//! the tests and evaluations that give an answer the way a student says it
+//! and read it back, and for `whole_number`, which takes only a number said
+//! this way.
+
+use crate::number::{is_digits, sign};
 
 /// A whole number below a million as it is said in Spanish, with its accents.
 pub fn spanish(n: u64) -> String {
@@ -68,19 +71,9 @@ pub fn spanish(n: u64) -> String {
         101..=999 if n % 100 == 0 => HUNDREDS[(n / 100) as usize].to_string(),
         101..=999 => format!("{} {}", HUNDREDS[(n / 100) as usize], spanish(n % 100)),
         _ => {
-            // "veintiún mil", "treinta y un mil": one loses its last letter before "mil".
             let thousands = match n / 1000 {
                 1 => "mil".to_string(),
-                count => {
-                    let said = spanish(count);
-                    let said = match said.strip_suffix("veintiuno") {
-                        Some(start) => format!("{start}veintiún"),
-                        None => said
-                            .strip_suffix("uno")
-                            .map_or(said.clone(), |start| format!("{start}un")),
-                    };
-                    format!("{said} mil")
-                }
+                count => format!("{} mil", before_noun(count)),
             };
             if n % 1000 == 0 {
                 thousands
@@ -89,6 +82,19 @@ pub fn spanish(n: u64) -> String {
             }
         }
     }
+}
+
+/// The same before a noun, where one loses its last letter: "un cuarto",
+/// "treinta y un mil".
+fn before_noun(n: u64) -> String {
+    let said = spanish(n);
+    if let Some(start) = said.strip_suffix("veintiuno") {
+        return format!("{start}veintiún");
+    }
+    if let Some(start) = said.strip_suffix("uno") {
+        return format!("{start}un");
+    }
+    said
 }
 
 /// A whole number below a million as it is said in English.
@@ -159,4 +165,62 @@ pub fn spanish_part(denominator: u64) -> Option<&'static str> {
         .iter()
         .find(|(made, _)| *made == denominator)
         .map(|(_, name)| *name)
+}
+
+/// A fraction in words, when its parts have a name: "un cuarto", "tres cuartos".
+pub fn spanish_fraction(numerator: u64, denominator: u64) -> Option<String> {
+    let part = spanish_part(denominator)?;
+    Some(if numerator == 1 {
+        format!("un {part}")
+    } else {
+        format!("{} {part}s", before_noun(numerator))
+    })
+}
+
+/// The whole part of a mixed number in words: "un entero", "dos enteros".
+pub fn spanish_wholes(n: u64) -> String {
+    let noun = if n == 1 { "entero" } else { "enteros" };
+    format!("{} {noun}", before_noun(n))
+}
+
+/// A number the reader wrote with digits (`-3/8`, `2 1/4`, `2.05`, `50%`) as
+/// Spanish says it, so that no voice has to guess what its marks mean. None
+/// when it is not one, or has a part of a million or more.
+pub fn spanish_number(written: &str) -> Option<String> {
+    let whole = |digits: &str| {
+        let n = is_digits(digits).then(|| digits.parse::<u64>().ok())??;
+        (n < 1_000_000).then_some(n)
+    };
+    let (negative, body) = sign(written.trim());
+    let (body, percent) = match body.strip_suffix('%') {
+        Some(number) => (number.trim_end(), " por ciento"),
+        None => (body, ""),
+    };
+    let said = if let Some((rest, denominator)) = body.split_once('/') {
+        let (wholes, numerator) = rest.rsplit_once(' ').unwrap_or(("", rest));
+        let (numerator, denominator) = (whole(numerator)?, whole(denominator)?);
+        let part = spanish_fraction(numerator, denominator)
+            .unwrap_or_else(|| format!("{} sobre {}", spanish(numerator), spanish(denominator)));
+        if wholes.is_empty() {
+            part
+        } else {
+            format!("{} y {part}", spanish_wholes(whole(wholes)?))
+        }
+    } else if let Some((units, decimals)) = body.split_once('.') {
+        let units = if units.is_empty() { 0 } else { whole(units)? };
+        // Every zero before the first other digit is said: "dos coma cero cinco".
+        let rest = decimals.trim_start_matches('0');
+        let mut words = vec!["cero".to_string(); decimals.len() - rest.len()];
+        if !rest.is_empty() {
+            words.push(spanish(whole(rest)?));
+        }
+        if words.is_empty() {
+            return None;
+        }
+        format!("{} coma {}", spanish(units), words.join(" "))
+    } else {
+        spanish(whole(body)?)
+    };
+    let minus = if negative { "menos " } else { "" };
+    Some(format!("{minus}{said}{percent}"))
 }

@@ -24,7 +24,7 @@ use bank::{Program, Route, Task};
 use understand::{Given, Reading, Want};
 
 const QUESTIONS: usize = 3;
-// Turns not understood in one step before the practice goes on without them.
+// Turns not understood in one step before the class goes on without them.
 const UNCLEAR: u8 = 3;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -193,10 +193,7 @@ impl<'a> Runner<'a> {
             Phase::Question => {
                 let mut line = self.task().question();
                 if let (Some(answer), Some(confirm)) = (&self.progress.pending, lines.get("confirm")) {
-                    // Spanish writes and says a decimal with a comma.
-                    let number = self.task().opciones.is_empty();
-                    let said = if number { answer.replace('.', ",") } else { answer.clone() };
-                    line.say = confirm.replace("{answer}", &said);
+                    line.say = confirm.replace("{answer}", &self.task().aloud(answer));
                     line.choices = buttons(["yes", "no"]);
                 }
                 line
@@ -404,8 +401,8 @@ impl<'a> Runner<'a> {
         out
     }
 
-    /// Asks again, saying back the answer they may have given. Not being
-    /// understood never ends the practice: after a few times it goes on.
+    /// Asks again, saying back the answer they may have given. After a few
+    /// times the practice goes on, or ends here if they never accepted it.
     fn unclear(&mut self, out: &mut Reply, answer: Option<String>) {
         self.progress.pending = answer.filter(|_| self.program.lineas.contains_key("confirm"));
         let asks_back = self.progress.pending.is_some();
@@ -413,7 +410,11 @@ impl<'a> Runner<'a> {
         // An answer to say back on the last turn still gets its yes or no.
         if self.progress.unknown >= UNCLEAR + u8::from(asks_back) {
             self.progress.pending = None;
-            return self.move_on(out);
+            return if self.progress.phase == Phase::Offer {
+                self.release(out, false)
+            } else {
+                self.move_on(out)
+            };
         }
         if !asks_back {
             out.say(&self.program.lineas["unsure"]);

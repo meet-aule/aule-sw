@@ -9,7 +9,7 @@
 //! the other tests read.
 
 use aule_core::fraccion::mcd;
-use math_check::say::{spanish, spanish_part};
+use math_check::say::{spanish, spanish_fraction, spanish_part, spanish_wholes};
 
 use super::*;
 
@@ -100,29 +100,6 @@ fn unaccented(text: &str) -> String {
         .collect()
 }
 
-/// A whole number as Spanish says it before a noun: «un cuarto», «veintiún enteros».
-fn before_noun(n: i64) -> String {
-    let said = spanish(n.unsigned_abs());
-    if let Some(start) = said.strip_suffix("veintiuno") {
-        return format!("{start}veintiún");
-    }
-    if let Some(start) = said.strip_suffix("uno") {
-        return format!("{start}un");
-    }
-    said
-}
-
-/// A fraction in words, when its parts have a name: «un cuarto», «tres cuartos».
-fn fraction_words(num: i64, den: i64) -> Option<String> {
-    let part = spanish_part(den.unsigned_abs())?;
-    Some(if num == 1 { format!("un {part}") } else { format!("{} {part}s", before_noun(num)) })
-}
-
-/// The whole part of a mixed number in words: «un entero», «dos enteros».
-fn wholes(whole: i64) -> String {
-    if whole == 1 { "un entero".to_string() } else { format!("{} enteros", before_noun(whole)) }
-}
-
 type Way = (&'static str, String, bool);
 
 /// The ways a student gives an amount written as `written`: typed, and said
@@ -135,7 +112,7 @@ fn ways(written: &FraccionEscrita) -> Vec<Way> {
         vec![("typed", digits.clone(), true), ("said with digits", sentence(&digits), false)];
     let words = match entero {
         Some(whole) if num != 0 => {
-            let fraction = fraction_words(num, den);
+            let fraction = spanish_fraction(num.unsigned_abs(), den.unsigned_abs());
             if let Some(fraction) = &fraction {
                 let digit_wholes =
                     if whole == 1 { "1 entero".to_string() } else { format!("{whole} enteros") };
@@ -152,11 +129,11 @@ fn ways(written: &FraccionEscrita) -> Vec<Way> {
                     false,
                 ));
             }
-            fraction.map(|fraction| format!("{} y {fraction}", wholes(whole)))
+            fraction.map(|fraction| format!("{} y {fraction}", spanish_wholes(whole.unsigned_abs())))
         }
         _ if den == 1 => Some(spanish(num.unsigned_abs())),
         _ => {
-            let words = fraction_words(num, den);
+            let words = spanish_fraction(num.unsigned_abs(), den.unsigned_abs());
             if let Some(part) = spanish_part(den.unsigned_abs()) {
                 let digit_parts = if num == 1 { format!("1 {part}") } else { format!("{num} {part}s") };
                 ways.push(("said with digits and words", sentence(&digit_parts), false));
@@ -494,11 +471,11 @@ fn a_question_with_a_number_in_it_is_an_answer_unless_jev_reads_a_request() {
 /// The pieces the test builds its answers from.
 #[test]
 fn an_answer_is_said_as_the_hearing_writes_it() {
-    assert_eq!(fraction_words(3, 4).as_deref(), Some("tres cuartos"));
-    assert_eq!(fraction_words(1, 2).as_deref(), Some("un medio"));
-    assert_eq!(fraction_words(21, 12).as_deref(), Some("veintiún doceavos"));
-    assert_eq!(fraction_words(3, 13), None);
-    assert_eq!(wholes(2), "dos enteros");
+    assert_eq!(spanish_fraction(3, 4).as_deref(), Some("tres cuartos"));
+    assert_eq!(spanish_fraction(1, 2).as_deref(), Some("un medio"));
+    assert_eq!(spanish_fraction(21, 12).as_deref(), Some("veintiún doceavos"));
+    assert_eq!(spanish_fraction(3, 13), None);
+    assert_eq!(spanish_wholes(2), "dos enteros");
     assert_eq!(sentence("tres cuartos"), "Tres cuartos.");
     let mixed: FraccionEscrita = "2 1/4".parse().unwrap();
     let said: Vec<String> = ways(&mixed).into_iter().map(|(_, said, _)| said).collect();

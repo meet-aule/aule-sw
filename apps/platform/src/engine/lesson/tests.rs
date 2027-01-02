@@ -331,9 +331,9 @@ fn a_doubtful_answer_is_said_back_and_counts_only_after_a_yes() {
     let solved = r.answer("yes, why?", false);
     assert!(solved.turn.right && solved.evidence.unwrap().correct);
     // A yes to a wrong one is a wrong answer.
-    for wrong in ["31", "130", "1.3"] {
+    for (wrong, aloud) in [("31", "31"), ("130", "130"), ("1.3", "uno coma tres")] {
         let (mut r, asked) = doubt(&format!("¿Es {wrong}?"));
-        assert_eq!(asked, format!("Is it {}?", wrong.replace('.', ",")));
+        assert_eq!(asked, format!("Is it {aloud}?"));
         let out = r.answer("yes", false);
         assert!(!out.turn.right && r.progress.tried && r.progress.hints == 1);
     }
@@ -351,6 +351,31 @@ fn a_doubtful_answer_is_said_back_and_counts_only_after_a_yes() {
     let mut r = asking(&program, &route, 0);
     assert_eq!(says(&r.answer("¿Es 13?", false)), ["Again?"]);
     assert!(r.answer("yes", false).evidence.is_none());
+}
+
+#[test]
+fn an_answer_with_marks_is_said_back_in_words_and_still_graded() {
+    let fractions = ["3/8", "8/3"];
+    let authored: [&[&str]; 2] = [&["tres de cada ocho", "tres octavos"], &["ocho de cada tres"]];
+    for (answer, options, readings, said, aloud, right) in [
+        ("3/8", &fractions[..], &authored[..], "¿Es 3/8?", "tres de cada ocho", true),
+        ("3/8", &fractions, &[], "¿Son ocho tercios?", "ocho tercios", false),
+        ("0,75", &["0,75", "7,5"], &[], "¿Es 0,75?", "cero coma setenta y cinco", true),
+        ("25%", &["25%", "75%"], &[], "¿Es 75%?", "setenta y cinco por ciento", false),
+        ("3/4", &[], &[], "¿Es 4/3?", "cuatro tercios", false),
+        ("1,25", &[], &[], "¿Es 1,25?", "uno coma veinticinco", true),
+        ("2 1/4", &[], &[], "¿Es 2 1/4?", "dos enteros y un cuarto", true),
+    ] {
+        let (program, mut route) = lesson();
+        route.tasks[0] = task(answer, options, readings);
+        let mut r = asking(&program, &route, 0);
+        assert_eq!(says(&r.answer(said, false)), [format!("Is it {aloud}?")]);
+        assert_eq!(r.answer("yes", false).turn.right, right, "{said}");
+    }
+    // Words and whole numbers go as written.
+    for plain in ["13", "3 bolsas", "el más pequeño"] {
+        assert_eq!(task(plain, &[plain, "x"], &[&["?"], &["x"]]).aloud(plain), plain);
+    }
 }
 
 #[test]
@@ -385,14 +410,23 @@ fn the_model_points_at_an_answer_and_code_grades_it() {
 }
 
 #[test]
-fn what_is_not_understood_moves_the_practice_on_and_never_ends_it() {
+fn what_is_not_understood_moves_an_accepted_practice_on_and_never_ends_it() {
     let (program, route) = lesson();
-    let mut r = Runner { program: &program, route: &route, progress: Progress::new("sample", &route, &[]) };
-    for phase in [Phase::Offer, Phase::Example] {
-        assert_eq!(r.progress.phase, phase);
-        for _ in 0..UNCLEAR {
-            assert!(r.answer("noise", false).evidence.is_none());
-        }
+    let offer =
+        || Runner { program: &program, route: &route, progress: Progress::new("sample", &route, &[]) };
+    // Nobody is put into a practice they have not accepted, nor taken to refuse it.
+    let mut r = offer();
+    for _ in 1..UNCLEAR {
+        assert_eq!(says(&r.answer("noise", false)), ["Again?"]);
+    }
+    let out = r.answer("noise", false);
+    assert!(says(&out).is_empty() && out.wire(&r.progress)["resume"] == json!(true));
+    assert!(r.progress.phase == Phase::Released && !r.progress.declined);
+    let mut r = offer();
+    r.answer("yes", false);
+    for _ in 0..UNCLEAR {
+        assert_eq!(r.progress.phase, Phase::Example);
+        assert!(r.answer("noise", false).evidence.is_none());
     }
     assert_eq!((r.progress.phase, r.progress.index), (Phase::Question, 0));
     assert_eq!(says(&r.answer("noise", false)), ["Again?"]);

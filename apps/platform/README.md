@@ -500,7 +500,7 @@ versions. Keep the package in place until rooms using it have drained.
   Skips, silence and unreadable answers supply no evidence. A care response
   stops the script. A request to work on a photo, a decline, a change of
   subject or silence returns control to the ordinary tutor in the same room.
-  Not being understood never does.
+  Not being understood never does, once the offer is accepted.
 
 A short pause during an exercise can prompt one offer of help after 25
 seconds. Explicit thinking time suppresses the offer, including on reconnect.
@@ -515,10 +515,13 @@ several, or asks about one, Jev chooses which of them is the final answer, from
 the stage, the utterance and the answers named in it. It never sees the right
 one, and the platform does the grading. An answer that is still uncertain, or
 any while Jev is unavailable, is said back with the optional line `confirm`
-(`{answer}` is its place) and counts only after a yes. A program without that
-line asks again with `unsure`. After three unclear turns the practice goes on:
-a question has its solution told, and the offer and the example lead to the
-next step.
+(`{answer}` is its place) and counts only after a yes. The voice gets each line
+as written, so an answer with marks goes there in words: the option's first
+reading in `lecturas`, or the number ("3/8" is "tres octavos"). A program
+without that line asks again with `unsure`. After three unclear turns the
+example leads to the first question and a question has its solution told. An
+offer they have not accepted returns control to the tutor and is not counted
+as declined.
 
 When configured, Jev also reads what other gated speech asks for, in the same
 request. The platform rechecks care and the current revision before using a

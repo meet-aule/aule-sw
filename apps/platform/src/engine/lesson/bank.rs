@@ -259,6 +259,20 @@ impl Task {
         self.answer().right(named)
     }
 
+    /// An answer `said` names, for the voice. It gets every line as written,
+    /// and may take "3/8" for a date or "1,250" for thousands. An answer with
+    /// marks is said in the option's authored words, or as a number in words.
+    pub fn aloud(&self, named: &str) -> String {
+        if named.chars().all(|c| c.is_alphabetic() || c.is_ascii_digit() || c == ' ') {
+            return named.to_owned();
+        }
+        let option = self.opciones.iter().position(|o| o == named);
+        let authored = option.and_then(|i| self.lecturas.get(i)?.first().cloned());
+        authored
+            .or_else(|| math_check::say::spanish_number(&named.replace(',', ".")))
+            .unwrap_or_else(|| named.to_owned())
+    }
+
     pub fn checked(&self, hints: u8) -> CheckedItem {
         CheckedItem::new(
             &serde_json::to_vec(self).expect("serializable task"),
