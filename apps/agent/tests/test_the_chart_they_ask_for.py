@@ -56,7 +56,7 @@ async def asking_for_one(language):
     return tutor, drawn, question
 
 
-# Regression: #1066. The second series was named over bars of one number each. It was refused
+# Regression: #1067. The second series was named over bars of one number each. It was refused
 # as the exam's, and not for what it lacked: a number for each group.
 @pytest.mark.parametrize("language", ["es", "en"])
 async def test_a_second_series_over_the_same_bars_is_not_the_exams(language, caplog):

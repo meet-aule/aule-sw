@@ -49,7 +49,7 @@ async def hears(tutor, said, *replies):
 # --- through the tutor -----------------------------------------------------------------
 
 
-# Regression: #1066.
+# Regression: #1067.
 @pytest.mark.parametrize("language", ["es", "en"])
 async def test_a_yes_to_another_gets_an_exercise_and_not_what_was_left(language, caplog):
     tutor, _ = talking(language)
