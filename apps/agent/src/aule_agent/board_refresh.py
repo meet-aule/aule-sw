@@ -35,6 +35,7 @@ from . import (
     denials,
     drawn_groups,
     equal_groups,
+    powers,
     visuals,
 )
 from .closing import SENTENCE, plain
@@ -107,7 +108,7 @@ def card(
     asked = answers.asked_computation(said, language)
     if not asked or _A_MEASURE.search(text):
         return None
-    return {"kind": "exercise", "lines": [f"{asked} = ?"]}
+    return {"kind": "exercise", "lines": [f"{powers.on_the_board(asked)} = ?"]}
 
 
 _LENGTH = r"(\d+(?:[.,]\d+)?)\s*(?:(cm|m|km|centimetros?|metros?|centimeters?|meters?)\b\s*)?"
