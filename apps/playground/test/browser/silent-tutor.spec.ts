@@ -62,7 +62,7 @@ test("a turn Aule is not heard after is asked for again, and then the card says 
   await turn(page);
   await page.clock.fastForward(19_000);
   await expect(page.locator("#session-title")).toHaveText("Aule dejó de responder");
-  await expect(page.locator("#session-intro")).toHaveText("No es tu culpa. Toca el botón para intentar otra vez.");
+  await expect(page.locator("#session-intro")).toHaveText("No es tu culpa.");
   await expect(retry).toHaveText("Intentar otra vez");
   await expect.poll(played).toBe(2);
   // They can still try to talk.

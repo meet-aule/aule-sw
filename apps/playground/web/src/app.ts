@@ -2702,7 +2702,7 @@ function tutorMissing() {
 function showIntro(starting: boolean | "returned" = false) {
   if (tutorLate) {
     write($("session-title"), recoveryText(tutorCame ? "silent_title" : "missing_title"));
-    write($("session-intro"), recoveryText(tutorCame ? "tutor_silent" : "tutor_missing"));
+    write($("session-intro"), recoveryText("tutor_missing"));
   } else {
     if (firstSession) writeWords($("session-title"), "intro_title");
     // SE01's «La sesión empezó.», in the student's language too.

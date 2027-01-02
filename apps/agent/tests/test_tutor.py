@@ -845,7 +845,8 @@ async def test_who_heard_something_since_their_turn_hears_no_more():
     session = in_a_room("listening")
 
     assert await hear(tutor, session)
-    # A fixed line, with no model in it.
+    # The watch has started, and then a fixed line sounds, with no model in it.
+    await asyncio.sleep(0)
     tutor._voiced_at = time.monotonic()
     with patch.object(Tutor, "session", new_callable=PropertyMock, return_value=session):
         await asyncio.gather(*tutor._watches)

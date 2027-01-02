@@ -1400,8 +1400,10 @@ VERDICTS = {
     # Changed on purpose: the line said in place of a reply of the tutor's own that
     # moderation held ("redirect") takes the tangle on itself, and no longer says
     # that it cannot talk about what the student said; no other line changed.
+    # Changed on purpose: two lines for a reply that never came ("got_stuck",
+    # "say_it_again"); no other line changed.
     "replies": (
-        "ae8887fb55b2c1d4cec22956ab9bd0af30c20a362fdf60021fc8c9f7bfabbc04",
+        "9294fe3f4b71e604865d6ee32d3df8876f0b6df00a268827a10e1b9578ad45b1",
         lambda: [
             replies.REPLIES,
             replies.ADULT_HELP_SEQUENCE,

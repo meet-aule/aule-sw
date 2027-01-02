@@ -1053,7 +1053,6 @@ export default {
     missing_title: "Aule couldn't make it",
     tutor_missing: "It's not your fault.",
     silent_title: "Aule stopped answering",
-    tutor_silent: "It's not your fault. Tap the button to try again.",
     no_tutor: "Aule didn't make it to this session, so it doesn't count.",
   },
 
