@@ -180,6 +180,10 @@ REPLIES: dict[str, dict[str, str]] = {
         "es": "Cuéntame, ¿qué duda tienes?",
         "en": "Go ahead, what's your question?",
     },
+    "practice_choose": {
+        "es": "¿Cómo prefieres seguir? Podemos verlo juntos, darte tiempo o cambiar de tema.",
+        "en": "What would you like to do? We can work together, take a moment or switch topics.",
+    },
     "practice_listen": {
         "es": "Te escucho, sigue.",
         "en": "I'm listening, go on.",
