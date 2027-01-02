@@ -7226,14 +7226,17 @@ class Tutor(Agent):
     def _says_it_is_right(self, turn: _Turn, said: str) -> str:
         """The reply to a turn whose answer code found right, which has to say
         so (``claims.takes``): one that goes on without it left the student
-        not knowing. Asked again once, as a reply that goes over an answered
-        question of the exam is (``_backed``), and then with the same fixed
-        lines: before what it says, or in place of one that refuses the answer.
-        An answer to the exam's own question has its own rule (``review``), unless
-        an end was refused in the turn."""
+        not knowing. Nor may it say that they almost have it beside that it is
+        right (``claims.almost``). Asked again once, as a reply that goes over an
+        answered question of the exam is (``_backed``), and then with the same
+        fixed lines: before what it says, or in place of one that refuses the
+        answer. An answer to the exam's own question has its own rule
+        (``review``), unless an end was refused in the turn."""
         if turn.to_tell is None or (self._is_of_the_exam(turn) and not turn.told_first):
             return said
-        if claims.takes(said, turn.to_tell, self._language):
+        almost = claims.almost(said, turn.to_tell, turn.words, self._language)
+        almost = almost and self._all_right(turn)
+        if claims.takes(said, turn.to_tell, self._language) and not almost:
             turn.to_tell = None
             return said
         again = not turn.asked_again
@@ -7246,6 +7249,15 @@ class Tutor(Agent):
         if claims.refuses(said):
             return SETTLED[self._language]
         return f"{SOLVED[self._language]} {said}"
+
+    def _all_right(self, turn: _Turn) -> bool:
+        """Whether no number of the turn beside the one found right may be wrong: all were
+        verified, or it is the only one, counted up to or not."""
+        if turn.verified.right or claims.check(turn.words, [], [], self._language).right:
+            return True
+        right = claims.numbers_said([turn.to_tell or ""], self._language)
+        numbers = claims.numbers_said([turn.words], self._language)
+        return numbers == right or next_step.counts_up_to(turn.words, self._language) in right
 
     def _written_instead(self, turn: _Turn, said: str) -> str:
         """What is said in place of the model's reply over the exam, from what

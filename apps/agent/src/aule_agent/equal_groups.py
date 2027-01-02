@@ -451,6 +451,11 @@ def _asks_both_parts(text: str, story: str, product: tuple[int, int], language: 
     )
 
 
+def names_groups(word: str, language: str) -> bool:
+    """Whether ``word`` is one for groups: «filas», "boxes"."""
+    return re.fullmatch(_GROUP[language], plain(word)) is not None
+
+
 def says(text: str, product: str, result: str) -> bool:
     """Whether ``text``, in digits, says that the groups of ``product`` come to ``result``:
     «5 filas de 12 son 72», "5 rows of 12 make 72"."""

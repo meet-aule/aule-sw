@@ -1864,8 +1864,9 @@ _NO_TOTAL_AFTER = re.compile(r"(?:\b(?:el|la|los|las|de|en|al?|the|of|in|by|to)|
 # The two parts told before their total: «hay 3 filas y 4 fichas en cada una: …».
 _THE_PARTS = {
     language: re.compile(
-        rf"\W*(?:(?:{has}) )?(?P<one>\d+)(?: (?!{both}\b)[^\W\d_]+){{0,3}},? {both}"
-        rf"(?: (?:{has}))?(?: [^\W\d_]+)? (?P<other>\d+)(?: [^\W\d_]+){{0,5}}\s*[,.:;]\s*",
+        rf"\W*(?:(?:{has}) )?(?P<one>\d+)(?P<its>(?: (?!{both}\b)[^\W\d_]+){{0,3}}),? {both}"
+        rf"(?: (?:{has}))?(?: [^\W\d_]+)? (?P<other>\d+)(?P<others>(?: [^\W\d_]+){{0,5}})"
+        r"\s*[,.:;]\s*",
         re.IGNORECASE,
     )
     for language, has, both in (
@@ -1924,10 +1925,19 @@ def total_of_groups(words: str, product: tuple[int, int], asked: str, language: 
 def total_after_all(words: str, product: tuple[int, int], asked: str, language: str) -> Checked:
     """The right total of the ``product`` in a turn, when the tutor ``asked`` for the two parts
     of it (``equal_groups.sent_back``): «4, 8, 12, son 12», «3 filas y 4 fichas: 4, 8, 12, son
-    12». Nothing for any other number, which may be their answer to one of the parts."""
+    12». Nothing for any other number, which may be their answer to one of the parts, nor when
+    the parts are told the other way round, or it is not plain which is which."""
     text = answers.in_digits(words, language)[0]
     parts = _THE_PARTS[language].match(text)
     if parts and sorted((int(parts["one"]), int(parts["other"]))) == sorted(product):
+        told = ((int(parts["one"]), parts["its"]), (int(parts["other"]), parts["others"]))
+        groups = [
+            number
+            for number, beside in told
+            if beside and equal_groups.names_groups(beside.split()[0], language)
+        ]
+        if groups != [product[0]]:
+            return Checked()
         text = text[parts.end() :]
     found = total_of_groups(text, product, asked, language)
     return found if found.right else Checked()
@@ -2281,6 +2291,51 @@ def takes(reply: str, said: str, language: str) -> bool:
     return False
 
 
+# «Casi» as what is said of an answer: not «ya casi terminamos» nor «casi todos».
+_ALMOST_IT = re.compile(
+    r"(?:^|[.!?…])[\s¡¿]*(?:(?:pero|but|uy|ay|oh|ah|m+|hm+)\b\W*)?"
+    r"(?:casi(?:\W+casi)?|almost|(?:so\s+)?close|not\s+quite)"
+    r"(?=\s*(?:[,.:;!…]|$)|\s+(?:l[oa]\s+tienes|aciertas|correct[oa]?|bien|perfect[oa]?|"
+    r"exact[oa]?|got|right|had)\b)",
+    re.IGNORECASE,
+)
+# What a right answer may still leave: more of the problem, or what the number is of.
+_LEFT_OF_IT = re.compile(
+    r"\b(?:faltan?|quedan?|pasos?|partes?|unidad(?:es)?|left|missing|still|steps?|parts?|units?|"
+    r"\d+\s+(?:qu[eé]|(?:of\s+)?what))\b",
+    re.IGNORECASE,
+)
+_GOES_ON_WITH_IT = re.compile(
+    r"\b(?:ahora|luego|despu[eé]s|siguiente|now|then|next)\b", re.IGNORECASE
+)
+_ONCE_MORE = re.compile(
+    r"\b(?:otra\s+vez|de\s+nuevo|vuelve\s+a|revis\w+|repas\w+|again|check|recount)\b",
+    re.IGNORECASE,
+)
+
+
+def almost(reply: str, said: str, words: str, language: str) -> bool:
+    """Whether ``reply`` says «casi» of what they ``said`` in ``words``, which is right, beside
+    the praise of it or not: «¡Muy bien contado! Casi: mira otra vez las filas.». Not when it
+    may be so: more of the problem is left, or the number is of something else than they say."""
+    found = _ALMOST_IT.search(reply)
+    if found is None:
+        return False
+    after = reply[found.start() :]
+    goes_on = _GOES_ON_WITH_IT.search(after) and not _ONCE_MORE.search(after)
+    if _LEFT_OF_IT.search(after) or goes_on:
+        return False
+    number = re.search(r"\d+(?:[.,/]\d+)*", answers.in_digits(said, language)[0])
+    if number is None:
+        return True
+    beside = re.compile(rf"(?<![\d.,/]){re.escape(number[0])} ([^\W\d_]{{3,}})")
+    theirs, ours = (
+        {answers.stem(word) for word in beside.findall(answers.in_digits(text, language)[0])}
+        for text in (words, after)
+    )
+    return not theirs or not ours or not theirs.isdisjoint(ours)
+
+
 def refuses(reply: str) -> bool:
     """Whether ``reply`` says that the answer is not right, or almost is."""
     return any(pattern.search(reply) for pattern in (_DENIES, _ALMOST))
@@ -2450,6 +2505,12 @@ def approves(sentence: str, reply: str, slips: Sequence[Slip], language: str) ->
             return one
         if any(_approved_in(part, one, language) for part in _parts(told)):
             return one
+        # «Tu suma es correcta: 4 más 5 son 9, no 8»: of that sum, whatever comes after.
+        praised, colon, after = told.partition(":")
+        if colon and _approved_in(praised, one, language):
+            worth = answers.value(one.expression)
+            if all(item.value == worth for item in _read(after, language).items if item.operation):
+                return one
     return None
 
 
